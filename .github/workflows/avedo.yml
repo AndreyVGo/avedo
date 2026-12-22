@@ -1,0 +1,26 @@
+name: Avedo
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  avedo:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          if [[ -d /Applications/Xcode.app/Contents/Developer ]]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          if [[ -n "${DEVELOPER_DIR:-}" ]]; then
+            xcodebuild -version
+          fi
+          swift --version
+      - name: Тесты
+        run: swift test --package-path app
+      - name: Пакет
+        run: app/scripts/package-avedo.sh
+      - name: В пакете нет data
+        run: test ! -e app/.build/Avedo.app/data && test ! -e app/.build/Avedo.app/Contents/Resources/data

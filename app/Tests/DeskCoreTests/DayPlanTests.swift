@@ -1,0 +1,126 @@
+import Foundation
+import Testing
+@testable import DeskCore
+
+@MainActor
+private final class PlanCalendar: CalendarStoring {
+    var access = true
+    var events: [DeskEvent] = []
+    private(set) var reads = 0
+
+    func load(day: Date, update: @escaping @MainActor (CalendarDay?) -> Void) {
+        guard access else {
+            update(nil)
+            return
+        }
+        reads += 1
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+        let visible = events.filter { $0.starts < end && $0.ends > start }
+        update(CalendarDay(day: start, calendars: [DeskCalendar(id: "home", title: "Дом")], events: visible))
+    }
+
+    func makeEvent(on day: Date) -> CalendarScreenRequest? { nil }
+    func screen(for eventID: String, on day: Date) -> CalendarScreenRequest? { nil }
+    func remove(eventID: String, on day: Date) -> Bool { false }
+}
+
+@MainActor
+struct DayPlanTests {
+    private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 9) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        return calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour)) ?? Date()
+    }
+
+    private func event(_ title: String, on day: Date) -> DeskEvent {
+        DeskEvent(
+            id: DeskEvent.rowID(identifier: "e-\(title)", starts: day),
+            calendarID: "home",
+            calendarTitle: "Дом",
+            title: title,
+            starts: day,
+            ends: day.addingTimeInterval(3600),
+            allDay: false
+        )
+    }
+
+    private func snapshot() -> DeskSnapshot {
+        var snapshot = DeskSnapshot.empty
+        snapshot.cards = [
+            WorkCard(id: "T-1", title: "Вернувшаяся", column: .back, quadrant: 1),
+            WorkCard(id: "T-2", title: "Срочная", column: .new, quadrant: 1),
+            WorkCard(id: "T-3", title: "Обычная", column: .new, quadrant: 3),
+            WorkCard(id: "T-4", title: "Закрыта", column: .done, quadrant: 1),
+        ]
+        return snapshot
+    }
+
+    @Test func todayPlanShowsTasksAndMeetings() {
+        let model = DeskModel(snapshot: snapshot(), store: nil)
+        let gate = PlanCalendar()
+        let now = date(2026, 12, 21, 9)
+        gate.events = [event("Планёрка", on: date(2026, 12, 21, 10))]
+        model.use(gate)
+        model.loadDayPlan(now: now)
+
+        let plan = model.dayPlan(now: now)
+        #expect(plan.isToday)
+        #expect(plan.tasks.map(\.id) == ["T-1", "T-2"])
+        #expect(plan.meetings.map(\.title) == ["Планёрка"])
+        #expect(plan.entries.count == 3)
+        #expect(plan.meetings.first?.detail.contains("–") == true)
+    }
+
+    @Test func emptyTodayFallsBackToNearestUpcomingDay() {
+        let model = DeskModel(snapshot: .empty, store: nil)
+        let gate = PlanCalendar()
+        let now = date(2026, 12, 21, 9)
+        gate.events = [event("Созвон", on: date(2026, 12, 23, 11))]
+        model.use(gate)
+        model.loadDayPlan(now: now)
+
+        let plan = model.dayPlan(now: now)
+        #expect(!plan.isToday)
+        #expect(Calendar.current.isDate(plan.day, inSameDayAs: date(2026, 12, 23, 11)))
+        #expect(plan.tasks.isEmpty)
+        #expect(plan.meetings.map(\.title) == ["Созвон"])
+    }
+
+    @Test func noCalendarAndNoTasksGivesEmptyPlan() {
+        let model = DeskModel(snapshot: .empty, store: nil)
+        let now = date(2026, 12, 21, 9)
+        model.loadDayPlan(now: now)
+        let plan = model.dayPlan(now: now)
+        #expect(plan.isEmpty)
+    }
+
+    @Test func tasksOnlyPlanHasNoMeetingsWhenCalendarDenied() {
+        let model = DeskModel(snapshot: snapshot(), store: nil)
+        let gate = PlanCalendar()
+        gate.access = false
+        let now = date(2026, 12, 21, 9)
+        model.use(gate)
+        model.loadDayPlan(now: now)
+
+        let plan = model.dayPlan(now: now)
+        #expect(plan.isToday)
+        #expect(plan.tasks.map(\.id) == ["T-1", "T-2"])
+        #expect(plan.meetings.isEmpty)
+    }
+
+    @Test func todayTasksWinOverUpcomingMeetings() {
+        let model = DeskModel(snapshot: snapshot(), store: nil)
+        let gate = PlanCalendar()
+        let now = date(2026, 12, 21, 9)
+        gate.events = [event("Созвон", on: date(2026, 12, 23, 11))]
+        model.use(gate)
+        model.loadDayPlan(now: now)
+
+        let plan = model.dayPlan(now: now)
+        #expect(plan.isToday)
+        #expect(plan.tasks.count == 2)
+        #expect(plan.meetings.isEmpty)
+    }
+}

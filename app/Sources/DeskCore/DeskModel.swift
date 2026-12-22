@@ -1,0 +1,573 @@
+import Combine
+import Foundation
+
+struct MailSearchKey: Hashable {
+    let needle: String
+    let scope: MailFilter.Scope
+    let version: Int
+}
+
+enum MailSearchCache {
+    static let limit = 8
+}
+
+enum MailPickerCache {
+    static let limit = 8
+}
+
+struct MailPictureCacheKey: Hashable {
+    let mailboxID: String?
+}
+
+struct MailPictureCacheEntry {
+    let picture: MailPicture
+    let loadedAt: Date
+}
+
+struct MailPickerQueryKey: Hashable {
+    let needle: String
+    let version: Int
+}
+
+struct MailIndexMailboxKey: Hashable {
+    let mailboxID: String
+    let messageID: String
+}
+
+struct MailIndexRecord {
+    let id: String
+    let entry: MailIndexEntry
+}
+
+struct MailPickerEntry {
+    let id: String
+    let subjectLower: String
+    let senderLower: String
+    let link: TaskLetterLink?
+}
+
+struct MailIndexDerived {
+    let version: Int
+    let byRFC: [String: MailIndexRecord]
+    let byRFCRealMailbox: [String: MailIndexRecord]
+    let byMailboxMessage: [MailIndexMailboxKey: MailIndexRecord]
+    let pickerEntries: [MailPickerEntry]
+}
+
+struct MailSearchNormalizedEntry {
+    let id: String
+    let entry: MailIndexEntry
+    let subjectLower: String
+    let senderLower: String
+    let bodyLower: String
+}
+
+struct MailSearchNormalized {
+    let version: Int
+    let entries: [MailSearchNormalizedEntry]
+}
+
+public struct MailProjection: Equatable, Sendable {
+    public var letters: [DeskLetter]
+    public var threads: [MailThread]
+    public var linkedLetterIDs: Set<String>
+    public var linkedThreads: Set<String>
+}
+
+struct MailProjectionKey: Equatable {
+    let mailLinkVersion: Int
+    let filter: MailFilter
+    let showBlocked: Bool
+    let searchAllMailboxes: Bool
+    let cardsVersion: Int
+    let mailIndexVersion: Int
+    let blockedSenders: [String]
+    let dayStart: Date
+}
+
+struct MailProjectionCacheEntry {
+    let key: MailProjectionKey
+    let value: MailProjection
+}
+
+/// Прогресс фоновой индексации писем. Отдельный ObservableObject, чтобы тики
+/// прогресса не перерисовывали окно и не инвалидировали наблюдателей DeskModel.
+@MainActor
+public final class MailIndexProgress: ObservableObject {
+    @Published public internal(set) var done = 0
+    @Published public internal(set) var total = 0
+    @Published public internal(set) var running = false
+
+    public init() {}
+}
+
+@MainActor
+public final class DeskModel: ObservableObject {
+    @Published public var place: Place
+    @Published public var query: String {
+        didSet {
+            queryTextCache = Self.normalizedQuery(query)
+            if ready { refreshMemory() }
+        }
+    }
+    @Published public var showManage: Bool { didSet { persistPlace() } }
+    @Published public var showProject: Bool { didSet { persistPlace() } }
+    @Published public var showMoneySection: Bool { didSet { persistPlace() } }
+    @Published public var showClosed: Bool { didSet { persistPlace() } }
+    @Published public internal(set) var storageNote: String?
+    @Published public var cards: [WorkCard] {
+        didSet {
+            cardsVersion += 1
+            if oldValue != cards, remindersSuppressAutoSync == 0 {
+                scheduleRemindersSync(reason: .localChange)
+            }
+        }
+    }
+    @Published public var decisions: [Decision] { didSet { decisionsVersion += 1 } }
+    @Published public var tree: [TreeNode] { didSet { treeVersion += 1 } }
+    @Published public var people: [Person] { didSet { peopleVersion += 1 } }
+    @Published public var companies: [Company] { didSet { companiesVersion += 1 } }
+    @Published public var contracts: [ContractNode] { didSet { contractsVersion += 1 } }
+    public internal(set) var cardsVersion = 0
+    public internal(set) var decisionsVersion = 0
+    public internal(set) var treeVersion = 0
+    public internal(set) var peopleVersion = 0
+    public internal(set) var companiesVersion = 0
+    public internal(set) var contractsVersion = 0
+    public internal(set) var answersVersion = 0
+    public internal(set) var expandedVersion = 0
+    @Published public var expanded: Set<String> { didSet { expandedVersion += 1 } }
+    @Published public var answers: [String: String] { didSet { answersVersion += 1 } }
+    @Published public var hoursDraft: String
+    @Published public var clientDraft: String
+    @Published public var internalDraft: String
+    @Published public internal(set) var hours: String
+    @Published public internal(set) var clientRate: String
+    @Published public internal(set) var internalRate: String
+    @Published public var commands: [AgentCommand] { didSet { persistPlace() } }
+    @Published public var editingCommandID: String?
+    @Published public var agentChoice = false
+    @Published public var embeddingProvider: EmbeddingProvider { didSet { persistPlace() } }
+    @Published public var embeddingName: String { didSet { persistPlace() } }
+    @Published public var mailAccountOrder: [String] { didSet { persistPlace() } }
+    @Published public var mailMailboxOrder: [String] { didSet { persistPlace() } }
+    @Published public var mailCollapsedAccounts: [String] { didSet { persistPlace() } }
+    @Published public var mailFavoriteMailboxes: [String] { didSet { persistPlace() } }
+    @Published public var mailBlockedSenders: [String] { didSet { persistPlace() } }
+    @Published public internal(set) var agentRunning = false
+    @Published public internal(set) var agentOutput = ""
+    @Published public internal(set) var agentSession: PTYAgentSession?
+    @Published public internal(set) var agentNote: String?
+    @Published public internal(set) var memoryHits: [MemoryHit] = []
+    @Published public internal(set) var memoryText: MemoryText?
+    @Published public internal(set) var memoryStatus: String?
+    @Published public internal(set) var channelHits: [ChannelHit] = []
+    @Published public internal(set) var channelText: ChannelText?
+    @Published public internal(set) var channelStatus: String?
+    @Published public internal(set) var treeNote: String?
+    @Published public internal(set) var screenSelection = ScreenSelection()
+    @Published public internal(set) var bulkNote: String?
+    @Published public internal(set) var pendingLeafDeletion: [String] = []
+    @Published public internal(set) var morningSources = MorningSources.disconnected
+    @Published public internal(set) var taskWindowID: String?
+    @Published public internal(set) var taskWindowToken = 0
+    @Published public internal(set) var calendarDay: Date
+    @Published public internal(set) var calendarLink = CalendarLink.notConnected
+    @Published public internal(set) var planEvents: [DeskEvent] = [] { didSet { planEventsVersion += 1 } }
+
+    public internal(set) var planDay: Date?
+    var planEventsVersion = 0
+    var dayPlanToken = 0
+    var calendarToken = 0
+    @Published public internal(set) var mailLink = MailLink.notConnected { didSet { mailLinkVersion += 1 } }
+    var mailLinkVersion = 0
+    var mailProjectionCache: MailProjectionCacheEntry?
+    @Published public internal(set) var mailNote: String?
+    @Published public var taskLetterNotice: String?
+    @Published public var taskNoteNotice: String?
+    var notesOpenTask: Task<Void, Never>?
+    @Published public internal(set) var mailMailboxID: String?
+    @Published public internal(set) var letterBody: DeskLetterBody?
+    @Published public internal(set) var selectedLetterID: String?
+    @Published public internal(set) var outgoing: DeskOutgoing?
+    @Published public internal(set) var pendingSend: DeskOutgoing?
+    @Published public internal(set) var mailSignatures: [DeskSignature] = []
+    @Published public internal(set) var mailBodies: [String: String] = [:]
+    @Published public internal(set) var mailIndexEntries: [String: MailIndexEntry] = [:]
+    public let mailIndexProgress = MailIndexProgress()
+    public var mailIndexDone: Int { mailIndexProgress.done }
+    public var mailIndexTotal: Int { mailIndexProgress.total }
+    public var mailIndexRunning: Bool { mailIndexProgress.running }
+    @Published public internal(set) var mailArrived: [DeskLetter] = []
+    @Published public internal(set) var mailArrivalToken = 0
+    @Published public internal(set) var notesLink = NotesLink.notConnected
+    @Published public internal(set) var notesNote: DeskNoteBody?
+    @Published public internal(set) var notesNoteLoading = false
+    @Published public internal(set) var notesNoteNotice: String?
+    @Published public internal(set) var notesIndexEntries: [String: NotesIndexEntry] = [:]
+    @Published public internal(set) var notesSelectedID: String?
+    @Published public internal(set) var notesLoading = false
+    @Published public internal(set) var notesLoadedAt: Date?
+    @Published public internal(set) var notesFolderMap = NotesFolderMap()
+    @Published public internal(set) var artifactsMap = ArtifactsMap()
+    @Published public internal(set) var artifactsSearchHits: [ArtifactSearchHit] = []
+    @Published public internal(set) var artifactsSearching = false
+    @Published public var artifactsNotice: String?
+    @Published public var artifactsSearchNotice: String?
+    @Published public internal(set) var notesIndexDone = 0
+    @Published public internal(set) var notesIndexTotal = 0
+    @Published public internal(set) var notesIndexRunning = false
+    @Published public internal(set) var notesIndexNotice: String?
+    @Published public internal(set) var remindersStatus = RemindersStatus.idle
+    @Published public internal(set) var remindersNotice: String?
+    @Published public internal(set) var remindersSyncing = false
+    @Published public internal(set) var remindersOutcome: RemindersSyncOutcome?
+    var knownMailIDs: Set<String>?
+    var knownMailboxID: String?
+    public var mailSendDelay: TimeInterval = 3
+    public var mailIndexFileURL: URL?
+    var sendTask: Task<Void, Never>?
+    var mailIndexTask: Task<Void, Never>?
+    var mailIndexPauses = 0
+    var mailIndexLoadTask: Task<Void, Never>?
+    var mailIndexLoading = false
+    var mailIndexReader: (@Sendable (URL) -> [String: MailIndexEntry]?)?
+    var mailIndexDirty = false
+    var mailIndexWriteInFlight = 0
+    var mailIndexVersion = 0
+    var mailSearchCache: [MailSearchKey: [DeskLetter]] = [:]
+    var mailSearchCacheOrder: [MailSearchKey] = []
+    var mailSearchNormalized: MailSearchNormalized?
+    var mailIndexDerivedCache: MailIndexDerived?
+    var mailPickerCache: [MailPickerQueryKey: [TaskLetterLink]] = [:]
+    var mailPickerCacheOrder: [MailPickerQueryKey] = []
+    var mailSnippetCache: [String: String] = [:]
+    var mailLinkedKeysCache: Set<String>?
+    var mailLinkedKeysVersion = -1
+    var mailCardsByLinkKeyCache: [String: [Int]]?
+    var mailCardsByLinkKeyVersion = -1
+    var mailPictureCache: [MailPictureCacheKey: MailPictureCacheEntry] = [:]
+    var mailPictureCacheOrder: [MailPictureCacheKey] = []
+    var mailCacheTTL: TimeInterval = 180
+    var mailCacheNow: () -> Date = { Date() }
+    var mailIndexSaveTask: Task<Void, Never>?
+    var mailIndexWriteTask: Task<Void, Never>?
+    var mailIndexDebounce: TimeInterval = 0.3
+    var letterCache: [String: DeskLetterBody] = [:]
+    var letterCacheOrder: [String] = []
+
+    public internal(set) var morningExternalReads = 0
+
+    public static let childrenBeforeDelete = "Сначала переместите или удалите детей."
+    var morningSourceReader: (() -> MorningSources)?
+    var morningDay: String?
+    var store: DeskStoring?
+    var memory: (any MemoryStoring)?
+    var channel: (any ChannelStoring)?
+    var cardsDerivedCache: CardsDerived?
+    var decisionsDerivedCache: DecisionsDerived?
+    var cardIndexCache: CardIndex?
+    var decisionIndexCache: DecisionIndex?
+    var treeIndexCache: TreeIndex?
+    var treeRowsCache: TreeRowsCacheEntry?
+    var treeDestinationsCache: TreeDestinationsCacheEntry?
+    var moveDestinationsCache: MoveDestinationsCache?
+    var waitingCache: WaitingCacheEntry?
+    var cardsLookupCache: CardsLookup?
+    var personCountsCache: PersonCountsCacheEntry?
+    var companyNamesCache: CompanyNamesCacheEntry?
+    var companyCountsCache: CompanyCountsCacheEntry?
+    var peopleByCompanyCache: PeopleByCompanyCacheEntry?
+    var contractsByCompanyCache: ContractsByCompanyCacheEntry?
+    var contractIndexCache: ContractIndex?
+    var branchOptionsCache: BranchOptionsCacheEntry?
+    var customerOptionsCache: CustomerOptionsCacheEntry?
+    var customerPeopleCache: PeopleSliceCacheEntry?
+    var responsiblePeopleCache: PeopleSliceCacheEntry?
+    var responsibleNamesCache: NamesCacheEntry?
+    var dayPlanCache: DayPlanCacheEntry?
+    var moneyDerivedCache: MoneyDerived?
+    var cardsDerivedBuilds = 0
+    var decisionsDerivedBuilds = 0
+    var cardIndexBuilds = 0
+    var decisionIndexBuilds = 0
+    var treeIndexBuilds = 0
+    var treeRowsBuilds = 0
+    var treeDestinationsBuilds = 0
+    var moveDestinationsBuilds = 0
+    var waitingBuilds = 0
+    var cardsLookupBuilds = 0
+    var personCountsBuilds = 0
+    var companyNamesBuilds = 0
+    var companyCountsBuilds = 0
+    var contractIndexBuilds = 0
+    var branchOptionsBuilds = 0
+    var customerOptionsBuilds = 0
+    var dayPlanBuilds = 0
+    var moneyDerivedBuilds = 0
+    var calendarStore: (any CalendarStoring)? = nil
+    var mailStore: (any MailStoring)? = nil
+    var notesStore: (any NotesStoring)? = nil
+    var remindersStore: (any RemindersStoring)? = nil
+    public var remindersMapFileURL: URL?
+    public var artifactsMapFileURL: URL?
+    var artifactsSearch: (any ArtifactSearching)?
+    var artifactsMapLoaded = false
+    var artifactsSearchGeneration = 0
+    var remindersToken = 0
+    /// Автосинхронизация по триггерам; ручной `syncReminders()` работает всегда.
+    public var remindersAutoSyncEnabled = true
+    var remindersDebounceTask: Task<Void, Never>?
+    var remindersDebounceDeadline: Date?
+    var remindersDebounceReason: RemindersSyncReason?
+    var remindersDebounceGeneration = 0
+    var remindersPendingAutoSyncReason: RemindersSyncReason?
+    var remindersLastSyncAttemptAt: Date?
+    /// Подавление локального триггера, пока синхронизация сама меняет карточки.
+    var remindersSuppressAutoSync = 0
+    var remindersAccessRequesting = false
+    var remindersAccessRefused = false
+    var remindersObservingStore = false
+    var remindersFallbackTask: Task<Void, Never>?
+    var remindersAutoSyncGeneration = 0
+    var remindersAppActive = false
+    var remindersAppActivationSeen = false
+    var remindersNow: () -> Date = { Date() }
+    var remindersSleep: (TimeInterval) async -> Void = { seconds in
+        guard seconds > 0 else { return }
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+    var remindersLocalDebounce: TimeInterval = 1.0
+    var remindersStoreChangeDebounce: TimeInterval = 0.7
+    var remindersMinAutoInterval: TimeInterval = 20
+    var remindersFailureThrottle: TimeInterval = 30
+    var remindersFallbackInterval: TimeInterval = 180
+    public var notesIndexFileURL: URL?
+    public var notesFoldersFileURL: URL?
+    var notesLoadToken = 0
+    var notesReadToken = 0
+    var notesIndexLoaded = false
+    var notesFoldersLoaded = false
+    var notesIndexTask: Task<Void, Never>?
+    var notesIndexGeneration = 0
+    var notesIndexBatchLimit = 150
+    var notesWikiCache: NotesWikiCacheEntry?
+    var notesWikiBuilds = 0
+    var channelGeneration = 0
+    var channelTask: Task<Void, Never>?
+    var memoryGeneration = 0
+    var memoryTask: Task<Void, Never>?
+    var lastSearchQuery: String?
+    var lastSearchEmbedding: EmbeddingChoice?
+    var mailLoadToken = 0
+    var mailLetterToken = 0
+    var outgoingToken = 0
+
+    let runner: any AgentRunning
+    var ready = false
+    var lastSaved: DeskSnapshot?
+    var persistSuppressed = 0
+    var undoStack: [DeskSnapshot] = []
+    var isUndoing = false
+    var undoGroupDepth = 0
+    var undoGroupRecorded = false
+    @Published public internal(set) var canUndo = false
+    var choiceTaken = false
+    public var taskSearchEmbedding: EmbeddingChoice { embeddingChoice }
+    public let quadrants: [Quadrant] = [
+        Quadrant(id: 1, title: "Важно и срочно"),
+        Quadrant(id: 2, title: "Важно, не срочно"),
+        Quadrant(id: 3, title: "Срочно, не важно"),
+        Quadrant(id: 4, title: "Не срочно и не важно"),
+    ]
+
+    public init(
+        snapshot: DeskSnapshot,
+        store: DeskStoring?,
+        memory: (any MemoryStoring)? = nil,
+        channel: (any ChannelStoring)? = nil,
+        runner: any AgentRunning = ProcessAgentRunner()
+    ) {
+        self.place = snapshot.settings.place
+        self.query = ""
+        self.queryTextCache = ""
+        self.showManage = snapshot.settings.showManage
+        self.showProject = snapshot.settings.showProject
+        self.showMoneySection = snapshot.settings.showMoney
+        self.showClosed = snapshot.settings.showClosed
+        self.cards = snapshot.cards
+        self.decisions = snapshot.decisions
+        self.tree = snapshot.tree
+        self.people = snapshot.people
+        self.companies = snapshot.companies
+        self.contracts = snapshot.contracts
+        self.expanded = snapshot.settings.expanded
+        self.answers = snapshot.answers
+        self.hoursDraft = snapshot.rates.hours
+        self.clientDraft = snapshot.rates.client
+        self.internalDraft = snapshot.rates.internalRate
+        self.hours = snapshot.rates.hours
+        self.clientRate = snapshot.rates.client
+        self.internalRate = snapshot.rates.internalRate
+        self.commands = snapshot.settings.commands
+        self.embeddingProvider = snapshot.settings.embedding.provider
+        self.embeddingName = snapshot.settings.embedding.name
+        self.mailAccountOrder = snapshot.settings.mailAccountOrder
+        self.mailMailboxOrder = snapshot.settings.mailMailboxOrder
+        self.mailCollapsedAccounts = snapshot.settings.mailCollapsedAccounts
+        self.mailFavoriteMailboxes = snapshot.settings.mailFavoriteMailboxes
+        self.mailBlockedSenders = snapshot.settings.mailBlockedSenders
+        self.runner = runner
+        self.memory = memory
+        self.channel = channel
+        self.storageNote = nil
+        self.store = store
+        self.calendarDay = Calendar.current.startOfDay(for: Date())
+        self.lastSaved = snapshot
+        self.ready = true
+    }
+
+    @discardableResult
+    func updateCard(_ id: String, _ change: (inout WorkCard) -> Void) -> Bool {
+        guard let index = cards.firstIndex(where: { $0.id == id }) else { return false }
+        var next = cards
+        change(&next[index])
+        guard next[index] != cards[index] else { return false }
+        cards = next
+        persist()
+        return true
+    }
+
+    func nextID(prefix: String, taken: Set<String>) -> String {
+        var id = ""
+        repeat {
+            id = "\(prefix)-\(UUID().uuidString.lowercased())"
+        } while taken.contains(id)
+        return id
+    }
+
+    func trimmedNonEmpty(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    func trimmedOrNil(_ value: String?) -> String? {
+        guard let value else { return nil }
+        return trimmedNonEmpty(value)
+    }
+
+    func openCreatedTask(_ id: String, layout: TaskLayout) {
+        place.section = .tasks
+        place.taskLayout = layout
+        place.cardID = id
+        persistPlace()
+        requestRemindersAccessIfNeeded()
+    }
+
+    public func use(_ memory: any MemoryStoring) {
+        memoryTask?.cancel()
+        memoryTask = nil
+        memoryGeneration += 1
+        self.memory = memory
+        lastSearchQuery = nil
+    }
+
+    public func use(_ channel: any ChannelStoring) {
+        self.channel = channel
+        lastSearchQuery = nil
+    }
+
+    public func use(_ calendar: any CalendarStoring) {
+        calendarStore = calendar
+        if place.section == .calendar {
+            loadCalendar(force: false)
+        }
+    }
+
+    public func use(_ mail: any MailStoring) {
+        mailStore = mail
+    }
+
+    public func use(_ notes: any NotesStoring) {
+        stopNotesIndexing()
+        notesStore = notes
+    }
+
+    public var selection: Selection {
+        guard let id = place.cardID else { return .none }
+        if decision(id) != nil { return .decision(id) }
+        if card(id) != nil { return .card(id) }
+        if node(id) != nil { return .node(id) }
+        return .none
+    }
+
+    public var waiting: [WaitingItem] {
+        waitingItems()
+    }
+
+    public func show(section: Section) {
+        place.section = section
+        resetScreenSelection()
+        persistPlace()
+        if section == .calendar {
+            loadCalendar(force: false)
+        }
+        if section == .mail {
+            loadMail()
+        } else {
+            stopMailIndexing()
+        }
+        if section == .notes {
+            loadNotes()
+        } else {
+            stopNotesIndexing()
+        }
+        if section == .tasks {
+            requestRemindersAccessIfNeeded()
+        }
+    }
+
+    public func show(layout: TaskLayout) {
+        place.section = .tasks
+        place.taskLayout = layout
+        resetScreenSelection()
+        persistPlace()
+        requestRemindersAccessIfNeeded()
+    }
+
+    func localDay(_ date: Date = Date(), calendar: Calendar = .current) -> String {
+        LocalDay.key(date, calendar: calendar)
+    }
+
+    private var queryTextCache = ""
+
+    static func normalizedQuery(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    var queryText: String {
+        queryTextCache
+    }
+
+    public var hasQuery: Bool {
+        !queryText.isEmpty
+    }
+
+    func matches(_ card: WorkCard) -> Bool {
+        contains(card.id + " " + card.title)
+    }
+
+    func matches(_ decision: Decision) -> Bool {
+        contains(decision.id + " " + decision.title)
+    }
+
+    func matches(_ node: TreeNode) -> Bool {
+        guard hasQuery else { return true }
+        let text = treeIndex().searchText[node.id] ?? (node.id + " " + node.name).lowercased()
+        return text.contains(queryText)
+    }
+
+    func contains(_ text: String) -> Bool {
+        queryText.isEmpty || text.lowercased().contains(queryText)
+    }
+}

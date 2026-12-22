@@ -1,0 +1,670 @@
+import AppKit
+import DeskCore
+import SwiftUI
+
+enum ScreenClick {
+    @MainActor
+    static func choose(_ id: String, kind: ScreenKind, model: DeskModel) {
+        let flags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains(.command) {
+            model.toggleScreen(id, kind: kind)
+        } else if flags.contains(.shift) {
+            model.extendScreen(id, kind: kind)
+        } else {
+            model.selectOnly(id, kind: kind)
+        }
+    }
+}
+
+struct TasksView: View {
+    @ObservedObject var model: DeskModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            remindersHeader
+            switch model.place.taskLayout {
+            case .board:
+                ScrollView {
+                    BoardView(model: model)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+            case .matrix:
+                ScrollView {
+                    MatrixView(model: model)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+            case .tree:
+                TreeView(model: model)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+    }
+
+    private var remindersNoticeIsError: Bool {
+        switch model.remindersStatus {
+        case .denied, .failed: true
+        default: false
+        }
+    }
+
+    private var remindersStatusText: String {
+        switch model.remindersStatus {
+        case .idle:
+            return "Напоминания: не синхронизировано"
+        case .syncing:
+            return "Напоминания: синхронизация…"
+        case .synced(let date):
+            return "Напоминания: синхронизировано в \(date.formatted(date: .omitted, time: .shortened))"
+        case .denied:
+            return "Напоминания: нет доступа"
+        case .failed:
+            return "Напоминания: ошибка синхронизации"
+        }
+    }
+
+    private var remindersDetail: String? {
+        if let notice = model.remindersNotice, !notice.isEmpty { return notice }
+        if case .synced = model.remindersStatus, let outcome = model.remindersOutcome, !outcome.isEmpty {
+            return outcome.summary
+        }
+        return nil
+    }
+
+    private var remindersStatusSymbol: String {
+        switch model.remindersStatus {
+        case .synced: "checkmark.circle"
+        case .denied, .failed: "exclamationmark.triangle"
+        case .idle, .syncing: "bell"
+        }
+    }
+
+    private var remindersHeader: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if model.remindersSyncing || model.remindersStatus.isSyncing {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Синхронизация с Напоминаниями")
+                    .accessibilityIdentifier("tasks-reminders-progress")
+            } else {
+                Image(systemName: remindersStatusSymbol)
+                    .font(.caption)
+                    .foregroundStyle(remindersNoticeIsError ? Color(nsColor: .systemRed) : Color.secondary)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(remindersStatusText)
+                    .font(.callout)
+                    .foregroundStyle(remindersNoticeIsError ? Color(nsColor: .systemRed) : Color.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("tasks-reminders-status")
+                if let detail = remindersDetail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(remindersNoticeIsError ? Color(nsColor: .systemRed) : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(remindersNoticeIsError ? "tasks-reminders-notice" : "tasks-reminders-outcome")
+                }
+            }
+            if remindersNoticeIsError {
+                Button("Повторить") {
+                    model.syncReminders()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.remindersSyncing)
+                .help("Повторить синхронизацию с «Напоминаниями»")
+                .accessibilityIdentifier("tasks-reminders-retry")
+            }
+            Spacer(minLength: 0)
+            Menu {
+                Button("Синхронизировать сейчас") {
+                    model.syncReminders()
+                }
+                .disabled(model.remindersSyncing)
+                .accessibilityIdentifier("tasks-reminders-sync-now")
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: 18, height: 18)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Действия синхронизации с «Напоминаниями»")
+            .accessibilityLabel("Синхронизация с Напоминаниями")
+            .accessibilityIdentifier("tasks-reminders-menu")
+        }
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tasks-reminders-header")
+    }
+}
+
+struct BoardView: View {
+    @ObservedObject var model: DeskModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(model.visibleColumns) { column in
+                    BoardColumn(model: model, column: column)
+                        .frame(maxWidth: .infinity, alignment: .top)
+                }
+            }
+            Text("Перенос меняет доску и матрицу вместе и наружу не уходит.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct BoardColumn: View {
+    @ObservedObject var model: DeskModel
+    var column: WorkColumn
+    @State private var isAdding = false
+    @State private var newTitle = ""
+
+    var body: some View {
+        let cards = model.boardCards(in: column)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(column.title)
+                    .font(.headline)
+                Spacer(minLength: 4)
+                Text("\(cards.count)")
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .monospacedDigit()
+                Button {
+                    isAdding = true
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(width: 16, height: 16)
+                }
+                .buttonStyle(.borderless)
+                .help("Новая задача в колонке «\(column.title)»")
+                .accessibilityLabel("Новая задача в колонке \(column.title)")
+                .accessibilityIdentifier("board-add-\(column.rawValue)")
+            }
+            if isAdding {
+                InlineTaskAdder(
+                    text: $newTitle,
+                    identifier: "board-new-name-\(column.rawValue)",
+                    onSubmit: submitNewTask,
+                    onCancel: {
+                        isAdding = false
+                        newTitle = ""
+                    }
+                )
+            }
+            VStack(spacing: 8) {
+                if cards.isEmpty {
+                    Text(!model.hasQuery
+                        ? column.emptyHint
+                        : "Нет задач по этому запросу")
+                        .font(.callout)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                ForEach(cards) { card in
+                    CardButton(
+                        card: card,
+                        selected: model.screenShowsChosen(card.id, kind: .card),
+                        open: { model.open(card.id) },
+                        choose: { ScreenClick.choose(card.id, kind: .card, model: model) }
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 88, alignment: .top)
+        }
+        .dropZone { id in
+            model.move(id, to: column)
+        }
+    }
+
+    private func submitNewTask() {
+        guard model.createTask(named: newTitle, column: column) != nil else { return }
+        newTitle = ""
+        isAdding = false
+    }
+}
+
+struct CardButton: View {
+    var card: WorkCard
+    var selected: Bool
+    var open: () -> Void
+    var choose: () -> Void
+
+    var body: some View {
+        CardFace(card: card, selected: selected)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { open() }
+            .onTapGesture(count: 1) { choose() }
+            .draggable(card.id)
+            .help(card.title)
+            .accessibilityLabel("\(card.id). \(card.title)")
+            .accessibilityIdentifier("card-\(card.id)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct CardFace: View {
+    var card: WorkCard
+    var selected: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: card.column == .done ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(.secondary)
+                .frame(width: 16, height: 16)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(card.comments > 0 ? "\(card.id)  ·  \(card.comments)" : card.id)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                Text(card.title)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    Text("Q\(card.quadrant)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.purple)
+                    if let who = card.who {
+                        Text(who)
+                            .font(.caption)
+                            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            selected ? Color.accentColor.opacity(0.28) : Color(nsColor: .textBackgroundColor),
+            in: RoundedRectangle(cornerRadius: 8)
+        )
+    }
+}
+
+struct MatrixView: View {
+    @ObservedObject var model: DeskModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Color.clear.frame(width: 28)
+                    axis("Срочно")
+                    axis("Не срочно")
+                }
+                HStack(alignment: .top, spacing: 10) {
+                    sideLabel("Важно")
+                    quad(1)
+                    quad(2)
+                }
+                HStack(alignment: .top, spacing: 10) {
+                    sideLabel("Не важно")
+                    quad(3)
+                    quad(4)
+                }
+            }
+            Text("Важность и срочность задаёт владелец, квадрант сам не переставляется.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func axis(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+    }
+
+    private func sideLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .rotationEffect(.degrees(-90))
+            .frame(width: 28, height: 88)
+    }
+
+    private func quad(_ id: Int) -> some View {
+        QuadrantWell(model: model, quadrant: id)
+    }
+}
+
+private struct QuadrantWell: View {
+    @ObservedObject var model: DeskModel
+    var quadrant: Int
+    @State private var isAdding = false
+    @State private var newTitle = ""
+
+    var body: some View {
+        let cards = model.matrixCards(in: quadrant)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("Q\(quadrant)")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.purple)
+                Text(model.quadrantTitle(quadrant))
+                    .font(.headline)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                Text("\(cards.count)")
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .monospacedDigit()
+                Button {
+                    isAdding = true
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(width: 16, height: 16)
+                }
+                .buttonStyle(.borderless)
+                .help("Новая задача в квадранте «\(model.quadrantTitle(quadrant))»")
+                .accessibilityLabel("Новая задача в квадранте \(model.quadrantTitle(quadrant))")
+                .accessibilityIdentifier("matrix-add-\(quadrant)")
+            }
+            if isAdding {
+                InlineTaskAdder(
+                    text: $newTitle,
+                    identifier: "matrix-new-name-\(quadrant)",
+                    onSubmit: submitNewTask,
+                    onCancel: {
+                        isAdding = false
+                        newTitle = ""
+                    }
+                )
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if cards.isEmpty {
+                    Text(!model.hasQuery
+                        ? "Перенесите сюда карточку."
+                        : "Нет задач по этому запросу")
+                        .font(.callout)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                ForEach(cards) { card in
+                    CardButton(
+                        card: card,
+                        selected: model.screenShowsChosen(card.id, kind: .card),
+                        open: { model.open(card.id) },
+                        choose: { ScreenClick.choose(card.id, kind: .card, model: model) }
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+        }
+        .dropZone { id in
+            model.setQuadrant(id, quadrant)
+        }
+    }
+
+    private func submitNewTask() {
+        guard model.createTask(named: newTitle, quadrant: quadrant) != nil else { return }
+        newTitle = ""
+        isAdding = false
+    }
+}
+
+struct TreeView: View {
+    @ObservedObject var model: DeskModel
+
+    var body: some View {
+        let rows = model.treeRows()
+        VStack(alignment: .leading, spacing: 0) {
+            if model.selectedTreeNodeID != nil {
+                HStack {
+                    Button("Снять выбор") {
+                        model.clearTreeSelection()
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("tree-clear-selection")
+                    Spacer()
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 6)
+            }
+            treeHeader
+            if rows.isEmpty {
+                if !model.hasQuery {
+                    ContentUnavailableView("В дереве пусто", systemImage: "list.bullet.indent", description: Text("Новая задача появится в корне или под выбранным узлом."))
+                } else {
+                    Text("Нет задач по этому запросу")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(rows) { row in
+                            TreeLine(
+                                row: row,
+                                selected: model.screenShowsChosen(row.node.id, kind: .node),
+                                toggle: { model.toggleExpanded(row.id) },
+                                choose: { ScreenClick.choose(row.id, kind: .node, model: model) }
+                            )
+                            Divider()
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var treeHeader: some View {
+        HStack(spacing: 8) {
+            Text("Проект · эпик · фича · задача")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("Состав").frame(width: 120, alignment: .leading)
+            Text("Ждут вас").frame(width: 180, alignment: .leading)
+            Text("Когда").frame(width: 56, alignment: .leading)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8)
+        .padding(.bottom, 6)
+    }
+}
+
+private struct TreeLine: View {
+    var row: TreeRow
+    var selected: Bool
+    var toggle: () -> Void
+    var choose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                if row.hasChildren {
+                    Button {
+                        toggle()
+                    } label: {
+                        Image(systemName: row.isOpen ? "chevron.down" : "chevron.right")
+                            .frame(width: 16, height: 16)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(row.isOpen ? "Свернуть \(row.node.name)" : "Развернуть \(row.node.name)")
+                } else {
+                    Image(systemName: symbol)
+                        .foregroundStyle(symbolColor)
+                        .frame(width: 16, height: 16)
+                }
+                Text(row.node.kind.title)
+                    .font(.caption)
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                if row.node.id != row.node.name {
+                    Text(row.node.id)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .lineLimit(1)
+                }
+                Text(row.node.name)
+                    .lineLimit(1)
+            }
+            .padding(.leading, CGFloat(row.depth) * 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            composition
+                .frame(width: 120, alignment: .leading)
+            Text(row.node.wait ?? (row.node.total > 0 ? row.node.composition : "тихо"))
+                .font(.caption)
+                .foregroundStyle(row.node.flag == .block ? Color.red : Color.secondary)
+                .lineLimit(2)
+                .frame(width: 180, alignment: .leading)
+            Text(row.node.ago ?? "")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 56, alignment: .leading)
+        }
+        .padding(.vertical, 2)
+        .background(selected ? Color.accentColor.opacity(0.22) : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture { choose() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tree-\(row.node.id)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var symbol: String {
+        switch row.node.flag {
+        case .ask: "questionmark.circle.fill"
+        case .block: "exclamationmark.circle.fill"
+        case nil: "circle"
+        }
+    }
+
+    private var symbolColor: Color {
+        switch row.node.flag {
+        case .ask: .orange
+        case .block: .red
+        case nil: .secondary
+        }
+    }
+
+    @ViewBuilder
+    private var composition: some View {
+        if row.node.total > 0 {
+            ProgressView(value: Double(row.node.done), total: Double(row.node.total))
+                .progressViewStyle(.linear)
+                .tint(.green)
+                .accessibilityLabel("\(row.node.done) из \(row.node.total)")
+        }
+    }
+}
+
+struct SelectionBar: View {
+    @ObservedObject var model: DeskModel
+    var showsCards: Bool
+    var showsNodes: Bool
+    @State private var confirmDelete = false
+
+    var body: some View {
+        let cards = showsCards && model.screenSelection.kind == .card && !model.screenSelection.isEmpty
+        let nodes = showsNodes && model.screenSelection.kind == .node && !model.screenSelection.isEmpty
+        if cards || nodes || model.bulkNote != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                if cards {
+                    cardButtons
+                }
+                if nodes {
+                    nodeButtons
+                }
+                if let note = model.bulkNote {
+                    Text(note)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("bulk-note")
+                }
+            }
+        }
+    }
+
+    private var cardButtons: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                columnButton("Новые", .new, "bulk-column-new")
+                columnButton("Вернулись", .back, "bulk-column-back")
+                columnButton("В работу", .work, "bulk-column-work")
+                columnButton("Ждать ответа", .wait, "bulk-column-wait")
+                columnButton("Закрыть", .done, "bulk-column-done")
+            }
+            HStack(spacing: 8) {
+                ForEach(model.quadrants) { quadrant in
+                    Button("Q\(quadrant.id)") {
+                        model.setSelectionQuadrant(quadrant.id)
+                    }
+                    .buttonStyle(.bordered)
+                    .help(quadrant.title)
+                    .accessibilityLabel(quadrant.title)
+                    .accessibilityIdentifier("bulk-quadrant-\(quadrant.id)")
+                }
+            }
+        }
+    }
+
+    private func columnButton(_ title: String, _ column: WorkColumn, _ identifier: String) -> some View {
+        Button(title) {
+            model.moveSelection(to: column)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private var nodeButtons: some View {
+        HStack(spacing: 8) {
+            Button("Развернуть") {
+                model.setSelectionExpanded(true)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("bulk-expand")
+            Button("Свернуть") {
+                model.setSelectionExpanded(false)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("bulk-collapse")
+            Button("Удалить") {
+                model.requestSelectionDelete()
+                confirmDelete = !model.pendingLeafDeletion.isEmpty
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("bulk-delete")
+            .confirmationDialog(
+                deletionTitle(model.pendingLeafDeletion.count),
+                isPresented: $confirmDelete,
+                titleVisibility: .visible
+            ) {
+                Button("Удалить", role: .destructive) {
+                    model.confirmSelectionDelete()
+                }
+                Button("Оставить", role: .cancel) {
+                    model.cancelSelectionDelete()
+                }
+            } message: {
+                Text("Узлы без детей исчезнут из дерева. Узел с детьми останется.")
+            }
+            Menu("Родитель") {
+                Button("Корень") {
+                    model.moveSelection(toParent: nil)
+                }
+                .accessibilityIdentifier("bulk-parent-root")
+                ForEach(model.parentChoices()) { destination in
+                    Button(destination.title) {
+                        model.moveSelection(toParent: destination.id)
+                    }
+                }
+            }
+            .accessibilityIdentifier("bulk-parent")
+        }
+    }
+
+    private func deletionTitle(_ count: Int) -> String {
+        "Удалить \(Plural.nodes(count))?"
+    }
+}

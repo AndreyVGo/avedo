@@ -1,0 +1,19 @@
+.DS_Store
+.env
+.env.*
+*.pem
+DerivedData/
+build/
+.build/
+.swiftpm/
+
+# Персональные данные, внутренние заметки и архивы изменений
+/data/
+/artifacts/
+/prototype/
+/AGENTS.md
+/PLAN.md
+/.claude/
+/.agents/
+/.grok/
+/openspec/changes/archive/

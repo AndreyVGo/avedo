@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ru</string>
+	<key>CFBundleExecutable</key>
+	<string>Avedo</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.avedo.mac</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Avedo</string>
+	<key>CFBundleDisplayName</key>
+	<string>Avedo</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Avedo показывает те же календари и события, что приложение «Календарь», и открывает его экран события.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Avedo показывает те же календари и события, что приложение «Календарь», и открывает его экран события.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Avedo показывает письма и заметки в приложениях «Почта» и «Заметки», создаёт исходящее письмо и по вашему действию берёт файлы из Finder.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Avedo синхронизирует задачи со списком «Avedo» в приложении «Напоминания» и показывает изменения из него.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Avedo открывает и показывает выбранные вами файлы из папки «Документы» в разделе артефактов.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Avedo открывает и показывает выбранные вами файлы из папки «Загрузки» в разделе артефактов.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Avedo открывает и показывает выбранные вами файлы с рабочего стола в разделе артефактов.</string>
+</dict>
+</plist>
