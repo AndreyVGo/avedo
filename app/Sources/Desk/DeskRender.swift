@@ -28,6 +28,11 @@ enum DeskRender {
         for appearance in appearances {
             for shot in shots {
                 let model = DeskModel.sample()
+                if shot.section == .people {
+                    model.contactsMapFileURL = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("desk-render-contacts-\(ProcessInfo.processInfo.processIdentifier)-\(appearance.suffix).json")
+                    model.use(PreviewContacts())
+                }
                 model.show(section: shot.section)
                 if let layout = shot.layout {
                     model.show(layout: layout)
@@ -482,5 +487,41 @@ private final class PreviewNotes: NotesStoring {
             )
         }
         update(NotesIndexedBatch(total: inFolder.count, notes: items))
+    }
+}
+
+@MainActor
+private final class PreviewContacts: ContactsStoring {
+    private var nextContact = 1
+
+    func loadGroup(
+        named name: String,
+        identifier: String?,
+        update: @escaping @MainActor (ContactsLoadResult) -> Void
+    ) {
+        update(.loaded(ContactsGroupSnapshot(groupIdentifier: "preview-group", groupName: name, contacts: [])))
+    }
+
+    func create(
+        _ contact: DeskContact,
+        inGroup groupIdentifier: String,
+        update: @escaping @MainActor (DeskContact?, String?) -> Void
+    ) {
+        var created = contact
+        created.identifier = "preview-contact-\(nextContact)"
+        nextContact += 1
+        update(created, nil)
+    }
+
+    func update(_ contact: DeskContact, update: @escaping @MainActor (Bool, String?) -> Void) {
+        update(true, nil)
+    }
+
+    func remove(
+        identifier: String,
+        fromGroup groupIdentifier: String,
+        update: @escaping @MainActor (Bool, String?) -> Void
+    ) {
+        update(true, nil)
     }
 }

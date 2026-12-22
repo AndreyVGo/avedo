@@ -1,39 +1,36 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 5.9
 import PackageDescription
-
-let swiftSettings: [SwiftSetting] = [.swiftLanguageMode(.v5)]
 
 let package = Package(
     name: "Desk",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v13)],
     products: [
         .executable(name: "Desk", targets: ["Desk"])
     ],
     targets: [
         .target(
-            name: "DeskCore",
-            swiftSettings: swiftSettings
+            name: "DeskCore"
         ),
         .target(
             name: "DeskData",
-            dependencies: ["DeskCore"],
-            swiftSettings: swiftSettings
+            dependencies: ["DeskCore"]
         ),
         .executableTarget(
             name: "Desk",
             dependencies: ["DeskCore", "DeskData"],
-            path: "Sources/Desk",
-            swiftSettings: swiftSettings
+            path: "Sources/Desk"
         ),
         .testTarget(
             name: "DeskCoreTests",
-            dependencies: ["DeskCore"],
-            swiftSettings: swiftSettings
+            dependencies: ["DeskCore"]
         ),
         .testTarget(
             name: "DeskDataTests",
-            dependencies: ["DeskCore", "DeskData"],
-            swiftSettings: swiftSettings
+            dependencies: ["DeskCore", "DeskData"]
+        ),
+        .testTarget(
+            name: "DeskTests",
+            dependencies: ["Desk"]
         ),
     ]
 )

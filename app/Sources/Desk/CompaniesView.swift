@@ -3,9 +3,9 @@ import SwiftUI
 
 struct CompaniesView: View {
     @ObservedObject var model: DeskModel
-    @State private var filter: CompanyKind?
-    @State private var editor: CompanyEditor?
-    @State private var page: Company?
+    @DeskState private var filter: CompanyKind?
+    @DeskState private var editor: CompanyEditor?
+    @DeskState private var page: Company?
 
     var body: some View {
         let companies = rows
@@ -61,8 +61,8 @@ struct CompaniesView: View {
         HStack(spacing: 12) {
             DirectoryHeaderCell("Компания")
             DirectoryHeaderCell("Контакты", width: 170)
-            DirectoryHeaderCell("Людей", width: 40, alignment: .trailing)
-            DirectoryHeaderCell("Договоров", width: 64, alignment: .trailing)
+            DirectoryHeaderCell("Контактов", width: 48, alignment: .trailing)
+            DirectoryHeaderCell("Проектов", width: 60, alignment: .trailing)
             DirectoryHeaderCell("", width: 24, alignment: .center)
         }
         .font(.caption)
@@ -157,20 +157,20 @@ private struct CompanyForm: View {
     @ObservedObject var model: DeskModel
     let company: Company?
     @Environment(\.dismiss) private var dismiss
-    @State private var name: String
-    @State private var kind: CompanyKind
-    @State private var email: String
-    @State private var phone: String
-    @State private var note: String
+    @DeskState private var name: String
+    @DeskState private var kind: CompanyKind
+    @DeskState private var email: String
+    @DeskState private var phone: String
+    @DeskState private var note: String
 
     init(model: DeskModel, company: Company?) {
         self.model = model
         self.company = company
-        _name = State(initialValue: company?.name ?? "")
-        _kind = State(initialValue: company?.kind ?? .customer)
-        _email = State(initialValue: company?.email ?? "")
-        _phone = State(initialValue: company?.phone ?? "")
-        _note = State(initialValue: company?.note ?? "")
+        _name = DeskState(initialValue: company?.name ?? "")
+        _kind = DeskState(initialValue: company?.kind ?? .customer)
+        _email = DeskState(initialValue: company?.email ?? "")
+        _phone = DeskState(initialValue: company?.phone ?? "")
+        _note = DeskState(initialValue: company?.note ?? "")
     }
 
     var body: some View {
@@ -220,20 +220,20 @@ private struct CompanyPage: View {
     @ObservedObject var model: DeskModel
     var company: Company
     @Environment(\.dismiss) private var dismiss
-    @State private var name: String
-    @State private var kind: CompanyKind
-    @State private var email: String
-    @State private var phone: String
-    @State private var note: String
+    @DeskState private var name: String
+    @DeskState private var kind: CompanyKind
+    @DeskState private var email: String
+    @DeskState private var phone: String
+    @DeskState private var note: String
 
     init(model: DeskModel, company: Company) {
         self.model = model
         self.company = company
-        _name = State(initialValue: company.name)
-        _kind = State(initialValue: company.kind)
-        _email = State(initialValue: company.email ?? "")
-        _phone = State(initialValue: company.phone ?? "")
-        _note = State(initialValue: company.note ?? "")
+        _name = DeskState(initialValue: company.name)
+        _kind = DeskState(initialValue: company.kind)
+        _email = DeskState(initialValue: company.email ?? "")
+        _phone = DeskState(initialValue: company.phone ?? "")
+        _note = DeskState(initialValue: company.note ?? "")
     }
 
     private var changed: Bool {
@@ -291,9 +291,9 @@ private struct CompanyPage: View {
             .frame(minHeight: 240)
             Divider()
             VStack(alignment: .leading, spacing: 14) {
-                PanelBox(title: "Люди", count: people.count) {
+                PanelBox(title: "Контакты", count: people.count) {
                     if people.isEmpty {
-                        Text("Людей компании пока нет.")
+                        Text("Контактов компании пока нет.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(people) { person in
@@ -309,9 +309,9 @@ private struct CompanyPage: View {
                         }
                     }
                 }
-                PanelBox(title: "Договоры", count: contracts.count) {
+                PanelBox(title: "Проекты", count: contracts.count) {
                     if contracts.isEmpty {
-                        Text("Договоров с этой компанией пока нет.")
+                        Text("Проектов с этой компанией пока нет.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(contracts) { node in

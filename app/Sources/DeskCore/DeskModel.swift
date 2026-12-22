@@ -125,7 +125,14 @@ public final class DeskModel: ObservableObject {
     }
     @Published public var decisions: [Decision] { didSet { decisionsVersion += 1 } }
     @Published public var tree: [TreeNode] { didSet { treeVersion += 1 } }
-    @Published public var people: [Person] { didSet { peopleVersion += 1 } }
+    @Published public var people: [Person] {
+        didSet {
+            peopleVersion += 1
+            if oldValue != people, contactsSuppressAutoSync == 0 {
+                scheduleContactsSync(reason: .localChange)
+            }
+        }
+    }
     @Published public var companies: [Company] { didSet { companiesVersion += 1 } }
     @Published public var contracts: [ContractNode] { didSet { contractsVersion += 1 } }
     public internal(set) var cardsVersion = 0
@@ -222,6 +229,10 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var remindersNotice: String?
     @Published public internal(set) var remindersSyncing = false
     @Published public internal(set) var remindersOutcome: RemindersSyncOutcome?
+    @Published public internal(set) var contactsStatus = ContactsStatus.idle
+    @Published public internal(set) var contactsNotice: String?
+    @Published public internal(set) var contactsSyncing = false
+    @Published public internal(set) var contactsOutcome: ContactsSyncOutcome?
     var knownMailIDs: Set<String>?
     var knownMailboxID: String?
     public var mailSendDelay: TimeInterval = 3
@@ -309,7 +320,9 @@ public final class DeskModel: ObservableObject {
     var mailStore: (any MailStoring)? = nil
     var notesStore: (any NotesStoring)? = nil
     var remindersStore: (any RemindersStoring)? = nil
+    var contactsStore: (any ContactsStoring)? = nil
     public var remindersMapFileURL: URL?
+    public var contactsMapFileURL: URL?
     public var artifactsMapFileURL: URL?
     var artifactsSearch: (any ArtifactSearching)?
     var artifactsMapLoaded = false
@@ -342,6 +355,34 @@ public final class DeskModel: ObservableObject {
     var remindersMinAutoInterval: TimeInterval = 20
     var remindersFailureThrottle: TimeInterval = 30
     var remindersFallbackInterval: TimeInterval = 180
+    var contactsToken = 0
+    /// Автосинхронизация людей с «Контактами»; ручной `syncContacts()` работает всегда.
+    public var contactsAutoSyncEnabled = true
+    var contactsDebounceTask: Task<Void, Never>?
+    var contactsDebounceDeadline: Date?
+    var contactsDebounceReason: ContactsSyncReason?
+    var contactsDebounceGeneration = 0
+    var contactsPendingAutoSyncReason: ContactsSyncReason?
+    var contactsLastSyncAttemptAt: Date?
+    /// Подавление локального триггера, пока синхронизация сама меняет людей.
+    var contactsSuppressAutoSync = 0
+    var contactsAccessRequesting = false
+    var contactsAccessRefused = false
+    var contactsObservingStore = false
+    var contactsFallbackTask: Task<Void, Never>?
+    var contactsAutoSyncGeneration = 0
+    var contactsAppActive = false
+    var contactsAppActivationSeen = false
+    var contactsNow: () -> Date = { Date() }
+    var contactsSleep: (TimeInterval) async -> Void = { seconds in
+        guard seconds > 0 else { return }
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+    var contactsLocalDebounce: TimeInterval = 1.0
+    var contactsStoreChangeDebounce: TimeInterval = 0.7
+    var contactsMinAutoInterval: TimeInterval = 20
+    var contactsFailureThrottle: TimeInterval = 30
+    var contactsFallbackInterval: TimeInterval = 180
     public var notesIndexFileURL: URL?
     public var notesFoldersFileURL: URL?
     var notesLoadToken = 0
@@ -524,6 +565,9 @@ public final class DeskModel: ObservableObject {
         }
         if section == .tasks {
             requestRemindersAccessIfNeeded()
+        }
+        if section == .people {
+            requestContactsAccessIfNeeded()
         }
     }
 

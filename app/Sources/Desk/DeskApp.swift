@@ -56,6 +56,7 @@ struct DeskApp: App {
         }
         model.use(EventKitCalendarStore())
         model.use(EventKitRemindersStore())
+        model.use(ContactsStore())
         model.use(MailScriptStore())
         model.use(NotesScriptStore())
         observeRemindersActivation(for: model)
@@ -79,6 +80,7 @@ struct DeskApp: App {
         ) { [weak model] _ in
             Task { @MainActor in
                 model?.notifyRemindersAppBecameActive()
+                model?.notifyContactsAppBecameActive()
             }
         }
         center.addObserver(
@@ -88,6 +90,7 @@ struct DeskApp: App {
         ) { [weak model] _ in
             Task { @MainActor in
                 model?.notifyRemindersAppResignedActive()
+                model?.notifyContactsAppResignedActive()
             }
         }
     }
@@ -121,9 +124,9 @@ struct DeskApp: App {
                     .keyboardShortcut("1", modifiers: .command)
                 Button("Задачи") { model.show(section: .tasks) }
                     .keyboardShortcut("2", modifiers: .command)
-                Button("Договоры") { model.show(section: .contracts) }
+                Button("Проекты") { model.show(section: .contracts) }
                 Button("Компании") { model.show(section: .companies) }
-                Button("Люди") { model.show(section: .people) }
+                Button("Контакты") { model.show(section: .people) }
                 Button("Аналитика") { model.show(section: .analytics) }
                     .keyboardShortcut("3", modifiers: .command)
                 Button("Настройка") { model.show(section: .setup) }

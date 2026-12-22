@@ -24,3 +24,9 @@ jobs:
         run: app/scripts/package-avedo.sh
       - name: В пакете нет data
         run: test ! -e app/.build/Avedo.app/data && test ! -e app/.build/Avedo.app/Contents/Resources/data
+      - name: Минимальная версия macOS
+        run: |
+          test "$(plutil -extract LSMinimumSystemVersion raw app/.build/Avedo.app/Contents/Info.plist)" = "13.0"
+          vtool -show-build app/.build/Avedo.app/Contents/MacOS/Avedo | grep -q 'minos 13.0'
+      - name: DMG
+        run: app/scripts/package-dmg.sh

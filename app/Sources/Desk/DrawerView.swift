@@ -336,13 +336,13 @@ struct DrawerView: View {
 private struct NodeEditor: View {
     @ObservedObject var model: DeskModel
     var node: TreeNode
-    @State private var nameDraft: String
-    @State private var confirmDelete = false
+    @DeskState private var nameDraft: String
+    @DeskState private var confirmDelete = false
 
     init(model: DeskModel, node: TreeNode) {
         self.model = model
         self.node = node
-        _nameDraft = State(initialValue: node.name)
+        _nameDraft = DeskState(initialValue: node.name)
     }
 
     var body: some View {

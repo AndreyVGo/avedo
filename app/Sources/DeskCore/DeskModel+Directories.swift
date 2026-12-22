@@ -229,7 +229,7 @@ extension DeskModel {
             return lookup.byCustomer[key]?.count ?? 0
         case .employee, .contractor:
             return lookup.byWho[key]?.count ?? 0
-        case .vendor:
+        case .vendor, .personal, .other:
             return 0
         }
     }

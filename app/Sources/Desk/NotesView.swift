@@ -5,29 +5,29 @@ import SwiftUI
 
 struct NotesView: View {
     @ObservedObject var model: DeskModel
-    @State private var query = ""
-    @State private var debouncedQuery = ""
-    @State private var selectedNodeID: String
-    @State private var expanded: Set<String> = ["companiesGroup", "projectsGroup"]
-    @State private var readerOpen = false
-    @State private var activeSheet: NotesSheet?
-    @State private var createEntity: NotesWikiNode?
-    @State private var createSaving = false
-    @State private var newTitle = ""
-    @State private var newBody = ""
-    @State private var newFolderID: String?
-    @State private var editID: String?
-    @State private var editTitle = ""
-    @State private var editBody = ""
-    @State private var editSaving = false
-    @State private var deleteID: String?
-    @State private var showsDeleteConfirm = false
-    @State private var moveNoteID: String?
-    @State private var moveFolderID = ""
-    @State private var newFolderName = ""
-    @State private var newFolderAccount = ""
-    @State private var folderSaving = false
-    @State private var showsTaskPicker = false
+    @DeskState private var query = ""
+    @DeskState private var debouncedQuery = ""
+    @DeskState private var selectedNodeID: String
+    @DeskState private var expanded: Set<String> = ["companiesGroup", "projectsGroup"]
+    @DeskState private var readerOpen = false
+    @DeskState private var activeSheet: NotesSheet?
+    @DeskState private var createEntity: NotesWikiNode?
+    @DeskState private var createSaving = false
+    @DeskState private var newTitle = ""
+    @DeskState private var newBody = ""
+    @DeskState private var newFolderID: String?
+    @DeskState private var editID: String?
+    @DeskState private var editTitle = ""
+    @DeskState private var editBody = ""
+    @DeskState private var editSaving = false
+    @DeskState private var deleteID: String?
+    @DeskState private var showsDeleteConfirm = false
+    @DeskState private var moveNoteID: String?
+    @DeskState private var moveFolderID = ""
+    @DeskState private var newFolderName = ""
+    @DeskState private var newFolderAccount = ""
+    @DeskState private var folderSaving = false
+    @DeskState private var showsTaskPicker = false
 
     private enum NotesSheet: String, Identifiable {
         case create
@@ -40,7 +40,7 @@ struct NotesView: View {
     @MainActor
     init(model: DeskModel, initialNodeID: String = "all") {
         self.model = model
-        _selectedNodeID = State(initialValue: initialNodeID)
+        _selectedNodeID = DeskState(initialValue: initialNodeID)
         var initialExpanded: Set<String> = ["companiesGroup", "projectsGroup"]
         let snapshot = model.notesWikiSnapshot
         var current = snapshot.nodes[initialNodeID]
@@ -52,9 +52,9 @@ struct NotesView: View {
             initialExpanded.insert(parentID)
             current = parent
         }
-        _expanded = State(initialValue: initialExpanded)
+        _expanded = DeskState(initialValue: initialExpanded)
         let reading = model.notesSelectedID != nil && model.notesNote?.id == model.notesSelectedID
-        _readerOpen = State(initialValue: reading)
+        _readerOpen = DeskState(initialValue: reading)
     }
 
     var body: some View {
@@ -78,11 +78,10 @@ struct NotesView: View {
 
     private var disconnected: some View {
         VStack(spacing: 12) {
-            ContentUnavailableView {
-                Text(model.notesHasStore ? "Заметки не прочитаны" : "Заметки не подключены")
-            } description: {
-                Text(disconnectedHint)
-            }
+            DeskPlaceholder(
+                title: model.notesHasStore ? "Заметки не прочитаны" : "Заметки не подключены",
+                message: disconnectedHint
+            )
             .accessibilityIdentifier("notes-disconnected")
             HStack(spacing: 8) {
                 Button("Обновить") {
@@ -181,7 +180,7 @@ struct NotesView: View {
                 readerOpen = true
             }
         }
-        .onChange(of: model.notesSelectedID) { _, value in
+        .onChange(of: model.notesSelectedID) { value in
             if value == nil {
                 readerOpen = false
             }
@@ -563,11 +562,10 @@ struct NotesView: View {
     @ViewBuilder
     private func emptyNodeState(_ node: NotesWikiNode) -> some View {
         if node.kind.isEntity {
-            ContentUnavailableView {
-                Text("Заметок пока нет")
-            } description: {
-                Text("Папка в «Заметках» создастся при первой заметке.")
-            }
+            DeskPlaceholder(
+                title: "Заметок пока нет",
+                message: "Папка в «Заметках» создастся при первой заметке."
+            )
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
             .accessibilityIdentifier("notes-empty")
@@ -702,11 +700,10 @@ struct NotesView: View {
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             } else {
-                ContentUnavailableView {
-                    Text("Заметка не открыта")
-                } description: {
-                    Text("Вернитесь к списку и выберите заметку ещё раз.")
-                }
+                DeskPlaceholder(
+                    title: "Заметка не открыта",
+                    message: "Вернитесь к списку и выберите заметку ещё раз."
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("notes-no-selection")
             }
@@ -1158,11 +1155,10 @@ struct NotesView: View {
     }
 
     private var emptyState: some View {
-        ContentUnavailableView {
-            Text("Заметок нет")
-        } description: {
-            Text("В «Заметках» пока нет папок и заметок или доступ ещё не выдан.")
-        }
+        DeskPlaceholder(
+            title: "Заметок нет",
+            message: "В «Заметках» пока нет папок и заметок или доступ ещё не выдан."
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("notes-empty-all")
     }
@@ -1437,7 +1433,7 @@ struct NotesView: View {
         case .company:
             return "Компания"
         case .contract:
-            return "Договор"
+            return "Проект"
         case .childGroup(let kind):
             return NotesWiki.childGroupTitle(kind)
         case .contractChild:
@@ -1484,7 +1480,7 @@ private struct NotesTreeRow: View {
     let count: Int
     let onToggle: () -> Void
     let onSelect: () -> Void
-    @State private var hovering = false
+    @DeskState private var hovering = false
 
     var body: some View {
         HStack(spacing: 3) {
@@ -1550,7 +1546,7 @@ private struct NotesNoteRow: View {
     let meta: String
     let selected: Bool
     let onOpen: () -> Void
-    @State private var hovering = false
+    @DeskState private var hovering = false
 
     var body: some View {
         Button(action: onOpen) {
@@ -1599,7 +1595,7 @@ private struct NotesTaskPicker: View {
     @ObservedObject var model: DeskModel
     var note: DeskNoteBody
     @Binding var isPresented: Bool
-    @State private var query = ""
+    @DeskState private var query = ""
 
     private var trimmedTitle: String {
         note.title.trimmingCharacters(in: .whitespacesAndNewlines)

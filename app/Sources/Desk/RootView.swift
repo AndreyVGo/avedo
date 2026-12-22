@@ -6,9 +6,9 @@ import SwiftUI
 struct RootView: View {
     @ObservedObject var model: DeskModel
     @Environment(\.openWindow) private var openWindow
-    @State private var newTaskName = ""
-    @State private var searchText = ""
-    @State private var sidebarCollapsed = false
+    @DeskState private var newTaskName = ""
+    @DeskState private var searchText = ""
+    @DeskState private var sidebarCollapsed = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,17 +28,17 @@ struct RootView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("desk-window")
-        .onChange(of: model.taskWindowToken) { _, token in
+        .onChange(of: model.taskWindowToken) { token in
             guard token > 0, let id = model.taskWindowID else { return }
             openWindow(id: "task", value: id)
         }
         .onAppear {
             updateDockBadge(model.mailUnreadTotal)
         }
-        .onChange(of: model.mailUnreadTotal) { _, total in
+        .onChange(of: model.mailUnreadTotal) { total in
             updateDockBadge(total)
         }
-        .onChange(of: model.mailArrivalToken) { _, _ in
+        .onChange(of: model.mailArrivalToken) { _ in
             notifyArrivedMail()
         }
     }
@@ -93,7 +93,7 @@ struct RootView: View {
                         guard !Task.isCancelled, searchText != model.query else { return }
                         model.query = searchText
                     }
-                    .onChange(of: model.query) { _, value in
+                    .onChange(of: model.query) { value in
                         if searchText != value { searchText = value }
                     }
                     .onAppear {

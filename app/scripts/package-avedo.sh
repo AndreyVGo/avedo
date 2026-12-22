@@ -1,12 +1,8 @@
 #!/bin/zsh
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-# Командные инструменты Apple не подключают макросы SwiftUI. Xcode их содержит.
-if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
-  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-fi
 swift build --package-path "$root"
-bin="$root/.build/debug/Desk"
+bin="$(swift build --package-path "$root" --show-bin-path)/Desk"
 app="$root/.build/Avedo.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"

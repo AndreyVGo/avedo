@@ -4,34 +4,33 @@ import SwiftUI
 
 struct MailView: View {
     @ObservedObject var model: DeskModel
-    @State private var subject = ""
-    @State private var bodyText = ""
-    @State private var toText = ""
-    @State private var ccText = ""
-    @State private var bccText = ""
-    @State private var senderText = ""
-    @State private var draftID: String?
-    @State var filter = MailFilter()
-    @State var searchText = ""
-    @State var dropAccount: String?
-    @State var selectedIDs: Set<String> = []
-    @State var selectionAnchor: String?
-    @State private var attachNote = ""
-    @State var expandedThreads: Set<String> = []
-    @State var showBlocked = false
-    @State var searchAllMailboxes = false
-    @State private var showsTaskPicker = false
+    @DeskState private var subject = ""
+    @DeskState private var bodyText = ""
+    @DeskState private var toText = ""
+    @DeskState private var ccText = ""
+    @DeskState private var bccText = ""
+    @DeskState private var senderText = ""
+    @DeskState private var draftID: String?
+    @DeskState var filter = MailFilter()
+    @DeskState var searchText = ""
+    @DeskState var dropAccount: String?
+    @DeskState var selectedIDs: Set<String> = []
+    @DeskState var selectionAnchor: String?
+    @DeskState private var attachNote = ""
+    @DeskState var expandedThreads: Set<String> = []
+    @DeskState var showBlocked = false
+    @DeskState var searchAllMailboxes = false
+    @DeskState private var showsTaskPicker = false
 
     var body: some View {
         Group {
             switch model.mailLink {
             case .notConnected:
                 VStack(spacing: 12) {
-                    ContentUnavailableView {
-                        Text("Почта не подключена")
-                    } description: {
-                        Text("Разрешите Avedo управлять «Почтой»: Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Почта.")
-                    }
+                    DeskPlaceholder(
+                        title: "Почта не подключена",
+                        message: "Разрешите Avedo управлять «Почтой»: Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Почта."
+                    )
                     .accessibilityIdentifier("mail-disconnected")
                     HStack(spacing: 8) {
                         Button("Обновить") {
@@ -69,17 +68,8 @@ struct MailView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .focusable()
-                .onKeyPress(.downArrow) { moveSelection(1); return .handled }
-                .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
-                .onKeyPress(.init("j")) { moveSelection(1); return .handled }
-                .onKeyPress(.init("k")) { moveSelection(-1); return .handled }
-                .onKeyPress(.init("r")) { replyToSelected(forward: false, all: false); return .handled }
-                .onKeyPress(.init("a")) { replyToSelected(forward: false, all: true); return .handled }
-                .onKeyPress(.init("f")) { replyToSelected(forward: true, all: false); return .handled }
-                .onKeyPress(.init("u")) { toggleSelectedRead(); return .handled }
-                .onKeyPress(.init("l")) { toggleSelectedFlag(); return .handled }
-                .onKeyPress(.delete) { deleteSelected(); return .handled }
-                .onChange(of: model.outgoing?.id) { _, id in
+                .background(MailKeyMonitor(onKey: handleKeyPress))
+                .onChange(of: model.outgoing?.id) { id in
                     adopt(model.outgoing, id: id)
                 }
                 .onAppear {
@@ -147,6 +137,51 @@ struct MailView: View {
         selectionAnchor = id
         selectedIDs = []
         model.openLetter(id)
+    }
+
+    /// Обработка клавиш списка почты без macOS 14-only `onKeyPress`.
+    private func handleKeyPress(_ event: NSEvent) -> Bool {
+        if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            return false
+        }
+        switch event.keyCode {
+        case 125:
+            moveSelection(1)
+            return true
+        case 126:
+            moveSelection(-1)
+            return true
+        case 51, 117:
+            deleteSelected()
+            return true
+        default:
+            break
+        }
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "j":
+            moveSelection(1)
+            return true
+        case "k":
+            moveSelection(-1)
+            return true
+        case "r":
+            replyToSelected(forward: false, all: false)
+            return true
+        case "a":
+            replyToSelected(forward: false, all: true)
+            return true
+        case "f":
+            replyToSelected(forward: true, all: false)
+            return true
+        case "u":
+            toggleSelectedRead()
+            return true
+        case "l":
+            toggleSelectedFlag()
+            return true
+        default:
+            return false
+        }
     }
 
     private var keyTargetIDs: [String] {
@@ -709,11 +744,11 @@ struct MailTaskPicker: View {
     @ObservedObject var model: DeskModel
     var letter: DeskLetter
     @Binding var isPresented: Bool
-    @State private var query = ""
-    @State private var suggestions: [TaskSuggestion] = []
-    @State private var suggestedCards: [String: WorkCard] = [:]
-    @State private var linkedIDs: Set<String> = []
-    @State private var canBindLetter = false
+    @DeskState private var query = ""
+    @DeskState private var suggestions: [TaskSuggestion] = []
+    @DeskState private var suggestedCards: [String: WorkCard] = [:]
+    @DeskState private var linkedIDs: Set<String> = []
+    @DeskState private var canBindLetter = false
 
     private struct SuggestionKey: Equatable {
         var letterID: String

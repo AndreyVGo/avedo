@@ -159,8 +159,8 @@ struct BoardView: View {
 private struct BoardColumn: View {
     @ObservedObject var model: DeskModel
     var column: WorkColumn
-    @State private var isAdding = false
-    @State private var newTitle = ""
+    @DeskState private var isAdding = false
+    @DeskState private var newTitle = ""
 
     var body: some View {
         let cards = model.boardCards(in: column)
@@ -338,8 +338,8 @@ struct MatrixView: View {
 private struct QuadrantWell: View {
     @ObservedObject var model: DeskModel
     var quadrant: Int
-    @State private var isAdding = false
-    @State private var newTitle = ""
+    @DeskState private var isAdding = false
+    @DeskState private var newTitle = ""
 
     var body: some View {
         let cards = model.matrixCards(in: quadrant)
@@ -431,7 +431,11 @@ struct TreeView: View {
             treeHeader
             if rows.isEmpty {
                 if !model.hasQuery {
-                    ContentUnavailableView("В дереве пусто", systemImage: "list.bullet.indent", description: Text("Новая задача появится в корне или под выбранным узлом."))
+                    DeskPlaceholder(
+                        title: "В дереве пусто",
+                        systemImage: "list.bullet.indent",
+                        message: "Новая задача появится в корне или под выбранным узлом."
+                    )
                 } else {
                     Text("Нет задач по этому запросу")
                         .foregroundStyle(.secondary)
@@ -563,7 +567,7 @@ struct SelectionBar: View {
     @ObservedObject var model: DeskModel
     var showsCards: Bool
     var showsNodes: Bool
-    @State private var confirmDelete = false
+    @DeskState private var confirmDelete = false
 
     var body: some View {
         let cards = showsCards && model.screenSelection.kind == .card && !model.screenSelection.isEmpty

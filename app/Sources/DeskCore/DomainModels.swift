@@ -18,14 +18,14 @@ public enum Section: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .today: "Сегодня"
         case .tasks: "Задачи"
-        case .contracts: "Договоры"
+        case .contracts: "Проекты"
         case .companies: "Компании"
         case .analytics: "Аналитика"
         case .setup: "Настройка"
         case .calendar: "Календарь"
         case .mail: "Почта"
         case .notes: "Заметки"
-        case .people: "Люди"
+        case .people: "Контакты"
         }
     }
 

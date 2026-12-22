@@ -18,13 +18,17 @@ struct PeopleTests {
             Person(id: "c", name: "Вера", kind: .contractor),
             Person(id: "d", name: "Вендор", kind: .vendor),
             Person(id: "e", name: "Клиент", kind: .customer),
+            Person(id: "f", name: "Друг", kind: .personal),
+            Person(id: "g", name: "Прочий", kind: .other),
         ]
         let model = DeskModel(snapshot: snapshot, store: nil)
-        #expect(Set(model.people(of: nil).map(\.id)) == ["a", "b", "c", "d", "e"])
+        #expect(Set(model.people(of: nil).map(\.id)) == ["a", "b", "c", "d", "e", "f", "g"])
         #expect(Set(model.people(of: .employee).map(\.id)) == ["a", "b"])
         #expect(Set(model.people(of: .contractor).map(\.id)) == ["c"])
         #expect(Set(model.people(of: .vendor).map(\.id)) == ["d"])
         #expect(Set(model.people(of: .customer).map(\.id)) == ["e"])
+        #expect(Set(model.people(of: .personal).map(\.id)) == ["f"])
+        #expect(Set(model.people(of: .other).map(\.id)) == ["g"])
         #expect(Set(model.responsiblePeople.map(\.id)) == ["a", "b", "c"])
         #expect(Set(model.customerPeople.map(\.id)) == ["e"])
     }

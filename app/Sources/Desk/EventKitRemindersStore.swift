@@ -31,14 +31,10 @@ final class EventKitRemindersStore: RemindersStoring {
 
     /// Проверка доступа без запроса системного диалога.
     var accessState: RemindersAccessState {
-        switch EKEventStore.authorizationStatus(for: .reminder) {
-        case .fullAccess:
-            return .granted
-        case .notDetermined:
-            return .notDetermined
-        default:
-            return .denied
-        }
+        let status = EKEventStore.authorizationStatus(for: .reminder)
+        if Self.hasRemindersAccess(status) { return .granted }
+        if status == .notDetermined { return .notDetermined }
+        return .denied
     }
 
     /// Явный запрос полного доступа (системный диалог показывает система один раз).
@@ -47,24 +43,45 @@ final class EventKitRemindersStore: RemindersStoring {
     }
 
     private func requestFullAccess(_ completion: @escaping @MainActor (Bool) -> Void) {
-        switch EKEventStore.authorizationStatus(for: .reminder) {
-        case .fullAccess:
+        let status = EKEventStore.authorizationStatus(for: .reminder)
+        if Self.hasRemindersAccess(status) {
             completion(true)
-        case .notDetermined:
-            guard !requesting else {
-                completion(false)
-                return
-            }
-            requesting = true
-            store().requestFullAccessToReminders { [weak self] granted, _ in
+            return
+        }
+        guard status == .notDetermined else {
+            completion(false)
+            return
+        }
+        guard !requesting else {
+            completion(false)
+            return
+        }
+        requesting = true
+        let requestStore = store()
+        if #available(macOS 14.0, *) {
+            requestStore.requestFullAccessToReminders { [weak self] granted, _ in
                 Task { @MainActor in
                     guard let self else { return }
                     self.requesting = false
                     completion(granted)
                 }
             }
-        default:
-            completion(false)
+        } else {
+            requestStore.requestAccess(to: .reminder) { [weak self] granted, _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.requesting = false
+                    completion(granted)
+                }
+            }
+        }
+    }
+
+    private nonisolated static func hasRemindersAccess(_ status: EKAuthorizationStatus) -> Bool {
+        if #available(macOS 14.0, *) {
+            return status == .fullAccess
+        } else {
+            return status == .authorized
         }
     }
 
@@ -96,16 +113,23 @@ final class EventKitRemindersStore: RemindersStoring {
         identifier: String?,
         update: @escaping @MainActor (RemindersLoadResult) -> Void
     ) {
-        switch EKEventStore.authorizationStatus(for: .reminder) {
-        case .fullAccess:
+        let status = EKEventStore.authorizationStatus(for: .reminder)
+        if Self.hasRemindersAccess(status) {
             fetch(name: name, identifier: identifier, update: update)
-        case .notDetermined:
-            guard !requesting else {
-                update(.failed("Запрос доступа к «Напоминаниям» уже открыт."))
-                return
-            }
-            requesting = true
-            store().requestFullAccessToReminders { [weak self] granted, _ in
+            return
+        }
+        guard status == .notDetermined else {
+            update(.denied)
+            return
+        }
+        guard !requesting else {
+            update(.failed("Запрос доступа к «Напоминаниям» уже открыт."))
+            return
+        }
+        requesting = true
+        let requestStore = store()
+        if #available(macOS 14.0, *) {
+            requestStore.requestFullAccessToReminders { [weak self] granted, _ in
                 Task { @MainActor in
                     guard let self else { return }
                     self.requesting = false
@@ -116,8 +140,18 @@ final class EventKitRemindersStore: RemindersStoring {
                     }
                 }
             }
-        default:
-            update(.denied)
+        } else {
+            requestStore.requestAccess(to: .reminder) { [weak self] granted, _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.requesting = false
+                    if granted {
+                        self.fetch(name: name, identifier: identifier, update: update)
+                    } else {
+                        update(.denied)
+                    }
+                }
+            }
         }
     }
 
@@ -140,7 +174,7 @@ final class EventKitRemindersStore: RemindersStoring {
         inList listIdentifier: String,
         update: @escaping @MainActor (DeskReminder?) -> Void
     ) {
-        guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else {
+        guard Self.hasRemindersAccess(EKEventStore.authorizationStatus(for: .reminder)) else {
             update(nil)
             return
         }
@@ -154,7 +188,7 @@ final class EventKitRemindersStore: RemindersStoring {
     }
 
     func update(_ reminder: DeskReminder, update: @escaping @MainActor (Bool) -> Void) {
-        guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else {
+        guard Self.hasRemindersAccess(EKEventStore.authorizationStatus(for: .reminder)) else {
             update(false)
             return
         }
@@ -172,7 +206,7 @@ final class EventKitRemindersStore: RemindersStoring {
         inList listIdentifier: String,
         update: @escaping @MainActor (Bool) -> Void
     ) {
-        guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else {
+        guard Self.hasRemindersAccess(EKEventStore.authorizationStatus(for: .reminder)) else {
             update(false)
             return
         }

@@ -59,15 +59,13 @@ struct TodayView: View {
     private var queues: some View {
         let shown = model.showManage || model.showProject || model.showMoneySection
         if !shown {
-            ContentUnavailableView {
-                Label("Очереди «Сегодня» скрыты.", systemImage: "eye.slash")
-            } description: {
-                Text("Включите управленческие, проектные или финансовые в настройке.")
-            } actions: {
-                Button("Открыть настройку") {
-                    model.show(section: .setup)
-                }
-                .buttonStyle(.borderedProminent)
+            DeskPlaceholder(
+                title: "Очереди «Сегодня» скрыты.",
+                systemImage: "eye.slash",
+                message: "Включите управленческие, проектные или финансовые в настройке.",
+                actionTitle: "Открыть настройку"
+            ) {
+                model.show(section: .setup)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -201,9 +199,9 @@ struct DecisionRow: View {
 
 struct SetupView: View {
     @ObservedObject var model: DeskModel
-    @State private var argumentText = ""
-    @State private var shownCommandID: String?
-    @State private var embeddingText = ""
+    @DeskState private var argumentText = ""
+    @DeskState private var shownCommandID: String?
+    @DeskState private var embeddingText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -225,7 +223,7 @@ struct SetupView: View {
                             guard !Task.isCancelled, embeddingText != model.embeddingName else { return }
                             model.embeddingName = embeddingText
                         }
-                        .onChange(of: model.embeddingName) { _, value in
+                        .onChange(of: model.embeddingName) { value in
                             if embeddingText != value { embeddingText = value }
                         }
                 }
@@ -257,7 +255,7 @@ struct SetupView: View {
                     showArguments(for: model.editingCommandID)
                     if embeddingText != model.embeddingName { embeddingText = model.embeddingName }
                 }
-                .onChange(of: model.editingCommandID) { _, newValue in
+                .onChange(of: model.editingCommandID) { newValue in
                     showArguments(for: newValue)
                 }
                 column("Что на сегодня", count: WindowCounts.setupTodayRows) {
@@ -295,9 +293,9 @@ struct AnalyticsView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 column("Сводка", count: WindowCounts.analyticsSummaryRows) {
-                    metric("Договор", value: "—", detail: "номер не подключён")
+                    metric("Проект", value: "—", detail: "номер не подключён")
                     metric("Факт, часы", value: hoursLine.value, detail: hoursLine.detail)
-                    metric("По ставкам договора", value: costLine.value, detail: costLine.detail)
+                    metric("По ставкам проекта", value: costLine.value, detail: costLine.detail)
                     metric("Разница ставок", value: marginLine.value, detail: marginLine.detail)
                 }
                 column("Ставка и часы", count: WindowCounts.analyticsRateRows) {

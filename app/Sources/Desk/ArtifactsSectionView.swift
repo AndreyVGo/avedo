@@ -74,9 +74,9 @@ struct ArtifactsSectionView: View {
     var bind: (ArtifactLink) -> Void
     var unbind: (String) -> Void
 
-    @State private var showsPicker = false
-    @State private var isDropTargeted = false
-    @State private var localNotice: String?
+    @DeskState private var showsPicker = false
+    @DeskState private var isDropTargeted = false
+    @DeskState private var localNotice: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -390,10 +390,10 @@ struct ArtifactPickerView: View {
     var bind: (ArtifactLink) -> Void
     var onClose: () -> Void
 
-    @State private var query = ""
-    @State private var queryDraft = ""
-    @State private var actionNotice: String?
-    @State private var finderBusy = false
+    @DeskState private var query = ""
+    @DeskState private var queryDraft = ""
+    @DeskState private var actionNotice: String?
+    @DeskState private var finderBusy = false
 
     private struct PickerItem: Identifiable {
         var id: String

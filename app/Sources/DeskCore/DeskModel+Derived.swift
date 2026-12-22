@@ -398,7 +398,7 @@ extension DeskModel {
                 counts[person.id] = key.isEmpty ? 0 : (lookup.byCustomer[key]?.count ?? 0)
             case .employee, .contractor:
                 counts[person.id] = key.isEmpty ? 0 : (lookup.byWho[key]?.count ?? 0)
-            case .vendor:
+            case .vendor, .personal, .other:
                 counts[person.id] = 0
             }
         }

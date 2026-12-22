@@ -16,14 +16,14 @@ struct TaskWindowHost: View {
 struct TaskWindowView: View {
     @ObservedObject var model: DeskModel
     var cardID: String
-    @State private var customName = ""
-    @State private var descriptionDraft = ""
-    @State private var showsLetterPicker = false
-    @State private var letterQuery = ""
-    @State private var letterQueryDraft = ""
-    @State private var showsNotePicker = false
-    @State private var noteQuery = ""
-    @State private var noteQueryDraft = ""
+    @DeskState private var customName = ""
+    @DeskState private var descriptionDraft = ""
+    @DeskState private var showsLetterPicker = false
+    @DeskState private var letterQuery = ""
+    @DeskState private var letterQueryDraft = ""
+    @DeskState private var showsNotePicker = false
+    @DeskState private var noteQuery = ""
+    @DeskState private var noteQueryDraft = ""
 
     var body: some View {
         Group {
@@ -32,14 +32,14 @@ struct TaskWindowView: View {
                     form(card)
                 }
             } else {
-                ContentUnavailableView("Задача не найдена", systemImage: "doc")
+                DeskPlaceholder(title: "Задача не найдена", systemImage: "doc")
             }
         }
         .frame(minWidth: 560, minHeight: 460)
         .onAppear {
             descriptionDraft = model.card(cardID)?.description ?? ""
         }
-        .onChange(of: cardID) { _, _ in
+        .onChange(of: cardID) { _ in
             descriptionDraft = model.card(cardID)?.description ?? ""
         }
         .onDisappear {
@@ -230,25 +230,13 @@ struct TaskWindowView: View {
                 .frame(width: 16, height: 16)
             Text(title)
                 .frame(width: 90, alignment: .leading)
-            Menu {
-                if options.isEmpty {
-                    Button("Список пуст") {}
-                        .disabled(true)
-                } else {
-                    ForEach(options, id: \.self) { option in
-                        Button(option) {
-                            add(option)
-                        }
-                    }
-                }
-            } label: {
-                Label("Выбрать", systemImage: "plus")
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .disabled(options.isEmpty)
-            .help(options.isEmpty ? emptyHelp(title) : "Добавить связь «\(title)» из справочника")
-            .accessibilityIdentifier(identifier)
+            SearchableOptionField(
+                options: options,
+                placeholder: "Поиск: \(title)",
+                identifier: identifier,
+                onSelect: add
+            )
+            .help(options.isEmpty ? emptyHelp(title) : "Найдите и добавьте связь «\(title)» из справочника")
         }
     }
 

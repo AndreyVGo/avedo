@@ -111,7 +111,7 @@ extension MailView {
                     guard !Task.isCancelled, searchText != filter.query else { return }
                     filter.query = searchText
                 }
-                .onChange(of: filter.query) { _, value in
+                .onChange(of: filter.query) { value in
                     if searchText != value { searchText = value }
                 }
                 .onAppear {
@@ -456,7 +456,7 @@ extension MailView {
                 }
             }
         }
-        .onChange(of: model.mailMailboxID) { _, _ in
+        .onChange(of: model.mailMailboxID) { _ in
             selectedIDs = []
             selectionAnchor = nil
         }

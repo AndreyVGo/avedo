@@ -111,6 +111,8 @@ public enum PersonKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case contractor
     case vendor
     case customer
+    case personal
+    case other
 
     public var id: String { rawValue }
 
@@ -120,6 +122,8 @@ public enum PersonKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .contractor: "Подрядчик"
         case .vendor: "Вендор"
         case .customer: "Заказчик"
+        case .personal: "Личный"
+        case .other: "Другое"
         }
     }
 
@@ -129,6 +133,8 @@ public enum PersonKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .contractor: "Подрядчики"
         case .vendor: "Вендоры"
         case .customer: "Заказчики"
+        case .personal: "Личные"
+        case .other: "Другие"
         }
     }
 }

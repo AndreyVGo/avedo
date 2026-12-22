@@ -3,9 +3,9 @@ import SwiftUI
 
 struct PeopleView: View {
     @ObservedObject var model: DeskModel
-    @State private var filter: PersonKind?
-    @State private var editor: PersonEditor?
-    @State private var customerPage: Person?
+    @DeskState private var filter: PersonKind?
+    @DeskState private var editor: PersonEditor?
+    @DeskState private var customerPage: Person?
 
     var body: some View {
         let people = rows
@@ -26,6 +26,9 @@ struct PeopleView: View {
         .sheet(item: $customerPage) { person in
             CustomerPage(model: model, person: person)
         }
+        .onAppear {
+            model.requestContactsAccessIfNeeded()
+        }
     }
 
     private var rows: [Person] {
@@ -33,24 +36,111 @@ struct PeopleView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 12) {
-            Picker("Тип", selection: $filter) {
-                Text("Все").tag(PersonKind?.none)
-                ForEach(PersonKind.allCases) { kind in
-                    Text(kind.pluralTitle).tag(Optional(kind))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Picker("Тип", selection: $filter) {
+                    Text("Все").tag(PersonKind?.none)
+                    ForEach(PersonKind.allCases) { kind in
+                        Text(kind.pluralTitle).tag(Optional(kind))
+                    }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 480)
+                .accessibilityLabel("Тип человека")
+                .accessibilityIdentifier("people-filter")
+                Spacer(minLength: 8)
+                Button {
+                    editor = PersonEditor(person: nil)
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(width: 20, height: 16)
+                }
+                .buttonStyle(.borderedProminent)
+                .help("Добавить человека")
+                .accessibilityLabel("Добавить человека")
+                .accessibilityIdentifier("person-add")
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 480)
-            .accessibilityLabel("Тип человека")
-            .accessibilityIdentifier("people-filter")
-            Spacer(minLength: 8)
-            Button("+ Человек") {
-                editor = PersonEditor(person: nil)
+            contactsHeader
+        }
+    }
+
+    private var contactsNoticeIsError: Bool {
+        switch model.contactsStatus {
+        case .denied, .failed: true
+        default: false
+        }
+    }
+
+    private var contactsStatusText: String {
+        switch model.contactsStatus {
+        case .idle:
+            return "Контакты: не синхронизировано"
+        case .syncing:
+            return "Контакты: синхронизация…"
+        case .synced:
+            return "Контакты: синхронизировано"
+        case .denied:
+            return "Контакты: нет доступа"
+        case .failed:
+            return "Контакты: ошибка синхронизации"
+        }
+    }
+
+    private var contactsDetail: String? {
+        if let notice = model.contactsNotice, !notice.isEmpty { return notice }
+        return nil
+    }
+
+    @ViewBuilder
+    private var contactsHeader: some View {
+        if model.contactsHasStore, contactsNoticeIsError {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(Color(nsColor: .systemRed))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(contactsStatusText)
+                        .font(.callout)
+                        .foregroundStyle(Color(nsColor: .systemRed))
+                        .lineLimit(1)
+                        .accessibilityIdentifier("people-contacts-status")
+                    if let detail = contactsDetail {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(Color(nsColor: .systemRed))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("people-contacts-notice")
+                    }
+                }
+                Button("Повторить") {
+                    model.syncContacts()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.contactsSyncing)
+                .help("Повторить синхронизацию с «Контактами»")
+                .accessibilityIdentifier("people-contacts-retry")
+                Spacer(minLength: 0)
+                Menu {
+                    Button("Синхронизировать сейчас") {
+                        model.syncContacts()
+                    }
+                    .disabled(model.contactsSyncing)
+                    .accessibilityIdentifier("people-contacts-sync-now")
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(width: 18, height: 18)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Действия синхронизации с «Контактами»")
+                .accessibilityLabel("Синхронизация с Контактами")
+                .accessibilityIdentifier("people-contacts-menu")
             }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("person-add")
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("people-contacts-header")
         }
     }
 
@@ -68,11 +158,11 @@ struct PeopleView: View {
 
     private var emptyState: some View {
         DirectoryEmptyState(
-            title: filter == nil ? "Людей пока нет" : "Здесь пусто",
+            title: filter == nil ? "Контактов пока нет" : "Здесь пусто",
             systemImage: "person.2",
             description: filter == nil
                 ? "Нажмите «+ Человек», чтобы добавить."
-                : "Нет людей этого типа."
+                : "Нет контактов этого типа."
         )
     }
 
@@ -146,22 +236,22 @@ private struct CustomerPage: View {
     @ObservedObject var model: DeskModel
     var person: Person
     @Environment(\.dismiss) private var dismiss
-    @State private var name: String
-    @State private var kind: PersonKind
-    @State private var email: String
-    @State private var phone: String
-    @State private var note: String
-    @State private var companyID: String
+    @DeskState private var name: String
+    @DeskState private var kind: PersonKind
+    @DeskState private var email: String
+    @DeskState private var phone: String
+    @DeskState private var note: String
+    @DeskState private var companyID: String
 
     init(model: DeskModel, person: Person) {
         self.model = model
         self.person = person
-        _name = State(initialValue: person.name)
-        _kind = State(initialValue: person.kind)
-        _email = State(initialValue: person.email ?? "")
-        _phone = State(initialValue: person.phone ?? "")
-        _note = State(initialValue: person.note ?? "")
-        _companyID = State(initialValue: person.companyID ?? "")
+        _name = DeskState(initialValue: person.name)
+        _kind = DeskState(initialValue: person.kind)
+        _email = DeskState(initialValue: person.email ?? "")
+        _phone = DeskState(initialValue: person.phone ?? "")
+        _note = DeskState(initialValue: person.note ?? "")
+        _companyID = DeskState(initialValue: person.companyID ?? "")
     }
 
     private var changed: Bool {
@@ -224,10 +314,10 @@ private struct CustomerPage: View {
             Divider()
             if person.kind == .customer {
                 if cards.isEmpty {
-                    ContentUnavailableView(
-                        "Задач пока нет",
+                    DeskPlaceholder(
+                        title: "Задач пока нет",
                         systemImage: "tray",
-                        description: Text("Заказчик не указан ни в одной задаче.")
+                        message: "Заказчик не указан ни в одной задаче."
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -292,22 +382,22 @@ private struct PersonForm: View {
     @ObservedObject var model: DeskModel
     let person: Person?
     @Environment(\.dismiss) private var dismiss
-    @State private var name: String
-    @State private var kind: PersonKind
-    @State private var email: String
-    @State private var phone: String
-    @State private var note: String
-    @State private var companyID: String
+    @DeskState private var name: String
+    @DeskState private var kind: PersonKind
+    @DeskState private var email: String
+    @DeskState private var phone: String
+    @DeskState private var note: String
+    @DeskState private var companyID: String
 
     init(model: DeskModel, person: Person?) {
         self.model = model
         self.person = person
-        _name = State(initialValue: person?.name ?? "")
-        _kind = State(initialValue: person?.kind ?? .employee)
-        _email = State(initialValue: person?.email ?? "")
-        _phone = State(initialValue: person?.phone ?? "")
-        _note = State(initialValue: person?.note ?? "")
-        _companyID = State(initialValue: person?.companyID ?? "")
+        _name = DeskState(initialValue: person?.name ?? "")
+        _kind = DeskState(initialValue: person?.kind ?? .other)
+        _email = DeskState(initialValue: person?.email ?? "")
+        _phone = DeskState(initialValue: person?.phone ?? "")
+        _note = DeskState(initialValue: person?.note ?? "")
+        _companyID = DeskState(initialValue: person?.companyID ?? "")
     }
 
     var body: some View {

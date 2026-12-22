@@ -156,7 +156,7 @@ private struct SidebarSectionButton: View {
     let selected: Bool
     let action: () -> Void
 
-    @State private var hovering = false
+    @DeskState private var hovering = false
 
     var body: some View {
         Button(action: action) {

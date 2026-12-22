@@ -19,11 +19,11 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1</string>
+	<string>0.1.1</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>14.0</string>
+	<string>13.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
@@ -34,11 +34,15 @@
 	<string>Avedo показывает письма и заметки в приложениях «Почта» и «Заметки», создаёт исходящее письмо и по вашему действию берёт файлы из Finder.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Avedo синхронизирует задачи со списком «Avedo» в приложении «Напоминания» и показывает изменения из него.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Avedo синхронизирует людей из раздела «Люди» с приложением «Контакты»: читает контакты и сохраняет связанные изменения.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>Avedo открывает и показывает выбранные вами файлы из папки «Документы» в разделе артефактов.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Avedo открывает и показывает выбранные вами файлы из папки «Загрузки» в разделе артефактов.</string>
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>Avedo открывает и показывает выбранные вами файлы с рабочего стола в разделе артефактов.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Avedo синхронизирует задачи со списком «Avedo» в приложении «Напоминания» и показывает изменения из него.</string>
 </dict>
 </plist>

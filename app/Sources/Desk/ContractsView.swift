@@ -3,9 +3,9 @@ import SwiftUI
 
 struct ContractsView: View {
     @ObservedObject var model: DeskModel
-    @State private var page: ContractNode?
-    @State private var newContractTitle = ""
-    @State private var newContractCompany = ""
+    @DeskState private var page: ContractNode?
+    @DeskState private var newContractTitle = ""
+    @DeskState private var newContractCompany = ""
 
     var body: some View {
         let names = model.companyNamesMap()
@@ -18,9 +18,9 @@ struct ContractsView: View {
             },
             empty: {
                 DirectoryEmptyState(
-                    title: "Договоров пока нет",
+                    title: "Проектов пока нет",
                     systemImage: "doc.text",
-                    description: "Впишите номер договора и нажмите «+ Договор»."
+                    description: "Впишите название проекта и нажмите «+ Проект»."
                 )
             }
         )
@@ -31,13 +31,13 @@ struct ContractsView: View {
 
     private var controls: some View {
         HStack(spacing: 12) {
-            TextField("Номер или название договора", text: $newContractTitle)
+            TextField("Номер или название проекта", text: $newContractTitle)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 280)
                 .accessibilityIdentifier("contract-new-name")
             companyPicker("Заказчик", selection: $newContractCompany, identifier: "contract-new-company")
                 .frame(maxWidth: 200)
-            Button("+ Договор") {
+            Button("+ Проект") {
                 if model.addContract(title: newContractTitle, companyID: newContractCompany.isEmpty ? nil : newContractCompany) != nil {
                     newContractTitle = ""
                     newContractCompany = ""
@@ -46,8 +46,8 @@ struct ContractsView: View {
             .buttonStyle(.borderedProminent)
             .disabled(newContractTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .help(newContractTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? "Впишите номер или название договора"
-                : "Добавить договор")
+                ? "Впишите название проекта"
+                : "Добавить проект")
             .accessibilityIdentifier("contract-add")
             Spacer(minLength: 8)
         }
@@ -55,7 +55,7 @@ struct ContractsView: View {
 
     private var headerRow: some View {
         HStack(spacing: 12) {
-            DirectoryHeaderCell("Договор")
+            DirectoryHeaderCell("Проект")
             DirectoryHeaderCell("Заказчик", width: 150)
             DirectoryHeaderCell("Документов", width: 78, alignment: .trailing)
             DirectoryHeaderCell("Эпиков", width: 56, alignment: .trailing)
@@ -66,15 +66,15 @@ struct ContractsView: View {
     }
 
     private func companyPicker(_ label: String, selection: Binding<String>, identifier: String) -> some View {
-        Picker(label, selection: selection) {
-            Text("Без заказчика").tag("")
-            ForEach(model.companies) { company in
-                Text(company.name).tag(company.id)
-            }
-        }
-        .labelsHidden()
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(identifier)
+        CompanySearchPicker(
+            model: model,
+            companyID: selection,
+            prefix: identifier,
+            placeholder: "Без заказчика",
+            defaultKind: .customer,
+            label: label
+        )
+        .frame(width: 200)
     }
 
     private func row(_ node: ContractNode, companyNames: [String: String]) -> some View {
@@ -111,7 +111,7 @@ struct ContractsView: View {
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .onTapGesture { page = node }
-        .help("Открыть карточку договора")
+        .help("Открыть карточку проекта")
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("contract-\(node.id)")
     }
@@ -121,19 +121,19 @@ struct ContractPage: View {
     @ObservedObject var model: DeskModel
     var node: ContractNode
     @Environment(\.dismiss) private var dismiss
-    @State private var title: String
-    @State private var companyID: String
-    @State private var newDocumentKind: ContractNodeKind = .amendment
-    @State private var newDocumentTitle = ""
-    @State private var newEpicTitle = ""
-    @State private var artifactsTarget = ""
+    @DeskState private var title: String
+    @DeskState private var companyID: String
+    @DeskState private var newDocumentKind: ContractNodeKind = .amendment
+    @DeskState private var newDocumentTitle = ""
+    @DeskState private var newEpicTitle = ""
+    @DeskState private var artifactsTarget = ""
 
     init(model: DeskModel, node: ContractNode, initialArtifactsTarget: String = "") {
         self.model = model
         self.node = node
-        _title = State(initialValue: node.title)
-        _companyID = State(initialValue: node.companyID ?? "")
-        _artifactsTarget = State(initialValue: initialArtifactsTarget)
+        _title = DeskState(initialValue: node.title)
+        _companyID = DeskState(initialValue: node.companyID ?? "")
+        _artifactsTarget = DeskState(initialValue: initialArtifactsTarget)
     }
 
     private var current: ContractNode {
@@ -173,23 +173,26 @@ struct ContractPage: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(!changed || !canSave)
                 .help(!canSave
-                    ? "Впишите название договора"
-                    : (changed ? "Сохранить изменения договора" : "Изменений нет"))
+                    ? "Впишите название проекта"
+                    : (changed ? "Сохранить изменения проекта" : "Изменений нет"))
                 .accessibilityIdentifier("contract-page-save")
                 Button("Закрыть") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
             Form {
-                Section("Договор") {
+                Section("Проект") {
                     TextField("Название", text: $title)
                         .accessibilityIdentifier("contract-page-name")
-                    Picker("Заказчик", selection: $companyID) {
-                        Text("Без заказчика").tag("")
-                        ForEach(model.companies) { company in
-                            Text(company.name).tag(company.id)
-                        }
+                    LabeledContent("Заказчик") {
+                        CompanySearchPicker(
+                            model: model,
+                            companyID: $companyID,
+                            prefix: "contract-page",
+                            placeholder: "Без заказчика",
+                            defaultKind: .customer,
+                            label: "Заказчик"
+                        )
                     }
-                    .accessibilityIdentifier("contract-page-company")
                 }
             }
             .formStyle(.grouped)
@@ -240,7 +243,7 @@ struct ContractPage: View {
             VStack(alignment: .leading, spacing: 8) {
                 if !options.isEmpty {
                     Picker("Артефакты для", selection: $artifactsTarget) {
-                        Text("Договор: \(root.title)").tag("")
+                        Text("Проект: \(root.title)").tag("")
                         ForEach(options) { node in
                             Text("\(node.kind.title): \(node.title)").tag(node.id)
                         }
@@ -304,7 +307,7 @@ struct ContractPage: View {
                     .disabled(newDocumentTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .help(newDocumentTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         ? "Впишите номер или название документа"
-                        : "Добавить документ к договору")
+                        : "Добавить документ к проекту")
                     .accessibilityIdentifier("contract-add-document")
                 }
             }
@@ -358,7 +361,7 @@ struct ContractPage: View {
                     .disabled(newEpicTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .help(newEpicTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         ? "Впишите название эпика"
-                        : "Добавить эпик к договору")
+                        : "Добавить эпик к проекту")
                     .accessibilityIdentifier("epic-add")
                 }
             }

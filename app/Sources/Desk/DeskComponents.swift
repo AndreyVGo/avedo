@@ -149,7 +149,7 @@ struct InlineTaskAdder: View {
 
 struct DropZone: ViewModifier {
     var onDrop: (String) -> Void
-    @State private var targeted = false
+    @DeskState private var targeted = false
 
     func body(content: Content) -> some View {
         content
@@ -253,13 +253,50 @@ struct DirectoryHeaderCell: View {
     }
 }
 
+/// Заглушка пустого состояния, совместимая с macOS 13 (ContentUnavailableView
+/// появился только в macOS 14).
+struct DeskPlaceholder: View {
+    var title: String
+    var systemImage: String? = nil
+    var message: String? = nil
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 32))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            Text(title)
+                .font(.headline)
+                .multilineTextAlignment(.center)
+            if let message {
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+            }
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    .buttonStyle(.borderedProminent)
+                    .padding(.top, 4)
+            }
+        }
+        .padding(24)
+    }
+}
+
 struct DirectoryEmptyState: View {
     var title: String
     var systemImage: String
     var description: String
 
     var body: some View {
-        ContentUnavailableView(title, systemImage: systemImage, description: Text(description))
+        DeskPlaceholder(title: title, systemImage: systemImage, message: description)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -369,13 +406,296 @@ enum PersonFieldsForm {
         prefix: String,
         placeholder: String
     ) -> some View {
-        Picker("Компания", selection: companyID) {
-            Text(placeholder).tag("")
-            ForEach(model.companies) { company in
-                Text(company.name).tag(company.id)
+        LabeledContent("Компания") {
+            CompanySearchPicker(
+                model: model,
+                companyID: companyID,
+                prefix: prefix,
+                placeholder: placeholder,
+                label: "Компания"
+            )
+        }
+    }
+}
+
+/// Поле выбора компании с поиском: ввод фильтрует справочник «Компании»,
+/// а для незнакомого названия в том же списке появляется строка создания.
+struct CompanySearchPicker: View {
+    @ObservedObject var model: DeskModel
+    @Binding var companyID: String
+    let prefix: String
+    let placeholder: String
+    var defaultKind: CompanyKind = .vendor
+    var label: String = "Компания"
+
+    @DeskState private var query = ""
+    @DeskState private var open = false
+    @DeskState private var creating = false
+    @DeskState private var newKind: CompanyKind = .vendor
+    @FocusState private var focused: Bool
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var selectedName: String {
+        model.companies.first { $0.id == companyID }?.name ?? placeholder
+    }
+
+    private var matches: [Company] {
+        let sorted = model.companies.sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+        let needle = trimmedQuery
+        guard !needle.isEmpty else { return sorted }
+        return sorted.filter { company in
+            company.name.localizedCaseInsensitiveContains(needle)
+                || company.kind.title.localizedCaseInsensitiveContains(needle)
+        }
+    }
+
+    private var hasExactMatch: Bool {
+        matches.contains { $0.name.caseInsensitiveCompare(trimmedQuery) == .orderedSame }
+    }
+
+    private var listHeight: CGFloat {
+        let rows = max(matches.count + (trimmedQuery.isEmpty ? 1 : 0), 1)
+        return min(CGFloat(rows) * 26 + 8, 150)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField("", text: $query, prompt: Text(selectedName))
+                .textFieldStyle(.roundedBorder)
+                .focused($focused)
+                .accessibilityLabel(label)
+                .accessibilityIdentifier("\(prefix)-company-search")
+                .onChange(of: focused) { isFocused in
+                    if isFocused {
+                        open = true
+                        query = ""
+                        creating = false
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            if !focused, !creating {
+                                open = false
+                                query = ""
+                            }
+                        }
+                    }
+                }
+                .onExitCommand {
+                    open = false
+                    creating = false
+                    query = ""
+                    focused = false
+                }
+            if open {
+                dropdown
             }
         }
-        .accessibilityIdentifier("\(prefix)-company")
+    }
+
+    private var dropdown: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if trimmedQuery.isEmpty {
+                        optionRow(title: placeholder, detail: nil) {
+                            select("")
+                        }
+                        .accessibilityIdentifier("\(prefix)-company-clear")
+                    }
+                    ForEach(matches) { company in
+                        optionRow(title: company.name, detail: company.kind.title) {
+                            select(company.id)
+                        }
+                        .accessibilityIdentifier("\(prefix)-company-option-\(company.id)")
+                    }
+                    if matches.isEmpty, !trimmedQuery.isEmpty {
+                        Text("Совпадений нет")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                    }
+                }
+            }
+            .frame(height: listHeight)
+            if !trimmedQuery.isEmpty, !hasExactMatch {
+                Divider()
+                if creating {
+                    createRow
+                } else {
+                    Button {
+                        newKind = defaultKind
+                        creating = true
+                    } label: {
+                        Label("Создать компанию «\(trimmedQuery)»", systemImage: "plus.circle")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("\(prefix)-company-create")
+                }
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(Color(nsColor: .separatorColor))
+        )
+        .accessibilityIdentifier("\(prefix)-company-list")
+    }
+
+    private var createRow: some View {
+        HStack(spacing: 6) {
+            Picker("Тип", selection: $newKind) {
+                ForEach(CompanyKind.allCases) { kind in
+                    Text(kind.title).tag(kind)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 130)
+            .accessibilityIdentifier("\(prefix)-company-new-kind")
+            Button("Создать") {
+                guard let id = model.addCompany(name: trimmedQuery, kind: newKind) else { return }
+                select(id)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .accessibilityIdentifier("\(prefix)-company-new-add")
+            Button("Отмена") {
+                creating = false
+            }
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+    }
+
+    private func optionRow(title: String, detail: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                if let detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func select(_ id: String) {
+        companyID = id
+        query = ""
+        open = false
+        creating = false
+        focused = false
+    }
+}
+
+/// Поиск по списку строковых вариантов (связи в окне задачи).
+struct SearchableOptionField: View {
+    let options: [String]
+    let placeholder: String
+    let identifier: String
+    let onSelect: (String) -> Void
+
+    @DeskState private var query = ""
+    @DeskState private var open = false
+    @FocusState private var focused: Bool
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var matches: [String] {
+        guard !trimmedQuery.isEmpty else { return options }
+        return options.filter { $0.localizedCaseInsensitiveContains(trimmedQuery) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField("", text: $query, prompt: Text(placeholder))
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 220)
+                .focused($focused)
+                .disabled(options.isEmpty)
+                .accessibilityIdentifier(identifier)
+                .onChange(of: focused) { isFocused in
+                    if isFocused {
+                        open = true
+                        query = ""
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            if !focused {
+                                open = false
+                                query = ""
+                            }
+                        }
+                    }
+                }
+                .onExitCommand {
+                    open = false
+                    query = ""
+                    focused = false
+                }
+            if open, !options.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    if matches.isEmpty {
+                        Text("Ничего не найдено")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                    } else {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(matches, id: \.self) { option in
+                                    Button {
+                                        onSelect(option)
+                                        query = ""
+                                        open = false
+                                        focused = false
+                                    } label: {
+                                        Text(option)
+                                            .lineLimit(1)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 5)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        .frame(height: min(CGFloat(matches.count) * 26 + 8, 150))
+                    }
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color(nsColor: .controlBackgroundColor))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(Color(nsColor: .separatorColor))
+                )
+            }
+        }
     }
 }
 

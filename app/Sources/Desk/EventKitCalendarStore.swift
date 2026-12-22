@@ -41,29 +41,52 @@ final class EventKitCalendarStore: CalendarStoring {
             update([:])
             return
         }
-        switch EKEventStore.authorizationStatus(for: .event) {
-        case .fullAccess:
+        let status = EKEventStore.authorizationStatus(for: .event)
+        if Self.hasEventAccess(status) {
             loadFull(days: normalized, force: force, update: update)
-        case .notDetermined:
+        } else if status == .notDetermined {
             guard requestsAccess else {
                 update(nil)
                 return
             }
             guard !requesting else { return }
             requesting = true
-            store().requestFullAccessToEvents { [weak self] granted, _ in
-                Task { @MainActor in
-                    guard let self else { return }
-                    self.requesting = false
-                    if granted {
-                        self.load(days: normalized, requestsAccess: false, force: force, update: update)
-                    } else {
-                        update(nil)
+            let requestStore = store()
+            if #available(macOS 14.0, *) {
+                requestStore.requestFullAccessToEvents { [weak self] granted, _ in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        self.requesting = false
+                        if granted {
+                            self.load(days: normalized, requestsAccess: false, force: force, update: update)
+                        } else {
+                            update(nil)
+                        }
+                    }
+                }
+            } else {
+                requestStore.requestAccess(to: .event) { [weak self] granted, _ in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        self.requesting = false
+                        if granted {
+                            self.load(days: normalized, requestsAccess: false, force: force, update: update)
+                        } else {
+                            update(nil)
+                        }
                     }
                 }
             }
-        default:
+        } else {
             update(nil)
+        }
+    }
+
+    private nonisolated static func hasEventAccess(_ status: EKAuthorizationStatus) -> Bool {
+        if #available(macOS 14.0, *) {
+            return status == .fullAccess
+        } else {
+            return status == .authorized
         }
     }
 
@@ -120,7 +143,7 @@ final class EventKitCalendarStore: CalendarStoring {
     }
 
     func makeEvent(on day: Date) -> CalendarScreenRequest? {
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return nil }
+        guard Self.hasEventAccess(EKEventStore.authorizationStatus(for: .event)) else { return nil }
         let eventStore = store()
         guard let calendar = eventStore.defaultCalendarForNewEvents else { return nil }
         let event = EKEvent(eventStore: eventStore)
@@ -140,13 +163,13 @@ final class EventKitCalendarStore: CalendarStoring {
     }
 
     func screen(for eventID: String, on day: Date) -> CalendarScreenRequest? {
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return nil }
+        guard Self.hasEventAccess(EKEventStore.authorizationStatus(for: .event)) else { return nil }
         guard let event = find(eventID, on: day) else { return nil }
         return present(event)
     }
 
     func remove(eventID: String, on day: Date) -> Bool {
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return false }
+        guard Self.hasEventAccess(EKEventStore.authorizationStatus(for: .event)) else { return false }
         let eventStore = store()
         guard let event = find(eventID, on: day) else { return false }
         do {

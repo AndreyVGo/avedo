@@ -3,16 +3,14 @@ import SwiftUI
 
 struct CalendarView: View {
     @ObservedObject var model: DeskModel
-    @State private var pendingDelete: DeskEvent?
+    @DeskState private var pendingDelete: DeskEvent?
 
     var body: some View {
         switch model.calendarLink {
         case .notConnected:
             VStack(spacing: 12) {
-                ContentUnavailableView {
-                    Text("Календарь не подключён")
-                }
-                .accessibilityIdentifier("calendar-disconnected")
+                DeskPlaceholder(title: "Календарь не подключён")
+                    .accessibilityIdentifier("calendar-disconnected")
                 refreshButton
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
