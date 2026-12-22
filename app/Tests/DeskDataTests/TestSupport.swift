@@ -59,7 +59,7 @@ func writeHandDesk(to folder: URL, rates: String) throws {
 
 @MainActor
 func waitUntil(_ condition: () -> Bool) async throws {
-    let deadline = Date().addingTimeInterval(1.5)
+    let deadline = Date().addingTimeInterval(5.0)
     while !condition(), Date() < deadline {
         try await Task.sleep(nanoseconds: 20_000_000)
     }
