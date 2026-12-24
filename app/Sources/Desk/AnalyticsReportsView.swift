@@ -1,12 +1,49 @@
 import DeskCore
 import SwiftUI
 
-/// Раздел «Статистика»: список сохранённых отчётов и открытый отчёт.
+/// Раздел «Статистика»: два режима — отчёты и дашборды.
 struct AnalyticsReportsView: View {
     @ObservedObject var model: DeskModel
+    @DeskState private var mode: AnalyticsMode = .reports
     @DeskState private var pendingEditID: String?
 
+    private enum AnalyticsMode: Hashable {
+        case reports
+        case dashboards
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            modePicker
+            switch mode {
+            case .reports:
+                reportsBody
+            case .dashboards:
+                AnalyticsDashboardsView(model: model)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var modePicker: some View {
+        HStack(spacing: 12) {
+            Picker("Раздел", selection: $mode) {
+                Text("Отчёты").tag(AnalyticsMode.reports)
+                Text("Дашборды").tag(AnalyticsMode.dashboards)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 240)
+            .accessibilityIdentifier("analytics-mode")
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, DeskSpacing.page)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder
+    private var reportsBody: some View {
         if let report = model.analyticsSelectedReport {
             AnalyticsReportView(
                 model: model,

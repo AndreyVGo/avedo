@@ -976,9 +976,8 @@ public struct AnalyticsChart: Codable, Equatable, Identifiable, Sendable {
 
 // MARK: - Файл конфигурации
 
-/// Содержимое `analytics.json`: версия, выбранный отчёт, сохранённые отчёты
-/// и диаграммы. Дашборды появятся позже; их ключи, если они уже есть в файле,
-/// сохраняются в `extras` без потерь.
+/// Содержимое `analytics.json`: версия, выбранные отчёт и дашборд,
+/// сохранённые отчёты, диаграммы и дашборды.
 public struct AnalyticsFile: Codable, Equatable, Sendable {
     public static let currentVersion = 1
 
@@ -987,7 +986,11 @@ public struct AnalyticsFile: Codable, Equatable, Sendable {
     public var reports: [AnalyticsReport]
     /// Диаграммы — представления над отчётами; данных не хранят.
     public var charts: [AnalyticsChart]
-    /// Ключи, которые текущая модель не знает: `dashboards` и другие.
+    /// Активный дашборд раздела «Статистика».
+    public var selectedDashboard: String?
+    /// Дашборды — раскладка виджетов над отчётами и диаграммами.
+    public var dashboards: [AnalyticsDashboard]
+    /// Ключи, которые текущая модель не знает.
     public var extras: [String: AnalyticsJSON]
 
     public init(
@@ -995,23 +998,30 @@ public struct AnalyticsFile: Codable, Equatable, Sendable {
         selectedReport: String? = nil,
         reports: [AnalyticsReport] = [],
         charts: [AnalyticsChart] = [],
+        selectedDashboard: String? = nil,
+        dashboards: [AnalyticsDashboard] = [],
         extras: [String: AnalyticsJSON] = [:]
     ) {
         self.version = version
         self.selectedReport = selectedReport
         self.reports = reports
         self.charts = charts
+        self.selectedDashboard = selectedDashboard
+        self.dashboards = dashboards
         self.extras = extras
     }
 
     public static let empty = AnalyticsFile()
 
-    static let codingKeys: Set<String> = ["version", "selectedReport", "reports", "charts"]
+    static let codingKeys: Set<String> = [
+        "version", "selectedReport", "reports", "charts", "selectedDashboard", "dashboards",
+    ]
 
     private enum CodingKeys: String, CodingKey {
         case version
         case selectedReport
         case reports
+        case selectedDashboard
     }
 
     public init(from decoder: Decoder) throws {
@@ -1019,7 +1029,9 @@ public struct AnalyticsFile: Codable, Equatable, Sendable {
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
         selectedReport = try container.decodeIfPresent(String.self, forKey: .selectedReport)
         reports = try container.decodeIfPresent([AnalyticsReport].self, forKey: .reports) ?? []
+        selectedDashboard = try container.decodeIfPresent(String.self, forKey: .selectedDashboard)
         charts = []
+        dashboards = []
 
         var extras: [String: AnalyticsJSON] = [:]
         let anyContainer = try decoder.container(keyedBy: AnalyticsAnyCodingKey.self)
@@ -1037,6 +1049,15 @@ public struct AnalyticsFile: Codable, Equatable, Sendable {
                 extras["charts"] = raw
             }
         }
+        let dashboardsKey = AnalyticsAnyCodingKey("dashboards")
+        if anyContainer.contains(dashboardsKey) {
+            if let decoded = try? anyContainer.decode([AnalyticsDashboard].self, forKey: dashboardsKey) {
+                dashboards = decoded
+            } else if let raw = try? anyContainer.decode(AnalyticsJSON.self, forKey: dashboardsKey) {
+                // Дашборды незнакомого формата сохраняются как есть.
+                extras["dashboards"] = raw
+            }
+        }
         self.extras = extras
     }
 
@@ -1049,6 +1070,12 @@ public struct AnalyticsFile: Codable, Equatable, Sendable {
             try container.encode(raw, forKey: AnalyticsAnyCodingKey("charts"))
         } else {
             try container.encode(charts, forKey: AnalyticsAnyCodingKey("charts"))
+        }
+        try container.encodeIfPresent(selectedDashboard, forKey: AnalyticsAnyCodingKey("selectedDashboard"))
+        if let raw = extras["dashboards"] {
+            try container.encode(raw, forKey: AnalyticsAnyCodingKey("dashboards"))
+        } else {
+            try container.encode(dashboards, forKey: AnalyticsAnyCodingKey("dashboards"))
         }
         for (key, value) in extras where !Self.codingKeys.contains(key) {
             try container.encode(value, forKey: AnalyticsAnyCodingKey(key))

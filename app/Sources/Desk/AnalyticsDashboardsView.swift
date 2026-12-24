@@ -1,0 +1,360 @@
+import DeskCore
+import SwiftUI
+
+/// Список дашбордов и открытый дашборд. Дашборд — сетка виджетов,
+/// виджет ссылается на сохранённый отчёт или диаграмму.
+struct AnalyticsDashboardsView: View {
+    @ObservedObject var model: DeskModel
+    @DeskState private var renaming: AnalyticsDashboard?
+    @DeskState private var picker: AnalyticsWidgetPickerTarget?
+
+    var body: some View {
+        if let dashboard = model.analyticsSelectedDashboard {
+            AnalyticsDashboardCanvas(model: model, dashboard: dashboard)
+                .id(dashboard.id)
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
+        DirectoryScaffold(
+            items: model.analyticsDashboards,
+            controls: { controls },
+            header: { headerRow },
+            row: { dashboard in
+                row(dashboard)
+            },
+            empty: {
+                DirectoryEmptyState(title: "Пока пусто.", systemImage: "square.grid.2x2")
+            }
+        )
+        .accessibilityIdentifier("analytics-dashboards")
+        .sheet(item: $renaming) { dashboard in
+            AnalyticsDashboardEditor(model: model, dashboard: dashboard)
+                .id(dashboard.id)
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 12) {
+            Button("＋ Дашборд") {
+                model.createAnalyticsDashboard()
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("analytics-add-dashboard")
+            Spacer(minLength: 8)
+        }
+    }
+
+    private var headerRow: some View {
+        HStack(spacing: 12) {
+            DirectoryHeaderCell("Дашборд")
+            DirectoryHeaderCell("Виджетов", width: 96, alignment: .trailing)
+            DirectoryHeaderCell("", width: 24, alignment: .center)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+
+    private func row(_ dashboard: AnalyticsDashboard) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(dashboard.title)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("\(dashboard.widgets.count)")
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 96, alignment: .trailing)
+            EllipsisMenu(
+                label: "Действия с \(dashboard.title)",
+                identifier: "analytics-dashboard-menu-\(dashboard.id)"
+            ) {
+                Button("Открыть") {
+                    model.selectAnalyticsDashboard(dashboard.id)
+                }
+                Button("Переименовать") {
+                    renaming = dashboard
+                }
+                Button("Дублировать") {
+                    model.duplicateAnalyticsDashboard(dashboard.id)
+                }
+                Divider()
+                Button("Удалить", role: .destructive) {
+                    model.deleteAnalyticsDashboard(dashboard.id)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .onTapGesture { model.selectAnalyticsDashboard(dashboard.id) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("analytics-dashboard-\(dashboard.id)")
+    }
+}
+
+// MARK: - Канвас
+
+/// Канвас дашборда: сетка карточек, режим правки и добавление виджета.
+struct AnalyticsDashboardCanvas: View {
+    @ObservedObject var model: DeskModel
+    var dashboard: AnalyticsDashboard
+    @DeskState private var editing = false
+    @DeskState private var picker: AnalyticsWidgetPickerTarget?
+
+    private var current: AnalyticsDashboard {
+        model.analyticsDashboard(dashboard.id) ?? dashboard
+    }
+
+    private var columns: [GridItem] {
+        [
+            GridItem(.flexible(), spacing: 12),
+            GridItem(.flexible(), spacing: 12),
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            if current.widgets.isEmpty {
+                empty
+            } else {
+                grid
+            }
+        }
+        .padding(.horizontal, DeskSpacing.page)
+        .padding(.top, 4)
+        .padding(.bottom, DeskSpacing.page)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .sheet(item: $picker) { target in
+            AnalyticsWidgetPicker(model: model, target: target) { source in
+                pick(source, target: target)
+            }
+        }
+        .accessibilityIdentifier("analytics-dashboard")
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Button {
+                model.selectAnalyticsDashboard(nil)
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Дашборды")
+            .accessibilityIdentifier("analytics-dashboard-back")
+            Text(current.title)
+                .font(.title2.bold())
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Toggle("Править", isOn: $editing)
+                .toggleStyle(.button)
+                .accessibilityIdentifier("analytics-dashboard-edit")
+            Button("＋ Виджет") {
+                picker = AnalyticsWidgetPickerTarget(dashboardID: current.id, widgetID: nil, current: nil)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("analytics-add-widget")
+        }
+    }
+
+    private var empty: some View {
+        DeskPlaceholder(
+            title: "Пока пусто.",
+            systemImage: "square.grid.2x2",
+            actionTitle: "＋ Виджет",
+            action: {
+                picker = AnalyticsWidgetPickerTarget(dashboardID: current.id, widgetID: nil, current: nil)
+            }
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("analytics-dashboard-empty")
+    }
+
+    private var grid: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                ForEach(Array(current.widgets.enumerated()), id: \.element.id) { index, widget in
+                    AnalyticsWidgetCard(
+                        model: model,
+                        dashboardID: current.id,
+                        widget: widget,
+                        editing: editing,
+                        canMoveUp: index > 0,
+                        canMoveDown: index < current.widgets.count - 1,
+                        onEdit: {
+                            picker = AnalyticsWidgetPickerTarget(
+                                dashboardID: current.id,
+                                widgetID: widget.id,
+                                current: widget.source
+                            )
+                        },
+                        onMoveUp: {
+                            model.moveAnalyticsWidget(widget.id, inDashboard: current.id, by: -1)
+                        },
+                        onMoveDown: {
+                            model.moveAnalyticsWidget(widget.id, inDashboard: current.id, by: 1)
+                        }
+                    )
+                    .gridCellColumns(widget.span == .full ? 2 : 1)
+                }
+            }
+            .padding(.bottom, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityIdentifier("analytics-dashboard-grid")
+    }
+
+    private func pick(_ source: AnalyticsWidgetSource, target: AnalyticsWidgetPickerTarget) {
+        if let widgetID = target.widgetID {
+            model.setAnalyticsWidgetSource(source, for: widgetID, inDashboard: target.dashboardID)
+        } else {
+            model.addAnalyticsWidget(source, toDashboard: target.dashboardID)
+        }
+    }
+}
+
+// MARK: - Название дашборда
+
+struct AnalyticsDashboardEditor: View {
+    @ObservedObject var model: DeskModel
+    var dashboard: AnalyticsDashboard
+    @Environment(\.dismiss) private var dismiss
+    @DeskState private var title: String
+
+    init(model: DeskModel, dashboard: AnalyticsDashboard) {
+        self.model = model
+        self.dashboard = dashboard
+        _title = DeskState(initialValue: dashboard.title)
+    }
+
+    private var trimmed: String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TextField("Название", text: $title)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("analytics-dashboard-title")
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                Spacer(minLength: 8)
+                Button("Закрыть") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Сохранить") { save() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(trimmed.isEmpty)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("analytics-dashboard-save")
+            }
+        }
+        .padding(16)
+        .frame(width: 380, height: 150)
+        .accessibilityIdentifier("analytics-dashboard-editor")
+    }
+
+    private func save() {
+        guard !trimmed.isEmpty else { return }
+        var next = model.analyticsDashboard(dashboard.id) ?? dashboard
+        next.title = trimmed
+        model.updateAnalyticsDashboard(next)
+        dismiss()
+    }
+}
+
+// MARK: - Выбор источника виджета
+
+struct AnalyticsWidgetPickerTarget: Identifiable {
+    var dashboardID: String
+    var widgetID: String?
+    var current: AnalyticsWidgetSource?
+
+    var id: String {
+        widgetID ?? "new"
+    }
+}
+
+/// Лист выбора отчёта или диаграммы для виджета.
+struct AnalyticsWidgetPicker: View {
+    @ObservedObject var model: DeskModel
+    var target: AnalyticsWidgetPickerTarget
+    var onPick: (AnalyticsWidgetSource) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("Виджет")
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            List {
+                Section("Отчёты") {
+                    if model.analyticsReports.isEmpty {
+                        Text("Пока пусто.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(model.analyticsReports) { report in
+                        row(
+                            title: report.title,
+                            detail: model.analyticsSourceTitle(report.source),
+                            source: .report(report.id)
+                        )
+                    }
+                }
+                Section("Диаграммы") {
+                    if model.analyticsCharts.isEmpty {
+                        Text("Пока пусто.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(model.analyticsCharts) { chart in
+                        row(
+                            title: chart.title.isEmpty ? chart.kind.title : chart.title,
+                            detail: chart.kind.title,
+                            source: .chart(chart.id)
+                        )
+                    }
+                }
+            }
+            .listStyle(.inset)
+            Divider()
+            HStack {
+                Spacer(minLength: 8)
+                Button("Закрыть") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(12)
+        }
+        .frame(width: 460, height: 520)
+        .accessibilityIdentifier("analytics-widget-picker")
+    }
+
+    private func row(title: String, detail: String, source: AnalyticsWidgetSource) -> some View {
+        Button {
+            onPick(source)
+            dismiss()
+        } label: {
+            HStack(spacing: 8) {
+                Text(title)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if target.current == source {
+                    Image(systemName: "checkmark")
+                        .font(.caption)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(
+            "analytics-widget-source-\(source.kind.rawValue)-\(source.id)"
+        )
+    }
+}

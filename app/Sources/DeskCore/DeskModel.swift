@@ -387,8 +387,12 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var analyticsReports: [AnalyticsReport] = []
     /// Сохранённые диаграммы: представления над отчётами, без своих данных.
     @Published public internal(set) var analyticsCharts: [AnalyticsChart] = []
+    /// Сохранённые дашборды: раскладка виджетов над отчётами и диаграммами.
+    @Published public internal(set) var analyticsDashboards: [AnalyticsDashboard] = []
     /// Активный отчёт раздела «Статистика»; `nil` — показан список.
     @Published public internal(set) var analyticsSelectedReportID: String?
+    /// Активный дашборд раздела «Статистика»; `nil` — показан список.
+    @Published public internal(set) var analyticsSelectedDashboardID: String?
     /// Ключи `analytics.json`, которых текущая модель не знает.
     var analyticsExtras: [String: AnalyticsJSON] = [:]
     var remindersToken = 0
@@ -527,7 +531,9 @@ public final class DeskModel: ObservableObject {
         let analytics = store?.loadAnalytics() ?? .empty
         self.analyticsReports = analytics.reports
         self.analyticsCharts = analytics.charts
+        self.analyticsDashboards = analytics.dashboards
         self.analyticsSelectedReportID = analytics.selectedReport
+        self.analyticsSelectedDashboardID = analytics.selectedDashboard
         self.analyticsExtras = analytics.extras
         self.lastSaved = snapshot
         self.ready = true

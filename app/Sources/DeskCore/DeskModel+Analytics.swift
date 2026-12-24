@@ -805,20 +805,260 @@ extension DeskModel {
         )
     }
 
+    // MARK: - Дашборды
+
+    public func analyticsDashboard(_ id: String?) -> AnalyticsDashboard? {
+        guard let id else { return nil }
+        return analyticsDashboards.first { $0.id == id }
+    }
+
+    /// Активный дашборд; `nil` — раздел показывает список дашбордов.
+    public var analyticsSelectedDashboard: AnalyticsDashboard? {
+        analyticsDashboard(analyticsSelectedDashboardID)
+    }
+
+    public func analyticsWidgets(inDashboard id: String) -> [AnalyticsWidget] {
+        analyticsDashboard(id)?.widgets ?? []
+    }
+
+    public func analyticsWidget(_ widgetID: String, inDashboard dashboardID: String) -> AnalyticsWidget? {
+        analyticsWidgets(inDashboard: dashboardID).first { $0.id == widgetID }
+    }
+
+    /// Есть ли отчёт или диаграмма, на которую может смотреть виджет.
+    public func analyticsWidgetSourceExists(_ source: AnalyticsWidgetSource) -> Bool {
+        switch source.kind {
+        case .report: analyticsReport(source.id) != nil
+        case .chart: analyticsChart(source.id) != nil
+        }
+    }
+
+    /// Новый дашборд открывается сразу.
+    @discardableResult
+    public func createAnalyticsDashboard(title: String? = nil) -> AnalyticsDashboard {
+        let dashboard = AnalyticsDashboard(
+            id: nextID(prefix: "dashboard", taken: Set(analyticsDashboards.map(\.id))),
+            title: title ?? deskLocalized("Новый дашборд")
+        )
+        analyticsDashboards.append(dashboard)
+        analyticsSelectedDashboardID = dashboard.id
+        persistAnalytics()
+        return dashboard
+    }
+
+    /// Изменение дашборда: название, виджеты и ключи будущих версий.
+    public func updateAnalyticsDashboard(_ dashboard: AnalyticsDashboard) {
+        guard let index = analyticsDashboards.firstIndex(where: { $0.id == dashboard.id }) else { return }
+        analyticsDashboards[index] = dashboard
+        persistAnalytics()
+    }
+
+    @discardableResult
+    public func duplicateAnalyticsDashboard(_ id: String) -> AnalyticsDashboard? {
+        guard var copy = analyticsDashboard(id) else { return nil }
+        copy.id = nextID(prefix: "dashboard", taken: Set(analyticsDashboards.map(\.id)))
+        copy.title = String(format: deskLocalized("Копия: %@"), copy.title)
+        var taken = Set(analyticsDashboards.flatMap { $0.widgets.map(\.id) })
+        copy.widgets = copy.widgets.map { widget in
+            var duplicated = widget
+            duplicated.id = nextID(prefix: "widget", taken: taken)
+            taken.insert(duplicated.id)
+            return duplicated
+        }
+        analyticsDashboards.append(copy)
+        analyticsSelectedDashboardID = copy.id
+        persistAnalytics()
+        return copy
+    }
+
+    public func deleteAnalyticsDashboard(_ id: String) {
+        guard analyticsDashboards.contains(where: { $0.id == id }) else { return }
+        analyticsDashboards.removeAll { $0.id == id }
+        if analyticsSelectedDashboardID == id {
+            analyticsSelectedDashboardID = nil
+        }
+        persistAnalytics()
+    }
+
+    /// Активный дашборд. Неизвестный id снимает выбор.
+    public func selectAnalyticsDashboard(_ id: String?) {
+        let next = analyticsDashboard(id)?.id
+        guard next != analyticsSelectedDashboardID else { return }
+        analyticsSelectedDashboardID = next
+        persistAnalytics()
+    }
+
+    // MARK: - Виджеты
+
+    func nextAnalyticsWidgetID() -> String {
+        nextID(prefix: "widget", taken: Set(analyticsDashboards.flatMap { $0.widgets.map(\.id) }))
+    }
+
+    /// Виджет из существующего отчёта или диаграммы. Добавляется в конец.
+    @discardableResult
+    public func addAnalyticsWidget(
+        _ source: AnalyticsWidgetSource,
+        toDashboard dashboardID: String
+    ) -> AnalyticsWidget? {
+        guard let index = analyticsDashboards.firstIndex(where: { $0.id == dashboardID }),
+              analyticsWidgetSourceExists(source) else {
+            return nil
+        }
+        let widget = AnalyticsWidget(id: nextAnalyticsWidgetID(), source: source)
+        analyticsDashboards[index].widgets.append(widget)
+        persistAnalytics()
+        return widget
+    }
+
+    public func updateAnalyticsWidget(_ widget: AnalyticsWidget, inDashboard dashboardID: String) {
+        guard let dashboardIndex = analyticsDashboards.firstIndex(where: { $0.id == dashboardID }),
+              let widgetIndex = analyticsDashboards[dashboardIndex].widgets.firstIndex(where: { $0.id == widget.id })
+        else { return }
+        analyticsDashboards[dashboardIndex].widgets[widgetIndex] = widget
+        persistAnalytics()
+    }
+
+    /// Смена источника виджета: отчёт или диаграмма задаются ссылкой.
+    public func setAnalyticsWidgetSource(
+        _ source: AnalyticsWidgetSource,
+        for widgetID: String,
+        inDashboard dashboardID: String
+    ) {
+        guard analyticsWidgetSourceExists(source),
+              var widget = analyticsWidget(widgetID, inDashboard: dashboardID),
+              widget.source != source
+        else { return }
+        widget.source = source
+        updateAnalyticsWidget(widget, inDashboard: dashboardID)
+    }
+
+    public func setAnalyticsWidgetSpan(
+        _ span: AnalyticsWidgetSpan,
+        for widgetID: String,
+        inDashboard dashboardID: String
+    ) {
+        guard var widget = analyticsWidget(widgetID, inDashboard: dashboardID),
+              widget.span != span else { return }
+        widget.span = span
+        updateAnalyticsWidget(widget, inDashboard: dashboardID)
+    }
+
+    public func setAnalyticsWidgetHeight(
+        _ height: AnalyticsWidgetHeight,
+        for widgetID: String,
+        inDashboard dashboardID: String
+    ) {
+        guard var widget = analyticsWidget(widgetID, inDashboard: dashboardID),
+              widget.height != height else { return }
+        widget.height = height
+        updateAnalyticsWidget(widget, inDashboard: dashboardID)
+    }
+
+    /// Копия виджета встаёт сразу за оригиналом.
+    @discardableResult
+    public func duplicateAnalyticsWidget(
+        _ widgetID: String,
+        inDashboard dashboardID: String
+    ) -> AnalyticsWidget? {
+        guard let dashboardIndex = analyticsDashboards.firstIndex(where: { $0.id == dashboardID }),
+              let widgetIndex = analyticsDashboards[dashboardIndex].widgets.firstIndex(where: { $0.id == widgetID })
+        else { return nil }
+        var copy = analyticsDashboards[dashboardIndex].widgets[widgetIndex]
+        copy.id = nextAnalyticsWidgetID()
+        analyticsDashboards[dashboardIndex].widgets.insert(copy, at: widgetIndex + 1)
+        persistAnalytics()
+        return copy
+    }
+
+    public func deleteAnalyticsWidget(_ widgetID: String, inDashboard dashboardID: String) {
+        guard let dashboardIndex = analyticsDashboards.firstIndex(where: { $0.id == dashboardID }),
+              analyticsDashboards[dashboardIndex].widgets.contains(where: { $0.id == widgetID })
+        else { return }
+        analyticsDashboards[dashboardIndex].widgets.removeAll { $0.id == widgetID }
+        persistAnalytics()
+    }
+
+    /// Сдвиг виджета в порядке дашборда. За границей списка ничего не меняет.
+    @discardableResult
+    public func moveAnalyticsWidget(
+        _ widgetID: String,
+        inDashboard dashboardID: String,
+        by offset: Int
+    ) -> Bool {
+        guard offset != 0,
+              let dashboardIndex = analyticsDashboards.firstIndex(where: { $0.id == dashboardID }),
+              let widgetIndex = analyticsDashboards[dashboardIndex].widgets.firstIndex(where: { $0.id == widgetID })
+        else { return false }
+        let target = widgetIndex + offset
+        guard target >= 0, target < analyticsDashboards[dashboardIndex].widgets.count else { return false }
+        let widget = analyticsDashboards[dashboardIndex].widgets.remove(at: widgetIndex)
+        analyticsDashboards[dashboardIndex].widgets.insert(widget, at: target)
+        persistAnalytics()
+        return true
+    }
+
+    /// Данные виджета по текущему отчёту или диаграмме. Удалённый источник —
+    /// «Нет отчёта.», удалённое поле — «Нет поля.», пустая выборка — «Нет данных.».
+    public func analyticsWidgetResult(for widget: AnalyticsWidget) -> AnalyticsWidgetResult {
+        switch widget.source.kind {
+        case .report:
+            guard let report = analyticsReport(widget.source.id) else {
+                return AnalyticsWidgetResult(
+                    id: widget.id,
+                    source: widget.source,
+                    title: widget.source.title,
+                    status: .noReport
+                )
+            }
+            let table = analyticsTable(for: report)
+            return AnalyticsWidgetResult(
+                id: widget.id,
+                source: widget.source,
+                title: report.title.isEmpty ? widget.source.title : report.title,
+                status: AnalyticsWidgetStatus.table(table),
+                table: table
+            )
+        case .chart:
+            guard let chart = analyticsChart(widget.source.id) else {
+                return AnalyticsWidgetResult(
+                    id: widget.id,
+                    source: widget.source,
+                    title: widget.source.title,
+                    status: .noReport
+                )
+            }
+            let result = analyticsChartResult(for: chart)
+            return AnalyticsWidgetResult(
+                id: widget.id,
+                source: widget.source,
+                title: result.title.isEmpty ? chart.kind.title : result.title,
+                status: AnalyticsWidgetStatus(result.status),
+                chart: result
+            )
+        }
+    }
+
+    // MARK: - Запись
+
     /// Пишет только `analytics.json`; задачи, справочники и undo не затрагиваются.
     func persistAnalytics() {
         guard let store else { return }
         var extras = analyticsExtras
-        // Диаграммы незнакомого формата сохраняются как есть, пока пользователь
-        // не изменил диаграммы: после первой правки источник истины — модель.
+        // Диаграммы и дашборды незнакомого формата сохраняются как есть, пока
+        // пользователь не изменил их: после первой правки источник истины — модель.
         if !analyticsCharts.isEmpty {
             extras["charts"] = nil
+        }
+        if !analyticsDashboards.isEmpty {
+            extras["dashboards"] = nil
         }
         let file = AnalyticsFile(
             version: AnalyticsFile.currentVersion,
             selectedReport: analyticsSelectedReportID,
             reports: analyticsReports,
             charts: analyticsCharts,
+            selectedDashboard: analyticsSelectedDashboardID,
+            dashboards: analyticsDashboards,
             extras: extras
         )
         do {

@@ -42,6 +42,25 @@ struct AnalyticsStoreTests {
         )
     }
 
+    private func dashboard(
+        id: String = "dashboard-1",
+        title: String = "День",
+        widgets: [AnalyticsWidget] = [],
+        extras: [String: AnalyticsJSON] = [:]
+    ) -> AnalyticsDashboard {
+        AnalyticsDashboard(id: id, title: title, widgets: widgets, extras: extras)
+    }
+
+    private func widget(
+        id: String = "widget-1",
+        source: AnalyticsWidgetSource = .report("report-1"),
+        span: AnalyticsWidgetSpan = .half,
+        height: AnalyticsWidgetHeight = .medium,
+        extras: [String: AnalyticsJSON] = [:]
+    ) -> AnalyticsWidget {
+        AnalyticsWidget(id: id, source: source, span: span, height: height, extras: extras)
+    }
+
     @Test func roundTripKeepsReportsSelectionAndExtras() throws {
         let folder = try makeFolder("analytics")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -53,8 +72,22 @@ struct AnalyticsStoreTests {
                 report(id: "report-2", title: "Закрытые"),
             ],
             charts: [chart(extras: ["color": .string("blue")]), chart(id: "chart-2")],
+            selectedDashboard: "dashboard-1",
+            dashboards: [
+                dashboard(widgets: [
+                    widget(),
+                    widget(
+                        id: "widget-2",
+                        source: .chart("chart-1"),
+                        span: .full,
+                        height: .large,
+                        extras: ["palette": .string("brand")]
+                    ),
+                ], extras: ["period": .string("month")]),
+                dashboard(id: "dashboard-2", title: "Квартал"),
+            ],
             extras: [
-                "dashboards": .array([]),
+                "future": .string("value"),
             ]
         )
 
@@ -68,13 +101,22 @@ struct AnalyticsStoreTests {
         #expect(loaded.reports.map(\.id) == ["report-1", "report-2"])
         #expect(loaded.reports[0].modified == 1_700_000_000)
         #expect(loaded.reports[0].extras["period"] == .string("quarter"))
-        #expect(loaded.extras["dashboards"] == .array([]))
+        #expect(loaded.extras["future"] == .string("value"))
         #expect(loaded.charts.map(\.id) == ["chart-1", "chart-2"])
         #expect(loaded.charts[0].extras["color"] == .string("blue"))
         #expect(loaded.charts[0].measure == .distinct)
         #expect(loaded.charts[0].measureField == "title")
         #expect(loaded.charts[0].sort == .label)
         #expect(loaded.charts[0].limit == 8)
+        #expect(loaded.selectedDashboard == "dashboard-1")
+        #expect(loaded.dashboards.map(\.id) == ["dashboard-1", "dashboard-2"])
+        #expect(loaded.dashboards[0].extras["period"] == .string("month"))
+        #expect(loaded.dashboards[0].widgets.map(\.id) == ["widget-1", "widget-2"])
+        #expect(loaded.dashboards[0].widgets[0].source == .report("report-1"))
+        #expect(loaded.dashboards[0].widgets[1].source == .chart("chart-1"))
+        #expect(loaded.dashboards[0].widgets[1].span == .full)
+        #expect(loaded.dashboards[0].widgets[1].height == .large)
+        #expect(loaded.dashboards[0].widgets[1].extras["palette"] == .string("brand"))
     }
 
     @Test func fileIsWrittenWithOwnerOnlyPermissions() throws {
@@ -127,7 +169,12 @@ struct AnalyticsStoreTests {
         #expect(loaded.charts.map(\.id) == ["chart-1"])
         #expect(loaded.charts[0].report == "report-legacy")
         #expect(loaded.extras["charts"] == nil)
-        #expect(loaded.extras["selectedDashboard"] == .string("dash-1"))
+        #expect(loaded.selectedDashboard == "dash-1")
+        #expect(loaded.dashboards.map(\.id) == ["dash-1"])
+        #expect(loaded.dashboards[0].title == "Деньги")
+        #expect(loaded.dashboards[0].widgets.isEmpty)
+        #expect(loaded.extras["selectedDashboard"] == nil)
+        #expect(loaded.extras["dashboards"] == nil)
 
         try store.save(loaded)
 
@@ -269,5 +316,75 @@ struct AnalyticsStoreTests {
         try Data("битый".utf8).write(to: folder.appendingPathComponent("analytics.json"))
 
         #expect(FileDeskStore(directory: folder).loadAnalytics() == .empty)
+    }
+
+    @Test func dashboardWithUnknownSpanAndKeysSurvives() throws {
+        let folder = try makeFolder("analytics-dashboard-future")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let raw = """
+        {
+          "version": 1,
+          "selectedDashboard": "dash-9",
+          "dashboards": [
+            {
+              "id": "dash-9",
+              "title": "Будущий",
+              "widgets": [
+                {
+                  "id": "w-1",
+                  "source": {"kind": "report", "id": "report-1"},
+                  "span": "third",
+                  "height": "huge",
+                  "palette": "brand"
+                }
+              ]
+            }
+          ]
+        }
+        """
+        try Data(raw.utf8).write(to: folder.appendingPathComponent(AnalyticsStore.fileName))
+        let store = AnalyticsStore(directory: folder)
+
+        let loaded = store.load()
+
+        #expect(loaded.selectedDashboard == "dash-9")
+        #expect(loaded.dashboards.count == 1)
+        #expect(loaded.dashboards[0].widgets.count == 1)
+        #expect(loaded.dashboards[0].widgets[0].source == .report("report-1"))
+        #expect(loaded.dashboards[0].widgets[0].span == .half)
+        #expect(loaded.dashboards[0].widgets[0].height == .medium)
+        #expect(loaded.dashboards[0].widgets[0].extras["palette"] == .string("brand"))
+
+        try store.save(loaded)
+
+        let again = store.load()
+        #expect(again == loaded)
+        let savedRaw = try String(contentsOf: store.fileURL, encoding: .utf8)
+        #expect(savedRaw.contains("\"palette\""))
+    }
+
+    @Test func dashboardsOfUnknownFormatStayInExtras() throws {
+        let folder = try makeFolder("analytics-dashboard-raw")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let raw = """
+        {
+          "version": 1,
+          "reports": [],
+          "dashboards": [{"title": "Без id"}]
+        }
+        """
+        try Data(raw.utf8).write(to: folder.appendingPathComponent(AnalyticsStore.fileName))
+        let store = AnalyticsStore(directory: folder)
+
+        let loaded = store.load()
+
+        #expect(loaded.dashboards.isEmpty)
+        #expect(loaded.extras["dashboards"] == .array([.object(["title": .string("Без id")])]))
+
+        try store.save(loaded)
+
+        let savedRaw = try String(contentsOf: store.fileURL, encoding: .utf8)
+        #expect(savedRaw.contains("Без id"))
+        #expect(store.load().extras["dashboards"] == loaded.extras["dashboards"])
     }
 }

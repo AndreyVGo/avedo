@@ -116,3 +116,36 @@ extension AnalyticsChartSort {
         }
     }
 }
+
+// MARK: - Дашборд
+
+extension AnalyticsWidgetSpan {
+    /// Подпись ширины виджета.
+    public var title: String {
+        switch self {
+        case .half: deskLocalized("Половина")
+        case .full: deskLocalized("Во всю ширину")
+        }
+    }
+}
+
+extension AnalyticsWidgetHeight {
+    /// Подпись высоты виджета.
+    public var title: String {
+        switch self {
+        case .small: deskLocalized("Маленький")
+        case .medium: deskLocalized("Средний")
+        case .large: deskLocalized("Большой")
+        }
+    }
+}
+
+extension AnalyticsWidgetSource {
+    /// Подпись источника виджета, если сам отчёт или диаграмма уже удалены.
+    public var title: String {
+        switch kind {
+        case .report: deskLocalized("Отчёт")
+        case .chart: deskLocalized("Диаграмма")
+        }
+    }
+}
