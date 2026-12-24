@@ -1,83 +1,41 @@
 import Foundation
 
-/// Кэш фактов: пересчитывается только при изменении данных стола.
+/// Версии источников без собственных счётчиков: любое присвоение или
+/// мутация увеличивает токен. Кэш фактов сравнивает только числа, а не
+/// словари и массивы по значению: на 2000+ записях чтение остаётся O(1).
+struct AnalyticsSourceTokens: Equatable {
+    var taskFields = 0
+    var artifacts = 0
+    var calendarDays = 0
+    var reminders = 0
+    var mailIndex = 0
+    var notesIndex = 0
+}
+
+/// Полная версия данных, из которых строятся факты: версии моделей и токены
+/// источников. Прямое присваивание источника в тестах проходит через `didSet`
+/// и увеличивает токен, поэтому изменение не теряется.
+struct AnalyticsFactsVersion: Equatable {
+    var cards = 0
+    var people = 0
+    var companies = 0
+    var contracts = 0
+    var sources = AnalyticsSourceTokens()
+}
+
+/// Кэш фактов: пересобирается только при смене версии данных стола.
 struct AnalyticsFactsCache {
-    let cardsVersion: Int
-    let peopleVersion: Int
-    let companiesVersion: Int
-    let contractsVersion: Int
-    let artifacts: ArtifactsMap
-    let taskFields: [TaskFieldDefinition]
-    let calendarDays: [Date: CalendarDay]
-    let reminders: RemindersListSnapshot?
-    let mailIndex: AnalyticsMailIndexSnapshot
-    let notesIndex: AnalyticsNotesIndexSnapshot
+    let version: AnalyticsFactsVersion
     let facts: AnalyticsFacts
 }
 
-/// Слепок локального индекса писем по полям, из которых строятся факты.
-/// Тело письма в слепок не входит: на факты оно не влияет, а сравнивать
-/// мегабайты тел при каждом чтении кэша незачем.
-struct AnalyticsMailIndexSnapshot: Equatable {
-    struct Entry: Equatable {
-        let id: String
-        let subject: String
-        let sender: String
-        let received: Double
-        let mailboxID: String
-    }
-
-    let entries: [Entry]
-
-    init(_ index: [String: MailIndexEntry]) {
-        entries = index
-            .map {
-                Entry(
-                    id: $0.key,
-                    subject: $0.value.subject,
-                    sender: $0.value.sender,
-                    received: $0.value.received,
-                    mailboxID: $0.value.mailboxID
-                )
-            }
-            .sorted { $0.id < $1.id }
-    }
-}
-
-/// Слепок локального индекса заметок по полям, из которых строятся факты.
-/// Тело заметки и его дата в слепок не входят по той же причине, что и у писем.
-struct AnalyticsNotesIndexSnapshot: Equatable {
-    struct Entry: Equatable {
-        let id: String
-        let title: String
-        let folderID: String
-        let folderName: String
-        let account: String
-        let created: Double
-        let modified: Double
-        let protected: Bool
-        let attachments: Int?
-    }
-
-    let entries: [Entry]
-
-    init(_ index: [String: NotesIndexEntry]) {
-        entries = index
-            .map {
-                Entry(
-                    id: $0.key,
-                    title: $0.value.title,
-                    folderID: $0.value.folderID,
-                    folderName: $0.value.folderName,
-                    account: $0.value.account,
-                    created: $0.value.created,
-                    modified: $0.value.modified,
-                    protected: $0.value.protected,
-                    attachments: $0.value.attachments
-                )
-            }
-            .sorted { $0.id < $1.id }
-    }
+/// Число строк отчёта для списка: одна запись кэша на отчёт.
+/// Периоды в условиях зависят от текущего дня, поэтому день входит в ключ.
+struct AnalyticsRowCountCacheEntry {
+    let version: AnalyticsFactsVersion
+    let report: AnalyticsReport
+    let day: Date
+    let rows: Int
 }
 
 /// Построение плоских фактов из текущих моделей. Ничего не читает с диска.
@@ -576,25 +534,17 @@ public enum AnalyticsFactsBuilder {
 
 extension DeskModel {
     /// Факты по всем локальным источникам. Кэш обновляется по версиям данных:
-    /// карточки, контакты, компании, проекты, реестр артефактов, поля задач,
-    /// уже загруженные дни календаря, снимок напоминаний и значения локальных
-    /// индексов почты и заметок.
+    /// карточки, контакты, компании, проекты и токены источников — поля задач,
+    /// реестр артефактов, уже загруженные дни календаря, снимок напоминаний,
+    /// локальные индексы почты и заметок.
+    /// Токены увеличиваются при любом присвоении источника, поэтому изменение
+    /// не теряется даже при прямой записи; значения источников при чтении не
+    /// сравниваются.
     /// Загрузок не запускает: календарь, напоминания, почта и заметки берутся
     /// из уже прочитанных данных, а пустой индекс даёт пустой набор.
     public var analyticsFacts: AnalyticsFacts {
-        let mailIndex = AnalyticsMailIndexSnapshot(mailIndexEntries)
-        let notesIndex = AnalyticsNotesIndexSnapshot(notesIndexEntries)
-        if let cache = analyticsFactsCache,
-           cache.cardsVersion == cardsVersion,
-           cache.peopleVersion == peopleVersion,
-           cache.companiesVersion == companiesVersion,
-           cache.contractsVersion == contractsVersion,
-           cache.artifacts == artifactsMap,
-           cache.taskFields == taskFields,
-           cache.calendarDays == calendarDays,
-           cache.reminders == remindersSnapshot,
-           cache.mailIndex == mailIndex,
-           cache.notesIndex == notesIndex {
+        let version = analyticsFactsVersion
+        if let cache = analyticsFactsCache, cache.version == version {
             return cache.facts
         }
         let facts = AnalyticsFactsBuilder.build(
@@ -610,19 +560,7 @@ extension DeskModel {
             notesIndex: notesIndexEntries
         )
         analyticsFactsBuilds += 1
-        analyticsFactsCache = AnalyticsFactsCache(
-            cardsVersion: cardsVersion,
-            peopleVersion: peopleVersion,
-            companiesVersion: companiesVersion,
-            contractsVersion: contractsVersion,
-            artifacts: artifactsMap,
-            taskFields: taskFields,
-            calendarDays: calendarDays,
-            reminders: remindersSnapshot,
-            mailIndex: mailIndex,
-            notesIndex: notesIndex,
-            facts: facts
-        )
+        analyticsFactsCache = AnalyticsFactsCache(version: version, facts: facts)
         return facts
     }
 
@@ -651,6 +589,34 @@ extension DeskModel {
             calendar: calendar,
             now: now
         )
+    }
+
+    /// Число строк отчёта для списка. Считается один раз на версию фактов,
+    /// конфигурацию отчёта и текущий день: список не пересчитывает таблицу
+    /// при каждой перерисовке. Периоды в условиях зависят от дня, поэтому
+    /// смена дня сбрасывает значение.
+    public func analyticsRowCount(
+        for report: AnalyticsReport,
+        calendar: Calendar = .current,
+        now: Date = Date()
+    ) -> Int {
+        let version = analyticsFactsVersion
+        let day = calendar.startOfDay(for: now)
+        if let entry = analyticsRowCountCache[report.id],
+           entry.version == version,
+           entry.report == report,
+           entry.day == day {
+            return entry.rows
+        }
+        let rows = analyticsTable(for: report, calendar: calendar, now: now).totalRows
+        analyticsRowCountBuilds += 1
+        analyticsRowCountCache[report.id] = AnalyticsRowCountCacheEntry(
+            version: version,
+            report: report,
+            day: day,
+            rows: rows
+        )
+        return rows
     }
 
     // MARK: - Отчёты
@@ -726,6 +692,7 @@ extension DeskModel {
     public func deleteAnalyticsReport(_ id: String) {
         guard analyticsReports.contains(where: { $0.id == id }) else { return }
         analyticsReports.removeAll { $0.id == id }
+        analyticsRowCountCache.removeValue(forKey: id)
         if analyticsSelectedReportID == id {
             analyticsSelectedReportID = nil
         }

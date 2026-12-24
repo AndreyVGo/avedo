@@ -97,7 +97,7 @@ struct AnalyticsReportsView: View {
     }
 
     private func row(_ report: AnalyticsReport) -> some View {
-        let rows = model.analyticsTable(for: report).totalRows
+        let rows = model.analyticsRowCount(for: report)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(report.title)
                 .lineLimit(1)

@@ -476,9 +476,9 @@ struct AnalyticsIndexSourcesTests {
         #expect(notes.creates == 0)
     }
 
-    // MARK: - Кэш по значениям индексов
+    // MARK: - Кэш по токенам индексов
 
-    @Test @MainActor func modelCachesIndexFactsByValues() {
+    @Test @MainActor func modelCachesIndexFactsByVersionTokens() {
         let model = DeskModel(snapshot: .empty, store: nil)
         #expect(model.analyticsFacts.mail.isEmpty)
         #expect(model.analyticsFacts.notes.isEmpty)
@@ -492,24 +492,25 @@ struct AnalyticsIndexSourcesTests {
         _ = model.analyticsFacts
         #expect(model.analyticsFactsBuilds == builds + 1)
 
-        // Изменилось только тело письма: на факты оно не влияет, пересборки нет.
+        // Любое присвоение индекса меняет токен: пересборка гарантирована,
+        // даже если изменилось только тело письма.
         var entries = model.mailIndexEntries
         entries[invoiceID]?.body = "Другое тело."
         model.mailIndexEntries = entries
         #expect(model.analyticsFacts.mail.count == 4)
-        #expect(model.analyticsFactsBuilds == builds + 1)
+        #expect(model.analyticsFactsBuilds == builds + 2)
 
-        // Изменилась тема: факты пересобираются.
+        // Изменилась тема: факты пересобираются и содержат новое значение.
         entries[invoiceID]?.subject = "Счёт за январь"
         model.mailIndexEntries = entries
         #expect(model.analyticsFacts.mail.first { $0.id == invoiceID }?.value("subject") == .text("Счёт за январь"))
-        #expect(model.analyticsFactsBuilds == builds + 2)
+        #expect(model.analyticsFactsBuilds == builds + 3)
 
         model.notesIndexEntries = notesIndex
         #expect(model.analyticsFacts.notes.count == 4)
-        #expect(model.analyticsFactsBuilds == builds + 3)
+        #expect(model.analyticsFactsBuilds == builds + 4)
 
         _ = model.analyticsFacts
-        #expect(model.analyticsFactsBuilds == builds + 3)
+        #expect(model.analyticsFactsBuilds == builds + 4)
     }
 }

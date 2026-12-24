@@ -17,6 +17,39 @@ public enum DeskDateText {
 }
 
 extension DeskModel {
+    /// Сколько уже прочитанных дней календаря модель держит в памяти.
+    static let calendarDayMemoryLimit = 366
+
+    /// Дни, которые нельзя вытеснять: сегодня, день раздела «Календарь» и день плана.
+    /// Остальные дни вытесняются по старшинству.
+    var calendarDaysToKeep: Set<Date> {
+        let calendar = Calendar.current
+        var keep: Set<Date> = [calendar.startOfDay(for: Date())]
+        keep.insert(calendar.startOfDay(for: calendarDay))
+        if let planDay {
+            keep.insert(calendar.startOfDay(for: planDay))
+        }
+        return keep
+    }
+
+    /// Оставляет не больше `limit` дней, вытесняя самые старые из разрешённых.
+    /// Защищённые дни остаются, даже если из-за них словарь больше лимита.
+    static func prunedCalendarDays(
+        _ days: [Date: CalendarDay],
+        limit: Int,
+        keeping keep: Set<Date>
+    ) -> [Date: CalendarDay] {
+        guard limit > 0, days.count > limit else { return days }
+        var pruned = days
+        var excess = days.count - limit
+        for key in days.keys.sorted() where excess > 0 {
+            guard !keep.contains(key) else { continue }
+            pruned.removeValue(forKey: key)
+            excess -= 1
+        }
+        return pruned
+    }
+
     public func loadDayPlan(now: Date = Date()) {
         dayPlanToken += 1
         let token = dayPlanToken

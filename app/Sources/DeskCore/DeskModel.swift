@@ -117,7 +117,12 @@ public final class DeskModel: ObservableObject {
     @Published public var showProject: Bool { didSet { persistPlace() } }
     @Published public var showClosed: Bool { didSet { persistPlace() } }
     @Published public var hiddenSections: Set<Section> { didSet { persistPlace() } }
-    @Published public var taskFields: [TaskFieldDefinition] { didSet { persistPlace() } }
+    @Published public var taskFields: [TaskFieldDefinition] {
+        didSet {
+            analyticsSourceTokens.taskFields &+= 1
+            persistPlace()
+        }
+    }
     @Published public internal(set) var storageNote: String?
     @Published public var cards: [WorkCard] {
         didSet {
@@ -188,7 +193,21 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var calendarChecking = false
     /// Уже прочитанные дни календаря: снимки из раздела «Календарь» и плана дня.
     /// Статистика читает их как есть и ничего не загружает.
-    @Published public internal(set) var calendarDays: [Date: CalendarDay] = [:]
+    /// Память ограничена: при переполнении вытесняются самые старые дни,
+    /// кроме текущего, показанного в разделе «Календарь», и дня плана.
+    @Published public internal(set) var calendarDays: [Date: CalendarDay] = [:] {
+        didSet {
+            analyticsSourceTokens.calendarDays &+= 1
+            let pruned = DeskModel.prunedCalendarDays(
+                calendarDays,
+                limit: DeskModel.calendarDayMemoryLimit,
+                keeping: calendarDaysToKeep
+            )
+            if pruned.count != calendarDays.count {
+                calendarDays = pruned
+            }
+        }
+    }
     @Published public internal(set) var planEvents: [DeskEvent] = [] { didSet { planEventsVersion += 1 } }
 
     public internal(set) var planDay: Date?
@@ -221,7 +240,10 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var mailSignatures: [DeskSignature] = []
     @Published public internal(set) var mailBodies: [String: String] = [:]
     @Published public internal(set) var mailIndexEntries: [String: MailIndexEntry] = [:] {
-        didSet { scheduleEmbeddingIndexRefreshIfNeeded() }
+        didSet {
+            analyticsSourceTokens.mailIndex &+= 1
+            scheduleEmbeddingIndexRefreshIfNeeded()
+        }
     }
     public let mailIndexProgress = MailIndexProgress()
     public var mailIndexDone: Int { mailIndexProgress.done }
@@ -234,13 +256,18 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var notesNoteLoading = false
     @Published public internal(set) var notesNoteNotice: String?
     @Published public internal(set) var notesIndexEntries: [String: NotesIndexEntry] = [:] {
-        didSet { scheduleEmbeddingIndexRefreshIfNeeded() }
+        didSet {
+            analyticsSourceTokens.notesIndex &+= 1
+            scheduleEmbeddingIndexRefreshIfNeeded()
+        }
     }
     @Published public internal(set) var notesSelectedID: String?
     @Published public internal(set) var notesLoading = false
     @Published public internal(set) var notesLoadedAt: Date?
     @Published public internal(set) var notesFolderMap = NotesFolderMap()
-    @Published public internal(set) var artifactsMap = ArtifactsMap()
+    @Published public internal(set) var artifactsMap = ArtifactsMap() {
+        didSet { analyticsSourceTokens.artifacts &+= 1 }
+    }
     @Published public internal(set) var artifactsSearchHits: [ArtifactSearchHit] = []
     @Published public internal(set) var artifactsSearching = false
     @Published public var artifactsNotice: String?
@@ -263,7 +290,9 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var remindersStatus = RemindersStatus.idle
     /// Последний прочитанный список «Avedo» из «Напоминаний»; `nil` — ещё не читался.
     /// Статистика читает его как есть и не запрашивает доступ.
-    @Published public internal(set) var remindersSnapshot: RemindersListSnapshot?
+    @Published public internal(set) var remindersSnapshot: RemindersListSnapshot? {
+        didSet { analyticsSourceTokens.reminders &+= 1 }
+    }
     @Published public internal(set) var remindersNotice: String?
     @Published public internal(set) var remindersSyncing = false
     @Published public internal(set) var remindersOutcome: RemindersSyncOutcome?
@@ -380,9 +409,25 @@ public final class DeskModel: ObservableObject {
     var artifactsMapLoaded = false
     var artifactsSearchGeneration = 0
     var artifactSpaceCache: ArtifactSpaceCache?
+    /// Версии источников для кэша фактов: меняются при присвоении свойств.
+    var analyticsSourceTokens = AnalyticsSourceTokens()
+    /// Версия всех данных, из которых собираются факты.
+    var analyticsFactsVersion: AnalyticsFactsVersion {
+        AnalyticsFactsVersion(
+            cards: cardsVersion,
+            people: peopleVersion,
+            companies: companiesVersion,
+            contracts: contractsVersion,
+            sources: analyticsSourceTokens
+        )
+    }
     var analyticsFactsCache: AnalyticsFactsCache?
     /// Сколько раз строились факты аналитики; нужен тестам кэша.
     var analyticsFactsBuilds = 0
+    /// Число строк отчётов для списка: один расчёт на версию данных и отчёт.
+    var analyticsRowCountCache: [String: AnalyticsRowCountCacheEntry] = [:]
+    /// Сколько раз считалось число строк для списка; нужен тестам кэша.
+    var analyticsRowCountBuilds = 0
     /// Сохранённые отчёты из `analytics.json`. В undo-историю задач не попадают.
     @Published public internal(set) var analyticsReports: [AnalyticsReport] = []
     /// Сохранённые диаграммы: представления над отчётами, без своих данных.
