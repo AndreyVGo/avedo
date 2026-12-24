@@ -162,6 +162,40 @@ struct FileDeskStoreTests {
         #expect(model.card("T-1")?.title == "Проверка файла")
     }
 
+    @Test func legacyMoneyDecisionGroupReadsAsManageAndSavesAsManage() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try writeDesk(to: folder)
+        let legacy = """
+        ---
+        id: D-1
+        order: 0
+        group: money
+        kind: Деньги
+        blocked: true
+        options:
+          - Ждать
+        answer: ""
+        ---
+
+        У провайдера пустой баланс.
+        """
+        try Data(legacy.utf8).write(to: folder.appendingPathComponent("decisions/D-1.md"))
+
+        let store = FileDeskStore(directory: folder)
+        let loaded = try store.load()
+        #expect(loaded.decisions.map(\.id) == ["D-1"])
+        #expect(loaded.decisions.first?.group == .manage)
+        #expect(loaded.decisions.first?.blocked == true)
+        #expect(loaded.decisions.first?.title == "У провайдера пустой баланс.")
+
+        try store.save(loaded)
+        let saved = try String(contentsOf: folder.appendingPathComponent("decisions/D-1.md"), encoding: .utf8)
+        #expect(saved.contains("group: manage"))
+        #expect(!saved.contains("group: money"))
+        #expect(try store.load().decisions.first?.group == .manage)
+    }
+
     @Test func aNoteUnderTheTitleSurvivesTheNextSave() throws {
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -92,7 +92,7 @@ struct AgentPlaceTests {
             ],
             decisions: [
                 Decision(id: "D-1", group: .manage, kind: "Ответить", title: "Вопрос?", options: ["Да", "Нет"]),
-                Decision(id: "D-2", group: .money, kind: "Деньги", title: "Нет денег", options: ["Ждать"], blocked: true),
+                Decision(id: "D-2", group: .manage, kind: "Деньги", title: "Нет денег", options: ["Ждать"], blocked: true),
             ],
             answers: [:],
             tree: [TreeNode(id: "N-1", kind: .project, name: "Проект")],

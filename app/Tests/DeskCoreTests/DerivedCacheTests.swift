@@ -34,7 +34,7 @@ struct DerivedCacheTests {
         ]
         snapshot.decisions = [
             Decision(id: "D-1", group: .manage, kind: "Ответить", title: "Вопрос?", options: ["Да"]),
-            Decision(id: "D-2", group: .money, kind: "Деньги", title: "Деньги?", options: ["Да"], blocked: true),
+            Decision(id: "D-2", group: .manage, kind: "Деньги", title: "Деньги?", options: ["Да"], blocked: true),
         ]
         snapshot.tree = [
             TreeNode(id: "p", kind: .project, name: "Проект", children: [
@@ -112,7 +112,6 @@ struct DerivedCacheTests {
         }
         #expect(model.todayCards().map(\.id) == expectedToday(model))
         #expect(model.todayDecisions(in: .manage).map(\.id) == expectedDecisions(model, .manage))
-        #expect(model.todayDecisions(in: .money).map(\.id) == expectedDecisions(model, .money))
         #expect(model.filteredCards.map(\.id) == ["T-1", "T-2", "T-3", "T-4"])
         #expect(model.cardsDerivedBuilds == 1)
         #expect(model.decisionsDerivedBuilds == 1)
@@ -148,7 +147,7 @@ struct DerivedCacheTests {
         #expect(model.filteredCards.map(\.id) == ["T-9"])
         #expect(model.boardCards(in: .back).map(\.id) == ["T-9"])
         #expect(model.cardsDerivedBuilds == 5)
-        #expect(model.todayDecisions(in: .manage).map(\.id) == ["D-1"])
+        #expect(model.todayDecisions(in: .manage).map(\.id) == ["D-1", "D-2"])
 
         model.decisions = [
             Decision(id: "D-9", group: .manage, kind: "Ответить", title: "Ещё?", options: ["Да"]),
@@ -187,7 +186,7 @@ struct DerivedCacheTests {
 
         model.decisions = [
             Decision(id: "D-1", group: .manage, kind: "Ответить", title: "Вопрос?", options: ["Да"]),
-            Decision(id: "D-2", group: .money, kind: "Деньги", title: "Деньги?", options: ["Да"], blocked: true),
+            Decision(id: "D-2", group: .manage, kind: "Деньги", title: "Деньги?", options: ["Да"], blocked: true),
             Decision(id: "D-9", group: .manage, kind: "Ответить", title: "Ещё?", options: ["Да"]),
         ]
         #expect(model.waiting.map(\.id) == ["T-1", "D-2", "D-9"])

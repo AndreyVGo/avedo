@@ -544,9 +544,34 @@ public struct Decision: Equatable, Identifiable, Sendable {
     }
 }
 
-public enum DecisionGroup: String, Sendable {
+public enum DecisionGroup: String, Sendable, Codable {
     case manage
-    case money
+
+    /// Legacy decision files stored the removed `money` group.
+    /// Such decisions are read as `manage`; saving always writes `manage`.
+    public init?(rawValue: String) {
+        switch rawValue {
+        case "manage", "money": self = .manage
+        default: return nil
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let group = DecisionGroup(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "неизвестная группа решения: \(raw)"
+            )
+        }
+        self = group
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 public enum NodeKind: String, Sendable {
