@@ -42,7 +42,12 @@ enum SampleData {
     ]
 
     static let contracts: [ContractNode] = [
-        ContractNode(id: "contract-D-001", kind: .contract, title: "Договор D-001", companyID: "company-customer", children: [
+        ContractNode(id: "contract-D-001", kind: .contract, title: "Договор D-001", participants: [
+            ProjectParticipant(kind: .company, entityID: "company-customer", role: .customer),
+            ProjectParticipant(kind: .company, entityID: "company-vendor", role: .vendor),
+            ProjectParticipant(kind: .person, entityID: "person-ivan", role: .employee),
+            ProjectParticipant(kind: .person, entityID: "person-sergey", role: .contractor),
+        ], children: [
             ContractNode(id: "contract-D-001-1", kind: .amendment, title: "Доп. соглашение № 1"),
             ContractNode(id: "contract-D-001-app1", kind: .appendix, title: "Приложение № 1"),
             ContractNode(id: "contract-D-001-work1", kind: .work, title: "Настройка рассылки уведомлений"),

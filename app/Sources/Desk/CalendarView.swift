@@ -1,3 +1,4 @@
+import AppKit
 import DeskCore
 import SwiftUI
 
@@ -6,25 +7,97 @@ struct CalendarView: View {
     @DeskState private var pendingDelete: DeskEvent?
 
     var body: some View {
-        switch model.calendarLink {
-        case .notConnected:
-            VStack(spacing: 12) {
-                DeskPlaceholder(title: "Календарь не подключён")
-                    .accessibilityIdentifier("calendar-disconnected")
-                refreshButton
+        Group {
+            if model.calendarChecking, !isConnected {
+                checking
+            } else {
+                switch model.calendarLink {
+                case .notConnected:
+                    disconnected
+                case .connected(let day):
+                    connected(day)
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .connected(let day):
-            connected(day)
         }
     }
 
-    private var refreshButton: some View {
-        Button("Обновить") {
-            model.loadCalendar()
+    private var isConnected: Bool {
+        if case .connected = model.calendarLink { return true }
+        return false
+    }
+
+    /// Проверка доступа и чтение: старый «Календарь не подключён» не мелькает.
+    private var checking: some View {
+        VStack(spacing: 12) {
+            ProgressView("Проверяю календарь…")
+                .controlSize(.small)
+                .accessibilityIdentifier("calendar-checking")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Экран без подключения: заголовок, причина и кнопки зависят от `calendarIssue`.
+    private var disconnected: some View {
+        let issue = model.calendarIssue
+        return VStack(spacing: 12) {
+            DeskPlaceholder(
+                title: issue?.title ?? "Календарь не подключён",
+                systemImage: symbol(for: issue),
+                message: issue?.message ?? CalendarIssue.notDetermined.message
+            )
+            .accessibilityIdentifier(issue == .noCalendars ? "calendar-no-calendars" : "calendar-disconnected")
+            HStack(spacing: 8) {
+                if issue == .noCalendars {
+                    Button("Проверить снова") {
+                        model.recheckCalendar()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.calendarChecking)
+                    .accessibilityIdentifier("calendar-refresh")
+                    internetAccountsButton
+                } else {
+                    Button("Подключить календарь") {
+                        model.connectCalendar()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.calendarChecking)
+                    .accessibilityIdentifier("calendar-connect")
+                    if issue != .notDetermined {
+                        recheckButton
+                    }
+                    if issue?.needsAccessSettings ?? false {
+                        accessSettingsButton
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var recheckButton: some View {
+        Button("Проверить снова") {
+            model.recheckCalendar()
         }
         .buttonStyle(.bordered)
+        .disabled(model.calendarChecking)
         .accessibilityIdentifier("calendar-refresh")
+    }
+
+    private var accessSettingsButton: some View {
+        Button("Открыть настройки доступа") {
+            openAccessSettings()
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("calendar-open-access-settings")
+    }
+
+    private var internetAccountsButton: some View {
+        Button("Интернет-аккаунты…") {
+            openInternetAccounts()
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("calendar-open-accounts")
+        .help("Добавить Google, Яндекс или другой календарный аккаунт в macOS")
     }
 
     private func connected(_ day: CalendarDay) -> some View {
@@ -51,6 +124,9 @@ struct CalendarView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 4)
+            if let issue = model.calendarIssue, issue.isConnectionFailure {
+                staleBanner(issue)
+            }
             if day.events.isEmpty {
                 Text("На этот день событий нет")
                     .foregroundStyle(.secondary)
@@ -82,6 +158,73 @@ struct CalendarView: View {
                 }
                 pendingDelete = nil
             }
+        }
+    }
+
+    /// День уже показан, но обновить его не удалось: причина и время последней загрузки.
+    private func staleBanner(_ issue: CalendarIssue) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(issue.title)
+                    .font(.callout.weight(.medium))
+                Text(issue.message)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                if let loaded = model.calendarLastLoaded {
+                    Text("Показаны данные на \(loaded.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            Button("Повторить") {
+                model.recheckCalendar()
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.calendarChecking)
+            if issue.needsAccessSettings {
+                accessSettingsButton
+            }
+        }
+        .padding(.horizontal, 16)
+        .accessibilityIdentifier("calendar-issue")
+    }
+
+    private var refreshButton: some View {
+        Button("Обновить") {
+            model.loadCalendar()
+        }
+        .buttonStyle(.bordered)
+        .disabled(model.calendarChecking)
+        .accessibilityIdentifier("calendar-refresh")
+    }
+
+    private func symbol(for issue: CalendarIssue?) -> String {
+        switch issue {
+        case .denied?:
+            return "lock.shield"
+        case .notDetermined?:
+            return "calendar.badge.exclamationmark"
+        case .noCalendars?:
+            return "calendar.badge.plus"
+        case .failed?:
+            return "exclamationmark.triangle"
+        case nil:
+            return "calendar"
+        }
+    }
+
+    private func openAccessSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func openInternetAccounts() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension") {
+            NSWorkspace.shared.open(url)
         }
     }
 

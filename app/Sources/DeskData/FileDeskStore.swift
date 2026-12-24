@@ -150,7 +150,7 @@ public final class FileDeskStore: DeskStoring {
         let cards = try readCards()
         let people = try readPeople()
         let companies = try readCompanies()
-        let contracts = try readContracts(companies: companies)
+        let contracts = try readContracts(companies: companies, people: people)
         let loadedDecisions = try readDecisions()
         decisionNotes = loadedDecisions.notes
         return DeskSnapshot(
@@ -284,7 +284,9 @@ public final class FileDeskStore: DeskStoring {
             mailMailboxOrder: file.mailMailboxOrder ?? [],
             mailCollapsedAccounts: file.mailCollapsedAccounts ?? [],
             mailFavoriteMailboxes: file.mailFavoriteMailboxes ?? [],
-            mailBlockedSenders: file.mailBlockedSenders ?? []
+            mailBlockedSenders: file.mailBlockedSenders ?? [],
+            hiddenSections: Set((file.hiddenSections ?? []).compactMap(Section.init(rawValue:))),
+            taskFields: file.taskFields ?? []
         )
     }
 
@@ -298,7 +300,11 @@ public final class FileDeskStore: DeskStoring {
         } else {
             provider = .api
         }
-        return EmbeddingChoice(provider: provider, name: file.embeddingModel ?? "")
+        return EmbeddingChoice(
+            provider: provider,
+            name: file.embeddingModel ?? "",
+            baseURL: file.embeddingBaseURL ?? ""
+        )
     }
 
     private func readRates() throws -> Rates {
@@ -347,12 +353,13 @@ public final class FileDeskStore: DeskStoring {
         return companies
     }
 
-    private func readContracts(companies: [Company]) throws -> [ContractNode] {
+    private func readContracts(companies: [Company], people: [Person]) throws -> [ContractNode] {
         let url = directory.appendingPathComponent("contracts.json")
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
         let data = try readData(url, failure: "не прочитан contracts.json")
         writtenBytes[url.path] = data
         try validateContractArtifacts(data)
+        try validateContractParticipants(data)
         let nodes: [ContractNode]
         do {
             nodes = try jsonDecoder.decode([ContractNode].self, from: data)
@@ -371,8 +378,24 @@ public final class FileDeskStore: DeskStoring {
             if parentKind == nil, node.kind != .contract {
                 throw DeskDataError("contracts.json: \(node.id) не договор в корне")
             }
-            if let companyID = node.companyID, !companies.contains(where: { $0.id == companyID }) {
-                throw DeskDataError("contracts.json: \(node.id) ссылается на неизвестную компанию")
+            var seenParticipants = Set<String>()
+            for participant in node.participants {
+                switch participant.kind {
+                case .company:
+                    guard companies.contains(where: { $0.id == participant.entityID }) else {
+                        throw DeskDataError("contracts.json: \(node.id) ссылается на неизвестную компанию")
+                    }
+                case .person:
+                    guard people.contains(where: { $0.id == participant.entityID }) else {
+                        throw DeskDataError("contracts.json: \(node.id) ссылается на неизвестный контакт")
+                    }
+                }
+                guard ProjectRole.allowed(for: participant.kind).contains(participant.role) else {
+                    throw DeskDataError("contracts.json: \(node.id) недопустимая роль участника")
+                }
+                guard seenParticipants.insert(participant.id).inserted else {
+                    throw DeskDataError("contracts.json: \(node.id) повтор участника")
+                }
             }
             for child in node.children {
                 try check(child, parentKind: node.kind)
@@ -382,6 +405,21 @@ public final class FileDeskStore: DeskStoring {
             try check(node, parentKind: nil)
         }
         return nodes
+    }
+
+    /// `participants` у узла договора обязан быть массивом.
+    private func validateContractParticipants(_ data: Data) throws {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return }
+        func check(_ nodes: [[String: Any]]) throws {
+            for node in nodes {
+                if let raw = node["participants"], !(raw is [Any]) {
+                    throw DeskDataError("contracts.json: participants должны быть списком")
+                }
+                let children = (node["children"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+                try check(children)
+            }
+        }
+        try check(root.compactMap { $0 as? [String: Any] })
     }
 
     /// `artifacts` у узла договора обязан быть массивом; иначе файл
@@ -460,7 +498,7 @@ public final class FileDeskStore: DeskStoring {
     private func card(from parsed: DeskMarkdown.Document, file: String) throws -> WorkCard {
         try parsed.rejectUnknown(
             file: file,
-            allowed: ["id", "order", "column", "quadrant", "who", "comments", "closed", "branches", "mail", "letters", "notes", "artifacts"]
+            allowed: ["id", "order", "column", "quadrant", "who", "comments", "closed", "branches", "mail", "letters", "notes", "artifacts", "fieldDefinitions", "customFields"]
         )
         let id = try parsed.require("id", file: file)
         try validateID(id, file: file)
@@ -483,6 +521,7 @@ public final class FileDeskStore: DeskStoring {
         let letters = try letters(from: parsed, file: file)
         let notes = try notes(from: parsed, file: file)
         let artifacts = try artifacts(from: parsed, file: file)
+        let customFields = try customFields(from: parsed, file: file)
         let description = parsed.note.trimmingCharacters(in: .whitespacesAndNewlines)
         return WorkCard(
             id: id,
@@ -497,8 +536,18 @@ public final class FileDeskStore: DeskStoring {
             letters: letters,
             notes: notes,
             artifacts: artifacts,
-            closed: closed
+            closed: closed,
+            customFields: customFields
         )
+    }
+
+    private func customFields(from parsed: DeskMarkdown.Document, file: String) throws -> [String: String] {
+        guard let raw = parsed.values["customFields"], !raw.isEmpty else { return [:] }
+        guard let data = raw.data(using: .utf8),
+              let values = try? JSONDecoder().decode([String: String].self, from: data) else {
+            throw DeskDataError("\(file): customFields не словарь значений")
+        }
+        return values
     }
 
     private func artifacts(from parsed: DeskMarkdown.Document, file: String) throws -> [ArtifactLink] {
@@ -830,6 +879,14 @@ public final class FileDeskStore: DeskStoring {
                 lines.append("  - \(DeskMarkdown.scalar(line))")
             }
         }
+        if !card.customFields.isEmpty {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            if let data = try? encoder.encode(card.customFields),
+               let json = String(data: data, encoding: .utf8) {
+                lines.append("customFields: \(DeskMarkdown.scalar(json))")
+            }
+        }
         lines.append("---")
         lines.append("")
         lines.append(card.title)
@@ -872,6 +929,7 @@ public final class FileDeskStore: DeskStoring {
             },
             embeddingModel: storesEmbedding ? choice.name : nil,
             embeddingProvider: storesEmbedding ? choice.provider.rawValue : nil,
+            embeddingBaseURL: choice.baseURL.isEmpty ? nil : choice.baseURL,
             expanded: settings.expanded.sorted(),
             section: settings.place.section.rawValue,
             showClosed: settings.showClosed,
@@ -879,6 +937,8 @@ public final class FileDeskStore: DeskStoring {
             showMoney: settings.showMoney,
             showProject: settings.showProject,
             taskLayout: settings.place.taskLayout.rawValue,
+            hiddenSections: settings.hiddenSections.isEmpty ? nil : settings.hiddenSections.map(\.rawValue).sorted(),
+            taskFields: settings.taskFields.isEmpty ? nil : settings.taskFields,
             mailAccountOrder: settings.mailAccountOrder.isEmpty ? nil : settings.mailAccountOrder,
             mailMailboxOrder: settings.mailMailboxOrder.isEmpty ? nil : settings.mailMailboxOrder,
             mailCollapsedAccounts: settings.mailCollapsedAccounts.isEmpty ? nil : settings.mailCollapsedAccounts,
@@ -930,6 +990,7 @@ private struct SettingsFile: Codable {
     var commands: [CommandFile]?
     var embeddingModel: String?
     var embeddingProvider: String?
+    var embeddingBaseURL: String?
     var expanded: [String]
     var section: String
     var showClosed: Bool
@@ -937,6 +998,8 @@ private struct SettingsFile: Codable {
     var showMoney: Bool
     var showProject: Bool
     var taskLayout: String
+    var hiddenSections: [String]?
+    var taskFields: [TaskFieldDefinition]?
     var mailAccountOrder: [String]?
     var mailMailboxOrder: [String]?
     var mailCollapsedAccounts: [String]?

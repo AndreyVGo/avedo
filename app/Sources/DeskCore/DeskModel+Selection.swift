@@ -26,7 +26,7 @@ extension DeskModel {
             case .tree:
                 return .node
             }
-        case .analytics, .setup, .calendar, .mail, .notes, .people, .companies, .contracts:
+        case .analytics, .setup, .calendar, .mail, .notes, .artifacts, .people, .companies, .contracts:
             return nil
         }
     }
@@ -46,7 +46,7 @@ extension DeskModel {
                 case .tree:
                     return []
                 }
-            case .analytics, .setup, .calendar, .mail, .notes, .people, .companies, .contracts:
+            case .analytics, .setup, .calendar, .mail, .notes, .artifacts, .people, .companies, .contracts:
                 return []
             }
         case .node:
@@ -379,15 +379,15 @@ extension DeskModel {
         let details = parts.joined(separator: " ")
         let skipped = skips.values.reduce(0, +)
         if changed == 0 && skipped == 0 {
-            return "Ничего не изменено."
+            return deskLocalized("Ничего не изменено.")
         }
         if changed == 0 {
-            return "Ничего не изменено. \(details)"
+            return deskLocalized("Ничего не изменено. \(details)")
         }
         if skipped == 0 {
-            return "Изменено \(changed)."
+            return deskLocalized("Изменено \(changed).")
         }
-        return "Изменено \(changed). \(details)"
+        return deskLocalized("Изменено \(changed). \(details)")
     }
 
     func resetScreenSelection() {

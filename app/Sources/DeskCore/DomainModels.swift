@@ -11,22 +11,47 @@ public enum Section: String, CaseIterable, Identifiable, Sendable {
     case calendar
     case mail
     case notes
+    case artifacts
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .today: "Сегодня"
-        case .tasks: "Задачи"
-        case .contracts: "Проекты"
-        case .companies: "Компании"
-        case .analytics: "Аналитика"
-        case .setup: "Настройка"
-        case .calendar: "Календарь"
-        case .mail: "Почта"
-        case .notes: "Заметки"
-        case .people: "Контакты"
+        case .today: deskLocalized("Сегодня")
+        case .tasks: deskLocalized("Задачи")
+        case .contracts: deskLocalized("Проекты")
+        case .companies: deskLocalized("Компании")
+        case .analytics: deskLocalized("Статистика")
+        case .setup: deskLocalized("Настройки")
+        case .calendar: deskLocalized("Календарь")
+        case .mail: deskLocalized("Почта")
+        case .notes: deskLocalized("Заметки")
+        case .artifacts: deskLocalized("Артефакты")
+        case .people: deskLocalized("Контакты")
         }
+    }
+
+    /// Короткая подсказка для строки раздела: показывается при наведении
+    /// и в настройках разделов, чтобы термин не оставался без объяснения.
+    public var hint: String {
+        switch self {
+        case .today: deskLocalized("Что требует внимания сегодня")
+        case .tasks: deskLocalized("Задачи, доска и дерево задач")
+        case .contracts: deskLocalized("Проекты, договоры и вложенные документы")
+        case .companies: deskLocalized("Организации, заказчики и подрядчики")
+        case .people: deskLocalized("Люди, контакты и сотрудники компаний")
+        case .analytics: deskLocalized("Статистика, ставки, часы и расчёты")
+        case .setup: deskLocalized("Разделы, интеграции, уведомления и данные")
+        case .calendar: deskLocalized("События из календаря macOS и подключённых аккаунтов")
+        case .mail: deskLocalized("Письма из почтовых аккаунтов")
+        case .notes: deskLocalized("Заметки и их привязка к проектам и задачам")
+        case .artifacts: deskLocalized("Файлы, привязанные к проектам и задачам")
+        }
+    }
+
+    /// «Сегодня» и «Настройки» — основа приложения, их нельзя скрыть.
+    public var canHide: Bool {
+        self != .today && self != .setup
     }
 
     public var mark: String {
@@ -40,6 +65,7 @@ public enum Section: String, CaseIterable, Identifiable, Sendable {
         case .calendar: "Кл"
         case .mail: "Пч"
         case .notes: "Зм"
+        case .artifacts: "Аф"
         case .people: "Лд"
         }
     }
@@ -54,9 +80,9 @@ public enum TaskLayout: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .tree: "Депо"
-        case .board: "Доска"
-        case .matrix: "Матрица"
+        case .tree: deskLocalized("Дерево задач")
+        case .board: deskLocalized("Доска")
+        case .matrix: deskLocalized("Матрица")
         }
     }
 }
@@ -84,21 +110,21 @@ public enum WorkColumn: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .new: "Новые"
-        case .back: "Вернулись"
-        case .work: "В работе"
-        case .wait: "Ожидание ответа"
-        case .done: "Закрыты"
+        case .new: deskLocalized("Новые")
+        case .back: deskLocalized("Вернулись")
+        case .work: deskLocalized("В работе")
+        case .wait: deskLocalized("Ожидание ответа")
+        case .done: deskLocalized("Закрыты")
         }
     }
 
     public var emptyHint: String {
         switch self {
-        case .new: "Свежее, ещё не взятое."
-        case .back: "Вернулись к вам. Перенесите, когда решите."
-        case .work: "Задачи, которые делаем мы. Перенесите сюда карточку."
-        case .wait: "Задачи, где ждём ответа."
-        case .done: "Бросьте сюда карточку — закроется."
+        case .new: deskLocalized("Свежее, ещё не взятое.")
+        case .back: deskLocalized("Вернулись к вам. Перенесите, когда решите.")
+        case .work: deskLocalized("Задачи, которые делаем мы. Перенесите сюда карточку.")
+        case .wait: deskLocalized("Задачи, где ждём ответа.")
+        case .done: deskLocalized("Бросьте сюда карточку — закроется.")
         }
     }
 }
@@ -113,10 +139,10 @@ public enum TaskBranchKind: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .customer: "Заказчик"
-        case .contract: "Договор"
-        case .project: "Проект"
-        case .custom: "Своя"
+        case .customer: deskLocalized("Заказчик")
+        case .contract: deskLocalized("Договор")
+        case .project: deskLocalized("Проект")
+        case .custom: deskLocalized("Своя")
         }
     }
 }
@@ -313,6 +339,132 @@ public struct TaskNoteLink: Equatable, Sendable, Identifiable {
     }
 }
 
+public enum TaskCustomFieldKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case text
+    case longText
+    case number
+    case date
+    case choice
+    case checkbox
+    case link
+    case email
+    case phone
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .text: deskLocalized("Текст")
+        case .longText: deskLocalized("Длинный текст")
+        case .number: deskLocalized("Число")
+        case .date: deskLocalized("Дата")
+        case .choice: deskLocalized("Выбор")
+        case .checkbox: deskLocalized("Флажок")
+        case .link: deskLocalized("Ссылка")
+        case .email: deskLocalized("Почта")
+        case .phone: deskLocalized("Телефон")
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .text: "textformat"
+        case .longText: "text.alignleft"
+        case .number: "number"
+        case .date: "calendar"
+        case .choice: "list.bullet"
+        case .checkbox: "checkmark.square"
+        case .link: "link"
+        case .email: "envelope"
+        case .phone: "phone"
+        }
+    }
+}
+
+public struct TaskFieldDefinition: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    public var kind: TaskCustomFieldKind
+    public var options: [String]
+
+    public init(id: String, title: String, kind: TaskCustomFieldKind, options: [String] = []) {
+        self.id = id
+        self.title = title
+        self.kind = kind
+        self.options = options
+    }
+
+    /// Проверка значения по типу поля. Пустое значение допустимо: поле можно очистить.
+    public func validationError(for raw: String) -> String? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+        switch kind {
+        case .text, .longText:
+            return nil
+        case .number:
+            let normalized = value.replacingOccurrences(of: ",", with: ".")
+            guard normalized.range(of: #"^[+-]?([0-9]+([.][0-9]+)?|[.][0-9]+)$"#, options: .regularExpression) != nil else {
+                return deskLocalized("Введите число, например 120000 или 12.5")
+            }
+            return nil
+        case .date:
+            guard Self.isValidDate(value) else {
+                return deskLocalized("Дата должна быть в формате ГГГГ-ММ-ДД")
+            }
+            return nil
+        case .choice:
+            return options.contains(value) ? nil : deskLocalized("Выберите вариант из списка")
+        case .checkbox:
+            return ["0", "1", "true", "false"].contains(value.lowercased()) ? nil : deskLocalized("Флажок должен быть включён или выключен")
+        case .link:
+            guard let url = URL(string: value),
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  let host = url.host, !host.isEmpty else {
+                return deskLocalized("Ссылка должна начинаться с http:// или https://")
+            }
+            return nil
+        case .email:
+            return DeskValidation.emailError(value)
+        case .phone:
+            return DeskValidation.phoneError(value)
+        }
+    }
+
+    private static func isValidDate(_ value: String) -> Bool {
+        let parts = value.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3,
+              parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]),
+              (1900 ... 2200).contains(year) else {
+            return false
+        }
+        var components = DateComponents()
+        components.year = year
+        components.month = month
+        components.day = day
+        components.calendar = Calendar(identifier: .gregorian)
+        guard let date = components.date else { return false }
+        let back = components.calendar!.dateComponents([.year, .month, .day], from: date)
+        return back.year == year && back.month == month && back.day == day
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case kind
+        case options
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        kind = try container.decode(TaskCustomFieldKind.self, forKey: .kind)
+        options = try container.decodeIfPresent([String].self, forKey: .options) ?? []
+    }
+}
+
 public struct WorkCard: Equatable, Identifiable, Sendable {
     public var id: String
     public var title: String
@@ -327,6 +479,8 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
     public var notes: [TaskNoteLink]
     public var artifacts: [ArtifactLink]
     public var closed: String?
+    /// Значения пользовательских полей: id поля → значение. Определения полей общие и лежат в `DeskSettings.taskFields`.
+    public var customFields: [String: String]
 
     public init(
         id: String,
@@ -341,7 +495,8 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
         letters: [TaskLetterLink] = [],
         notes: [TaskNoteLink] = [],
         artifacts: [ArtifactLink] = [],
-        closed: String? = nil
+        closed: String? = nil,
+        customFields: [String: String] = [:]
     ) {
         self.id = id
         self.title = title
@@ -356,6 +511,7 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
         self.notes = notes
         self.artifacts = artifacts
         self.closed = closed
+        self.customFields = customFields
     }
 
     public mutating func place(in column: WorkColumn, closedOn day: String) {
@@ -401,10 +557,10 @@ public enum NodeKind: String, Sendable {
 
     public var title: String {
         switch self {
-        case .project: "проект"
-        case .epic: "эпик"
-        case .feature: "фича"
-        case .task: "задача"
+        case .project: deskLocalized("проект")
+        case .epic: deskLocalized("эпик")
+        case .feature: deskLocalized("фича")
+        case .task: deskLocalized("задача")
         }
     }
 }
@@ -452,8 +608,8 @@ public struct TreeNode: Equatable, Identifiable, Sendable {
 
     public var composition: String {
         if let wait { return wait }
-        if total > 0 { return "\(done) из \(total)" }
-        return "тихо"
+        if total > 0 { return String(format: deskLocalized("%d из %d"), done, total) }
+        return deskLocalized("тихо")
     }
 }
 

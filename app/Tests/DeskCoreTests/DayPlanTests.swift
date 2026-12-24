@@ -8,17 +8,27 @@ private final class PlanCalendar: CalendarStoring {
     var events: [DeskEvent] = []
     private(set) var reads = 0
 
-    func load(day: Date, update: @escaping @MainActor (CalendarDay?) -> Void) {
+    func load(
+        days: [Date],
+        requestsAccess: Bool,
+        force: Bool,
+        update: @escaping @MainActor (CalendarLoadResult) -> Void
+    ) {
+        _ = requestsAccess
+        _ = force
         guard access else {
-            update(nil)
+            update(.failure(.denied))
             return
         }
         reads += 1
         let calendar = Calendar.current
-        let start = calendar.startOfDay(for: day)
-        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
-        let visible = events.filter { $0.starts < end && $0.ends > start }
-        update(CalendarDay(day: start, calendars: [DeskCalendar(id: "home", title: "Дом")], events: visible))
+        var result: [Date: CalendarDay] = [:]
+        for day in Set(days.map { calendar.startOfDay(for: $0) }) {
+            let end = calendar.date(byAdding: .day, value: 1, to: day) ?? day
+            let visible = events.filter { $0.starts < end && $0.ends > day }
+            result[day] = CalendarDay(day: day, calendars: [DeskCalendar(id: "home", title: "Дом")], events: visible)
+        }
+        update(.days(result))
     }
 
     func makeEvent(on day: Date) -> CalendarScreenRequest? { nil }

@@ -5,7 +5,49 @@ private let deskJunkNames: Set<String> = ["junk", "спам", "нежелате�
 
 extension DeskModel {
     public func loadMail(force: Bool = false) {
-        performMailLoad(force: force)
+        guard place.section == .mail else { return }
+        startMailLoad(force: force, origin: .mailSection)
+    }
+
+    /// Повторная проверка подключения из настроек и с экрана «Почта не подключена».
+    /// Не зависит от открытого раздела: сначала проверяет доступ, потом читает ящик.
+    public func recheckMail() {
+        guard !mailChecking else { return }
+        guard let mailStore else {
+            mailIssue = .failed("")
+            return
+        }
+        mailChecking = true
+        mailStore.probe { [weak self] issue in
+            guard let self else { return }
+            guard let issue else {
+                self.mailIssue = nil
+                self.startMailLoad(force: true, origin: .status)
+                return
+            }
+            self.mailIssue = issue
+            self.mailChecking = false
+        }
+    }
+
+    /// Сводка для настроек: подключение, аккаунты, ящики, непрочитанные, время загрузки.
+    public var mailStatus: MailStatus {
+        var status = MailStatus(
+            issue: mailIssue,
+            lastLoaded: mailLastLoaded,
+            checking: mailChecking
+        )
+        if case .connected(let picture) = mailLink {
+            let real = picture.mailboxes.filter { $0.account != MailIdentity.smartUnreadAccount }
+            status.connected = !real.isEmpty
+            status.accounts = orderedMailAccounts().count
+            status.mailboxes = real.count
+            status.unread = real.filter(\.inbox).reduce(0) { $0 + $1.unread }
+            if status.issue == .noAccounts, status.connected {
+                status.issue = nil
+            }
+        }
+        return status
     }
 
     private func cachedMailPicture(for mailboxID: String?) -> MailPicture? {
@@ -81,8 +123,26 @@ extension DeskModel {
         completion: (@MainActor (MailPicture?) -> Void)? = nil
     ) {
         guard place.section == .mail else { return }
+        startMailLoad(force: force, origin: .mailSection, completion: completion)
+    }
+
+    private enum MailLoadOrigin {
+        /// Чтение для раздела «Почта»: ответ применяется, только пока раздел открыт.
+        case mailSection
+        /// Чтение для настроек: раздел может быть любым.
+        case status
+    }
+
+    /// Единый путь чтения почты: кеш, запрос в «Почту», применение результата.
+    private func startMailLoad(
+        force: Bool,
+        origin: MailLoadOrigin,
+        completion: (@MainActor (MailPicture?) -> Void)? = nil
+    ) {
         guard let mailStore else {
             mailLink = .notConnected
+            mailIssue = .failed("")
+            mailChecking = false
             completion?(nil)
             return
         }
@@ -93,36 +153,56 @@ extension DeskModel {
             mailLink = .connected(cached)
             mailMailboxID = cached.mailboxID
             mailNote = nil
+            mailIssue = cached.mailboxes.isEmpty ? .noAccounts : nil
+            mailChecking = false
             completion?(cached)
             return
         }
         mailLoadToken += 1
         let token = mailLoadToken
-        mailStore.load(mailboxID: mailboxID) { [weak self] picture in
-            guard let self, self.mailLoadToken == token, self.place.section == .mail else { return }
-            if let picture {
-                let ids = Set(picture.letters.map(\.id))
-                if let known = self.knownMailIDs, self.knownMailboxID == picture.mailboxID {
-                    let fresh = picture.letters.filter { !known.contains($0.id) && !$0.read }
-                    if !fresh.isEmpty {
-                        self.mailArrived = fresh
-                        self.mailArrivalToken += 1
-                    }
+        mailChecking = true
+        mailStore.load(mailboxID: mailboxID) { [weak self] result in
+            guard let self, self.mailLoadToken == token else { return }
+            self.mailChecking = false
+            if case .mailSection = origin, self.place.section != .mail { return }
+            self.applyMailLoad(result, requestedMailboxID: mailboxID)
+            completion?(result.picture)
+        }
+    }
+
+    /// Применяет результат чтения. При сбое уже показанные письма не стираются:
+    /// владелец видит причину и пометку, что данные устарели.
+    private func applyMailLoad(_ result: MailLoadResult, requestedMailboxID: String?) {
+        switch result {
+        case .picture(let picture):
+            let ids = Set(picture.letters.map(\.id))
+            if let known = knownMailIDs, knownMailboxID == picture.mailboxID {
+                let fresh = picture.letters.filter { !known.contains($0.id) && !$0.read }
+                if !fresh.isEmpty {
+                    mailArrived = fresh
+                    mailArrivalToken += 1
                 }
-                self.knownMailIDs = ids
-                self.knownMailboxID = picture.mailboxID
-                self.storeMailPicture(picture, requestedMailboxID: mailboxID)
-                self.mailLink = .connected(picture)
-                self.mailMailboxID = picture.mailboxID
-                self.mailNote = nil
-            } else {
-                self.removeCachedMailPicture(mailboxID: mailboxID)
-                self.mailLink = .notConnected
-                self.letterBody = nil
-                self.selectedLetterID = nil
-                self.outgoing = nil
             }
-            completion?(picture)
+            knownMailIDs = ids
+            knownMailboxID = picture.mailboxID
+            storeMailPicture(picture, requestedMailboxID: requestedMailboxID)
+            mailLink = .connected(picture)
+            mailMailboxID = picture.mailboxID
+            mailNote = nil
+            mailIssue = picture.mailboxes.isEmpty ? .noAccounts : nil
+            mailLastLoaded = mailCacheNow()
+            if mailAutoIndexEnabled, place.section == .mail {
+                startMailIndexing()
+            }
+        case .failure(let issue):
+            mailIssue = issue
+            guard case .connected = mailLink else {
+                mailLink = .notConnected
+                letterBody = nil
+                selectedLetterID = nil
+                outgoing = nil
+                return
+            }
         }
     }
 
@@ -641,7 +721,7 @@ extension DeskModel {
 
     /// Ленивая фоновая загрузка mail-index.json: чтение и JSONDecoder идут вне MainActor.
     /// Повторные вызовы во время загрузки не создают гонок и лишних чтений.
-    private func loadMailIndexIfNeeded() {
+    func loadMailIndexIfNeeded() {
         guard mailIndexEntries.isEmpty, mailIndexPersisting, !mailIndexLoading else { return }
         guard let file = mailBodiesFile else { return }
         mailIndexLoading = true
@@ -655,6 +735,14 @@ extension DeskModel {
             self.mailIndexLoadTask = nil
             guard !Task.isCancelled, let stored else { return }
             self.applyLoadedMailIndex(stored)
+        }
+    }
+
+    /// Дожидается фоновой загрузки mail-index.json перед построением смыслового индекса.
+    func ensureMailIndexLoaded() async {
+        loadMailIndexIfNeeded()
+        if let task = mailIndexLoadTask {
+            await task.value
         }
     }
 
@@ -940,12 +1028,44 @@ extension DeskModel {
             rememberMailSearch(key, hits: found)
             hits = found
         }
-        guard linkedOnly else { return hits }
+        guard linkedOnly else { return mergedHits(hits, queryKey: mailSemanticKey(needle: needle, scope: scope, linkedOnly: linkedOnly)) }
         let keys = linkedKeys ?? linkedLetterKeys()
-        return hits.filter { MailLetterLinks.isLinked($0, keys: keys) }
+        return mergedHits(hits, queryKey: mailSemanticKey(needle: needle, scope: scope, linkedOnly: linkedOnly))
+            .filter { MailLetterLinks.isLinked($0, keys: keys) }
     }
 
-    private func invalidateMailSearchCache() {
+    private func mailSemanticKey(needle: String, scope: MailFilter.Scope, linkedOnly: Bool) -> String {
+        "\(needle.lowercased())|\(scope.rawValue)|\(linkedOnly)"
+    }
+
+    /// Добавляет смысловые совпадения к словесным, не меняя кэш словесных результатов.
+    private func mergedHits(_ hits: [DeskLetter], queryKey: String) -> [DeskLetter] {
+        guard semanticMailQueryKey == queryKey, !semanticMailIDs.isEmpty else { return hits }
+        var seen = Set(hits.map(\.id))
+        var extras: [DeskLetter] = []
+        for id in semanticMailIDs where seen.insert(id).inserted {
+            guard let entry = mailIndexEntries[id] else { continue }
+            extras.append(
+                DeskLetter(
+                    id: id,
+                    mailboxID: entry.mailboxID,
+                    messageID: entry.messageID,
+                    subject: entry.subject,
+                    sender: entry.sender,
+                    received: Date(timeIntervalSince1970: entry.received),
+                    read: true,
+                    flagged: false,
+                    flagIndex: -1,
+                    rfcID: entry.rfcID
+                )
+            )
+        }
+        guard !extras.isEmpty else { return hits }
+        extras.sort { $0.received > $1.received }
+        return hits + extras
+    }
+
+    func invalidateMailSearchCache() {
         mailIndexVersion += 1
         mailSearchCache.removeAll(keepingCapacity: true)
         mailSearchCacheOrder.removeAll(keepingCapacity: true)

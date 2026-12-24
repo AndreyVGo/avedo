@@ -24,20 +24,33 @@ struct TasksView: View {
             remindersHeader
             switch model.place.taskLayout {
             case .board:
-                ScrollView {
-                    BoardView(model: model)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                GeometryReader { geometry in
+                    let count = CGFloat(max(model.visibleColumns.count, 1))
+                    let spacing: CGFloat = 12
+                    let minColumn: CGFloat = 220
+                    let contentWidth = max(
+                        geometry.size.width,
+                        count * minColumn + max(count - 1, 0) * spacing
+                    )
+                    ScrollView(.vertical) {
+                        ScrollView(.horizontal) {
+                            BoardView(model: model)
+                                .frame(width: contentWidth, alignment: .topLeading)
+                        }
+                    }
                 }
             case .matrix:
-                ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
                     MatrixView(model: model)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    Spacer(minLength: 0)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             case .tree:
                 TreeView(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var remindersNoticeIsError: Bool {
@@ -50,61 +63,47 @@ struct TasksView: View {
     private var remindersStatusText: String {
         switch model.remindersStatus {
         case .idle:
-            return "Напоминания: не синхронизировано"
+            return deskLocalized("Напоминания: не синхронизировано")
         case .syncing:
-            return "Напоминания: синхронизация…"
+            return deskLocalized("Напоминания: синхронизация…")
         case .synced(let date):
-            return "Напоминания: синхронизировано в \(date.formatted(date: .omitted, time: .shortened))"
+            return deskLocalized("Напоминания: синхронизировано в \(date.formatted(date: .omitted, time: .shortened))")
         case .denied:
-            return "Напоминания: нет доступа"
+            return deskLocalized("Напоминания: нет доступа")
         case .failed:
-            return "Напоминания: ошибка синхронизации"
+            return deskLocalized("Напоминания: ошибка синхронизации")
         }
     }
 
     private var remindersDetail: String? {
         if let notice = model.remindersNotice, !notice.isEmpty { return notice }
-        if case .synced = model.remindersStatus, let outcome = model.remindersOutcome, !outcome.isEmpty {
+        if case .failed = model.remindersStatus, let outcome = model.remindersOutcome, !outcome.isEmpty {
             return outcome.summary
         }
         return nil
     }
 
-    private var remindersStatusSymbol: String {
-        switch model.remindersStatus {
-        case .synced: "checkmark.circle"
-        case .denied, .failed: "exclamationmark.triangle"
-        case .idle, .syncing: "bell"
-        }
-    }
-
+    @ViewBuilder
     private var remindersHeader: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if model.remindersSyncing || model.remindersStatus.isSyncing {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("Синхронизация с Напоминаниями")
-                    .accessibilityIdentifier("tasks-reminders-progress")
-            } else {
-                Image(systemName: remindersStatusSymbol)
+        if remindersNoticeIsError {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
                     .font(.caption)
-                    .foregroundStyle(remindersNoticeIsError ? Color(nsColor: .systemRed) : Color.secondary)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(remindersStatusText)
-                    .font(.callout)
-                    .foregroundStyle(remindersNoticeIsError ? Color(nsColor: .systemRed) : Color.secondary)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("tasks-reminders-status")
-                if let detail = remindersDetail {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(remindersNoticeIsError ? Color(nsColor: .systemRed) : Color.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier(remindersNoticeIsError ? "tasks-reminders-notice" : "tasks-reminders-outcome")
+                    .foregroundStyle(Color(nsColor: .systemRed))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(remindersStatusText)
+                        .font(.callout)
+                        .foregroundStyle(Color(nsColor: .systemRed))
+                        .lineLimit(1)
+                        .accessibilityIdentifier("tasks-reminders-status")
+                    if let detail = remindersDetail {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(Color(nsColor: .systemRed))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("tasks-reminders-notice")
+                    }
                 }
-            }
-            if remindersNoticeIsError {
                 Button("Повторить") {
                     model.syncReminders()
                 }
@@ -113,28 +112,28 @@ struct TasksView: View {
                 .disabled(model.remindersSyncing)
                 .help("Повторить синхронизацию с «Напоминаниями»")
                 .accessibilityIdentifier("tasks-reminders-retry")
-            }
-            Spacer(minLength: 0)
-            Menu {
-                Button("Синхронизировать сейчас") {
-                    model.syncReminders()
+                Spacer(minLength: 0)
+                Menu {
+                    Button("Синхронизировать сейчас") {
+                        model.syncReminders()
+                    }
+                    .disabled(model.remindersSyncing)
+                    .accessibilityIdentifier("tasks-reminders-sync-now")
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(width: 18, height: 18)
                 }
-                .disabled(model.remindersSyncing)
-                .accessibilityIdentifier("tasks-reminders-sync-now")
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .frame(width: 18, height: 18)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Действия синхронизации с «Напоминаниями»")
+                .accessibilityLabel("Синхронизация с Напоминаниями")
+                .accessibilityIdentifier("tasks-reminders-menu")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Действия синхронизации с «Напоминаниями»")
-            .accessibilityLabel("Синхронизация с Напоминаниями")
-            .accessibilityIdentifier("tasks-reminders-menu")
+            .padding(.horizontal, 16)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("tasks-reminders-header")
         }
-        .padding(.horizontal, 16)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("tasks-reminders-header")
     }
 }
 
@@ -149,10 +148,9 @@ struct BoardView: View {
                         .frame(maxWidth: .infinity, alignment: .top)
                 }
             }
-            Text("Перенос меняет доску и матрицу вместе и наружу не уходит.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 
@@ -196,9 +194,7 @@ private struct BoardColumn: View {
             }
             VStack(spacing: 8) {
                 if cards.isEmpty {
-                    Text(!model.hasQuery
-                        ? column.emptyHint
-                        : "Нет задач по этому запросу")
+                    Text(!model.hasQuery ? "Пусто" : "Нет задач по этому запросу")
                         .font(.callout)
                         .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                         .multilineTextAlignment(.center)
@@ -207,6 +203,7 @@ private struct BoardColumn: View {
                 }
                 ForEach(cards) { card in
                     CardButton(
+                        model: model,
                         card: card,
                         selected: model.screenShowsChosen(card.id, kind: .card),
                         open: { model.open(card.id) },
@@ -229,6 +226,7 @@ private struct BoardColumn: View {
 }
 
 struct CardButton: View {
+    @ObservedObject var model: DeskModel
     var card: WorkCard
     var selected: Bool
     var open: () -> Void
@@ -240,8 +238,35 @@ struct CardButton: View {
             .onTapGesture(count: 2) { open() }
             .onTapGesture(count: 1) { choose() }
             .draggable(card.id)
-            .help(card.title)
-            .accessibilityLabel("\(card.id). \(card.title)")
+            .contextMenu {
+                Button("Открыть задачу") { open() }
+                Divider()
+                Button("Закрыть задачу") {
+                    model.move(card.id, to: .done)
+                }
+                if card.column == .done {
+                    Button("Вернуть в работу") {
+                        model.move(card.id, to: .work)
+                    }
+                }
+                Divider()
+                Menu("Перенести в колонку") {
+                    ForEach(WorkColumn.allCases) { column in
+                        Button(column.title) {
+                            model.move(card.id, to: column)
+                        }
+                    }
+                }
+                Menu("Квадрант") {
+                    ForEach(model.quadrants) { quadrant in
+                        Button(quadrant.title) {
+                            model.setQuadrant(card.id, quadrant.id)
+                        }
+                    }
+                }
+            }
+            .help("Двойной клик — открыть, правый клик — статус и квадрант")
+            .accessibilityLabel(card.title)
             .accessibilityIdentifier("card-\(card.id)")
             .accessibilityAddTraits(.isButton)
             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -258,8 +283,8 @@ struct CardFace: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 16, height: 16)
             VStack(alignment: .leading, spacing: 4) {
-                Text(card.comments > 0 ? "\(card.id)  ·  \(card.comments)" : card.id)
-                    .font(.caption.monospaced())
+                Text(card.comments > 0 ? "\(card.column.title)  ·  \(card.comments)" : card.column.title)
+                    .font(.caption)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                 Text(card.title)
                     .multilineTextAlignment(.leading)
@@ -283,6 +308,10 @@ struct CardFace: View {
             selected ? Color.accentColor.opacity(0.28) : Color(nsColor: .textBackgroundColor),
             in: RoundedRectangle(cornerRadius: 8)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 2)
+        )
     }
 }
 
@@ -293,7 +322,7 @@ struct MatrixView: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    Color.clear.frame(width: 28)
+                    Color.clear.frame(width: 28, height: 16)
                     axis("Срочно")
                     axis("Не срочно")
                 }
@@ -308,10 +337,8 @@ struct MatrixView: View {
                     quad(4)
                 }
             }
-            Text("Важность и срочность задаёт владелец, квадрант сам не переставляется.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private func axis(_ title: String) -> some View {
@@ -332,6 +359,7 @@ struct MatrixView: View {
 
     private func quad(_ id: Int) -> some View {
         QuadrantWell(model: model, quadrant: id)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 
@@ -389,6 +417,7 @@ private struct QuadrantWell: View {
                 }
                 ForEach(cards) { card in
                     CardButton(
+                        model: model,
                         card: card,
                         selected: model.screenShowsChosen(card.id, kind: .card),
                         open: { model.open(card.id) },
@@ -398,6 +427,7 @@ private struct QuadrantWell: View {
             }
             .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
         }
+        .frame(maxWidth: .infinity, minHeight: 220, alignment: .topLeading)
         .dropZone { id in
             model.setQuadrant(id, quadrant)
         }
@@ -433,8 +463,7 @@ struct TreeView: View {
                 if !model.hasQuery {
                     DeskPlaceholder(
                         title: "В дереве пусто",
-                        systemImage: "list.bullet.indent",
-                        message: "Новая задача появится в корне или под выбранным узлом."
+                        systemImage: "list.bullet.indent"
                     )
                 } else {
                     Text("Нет задач по этому запросу")
@@ -466,9 +495,9 @@ struct TreeView: View {
         HStack(spacing: 8) {
             Text("Проект · эпик · фича · задача")
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Состав").frame(width: 120, alignment: .leading)
-            Text("Ждут вас").frame(width: 180, alignment: .leading)
-            Text("Когда").frame(width: 56, alignment: .leading)
+            Text("Состав").frame(width: 100, alignment: .leading)
+            Text("Ждут вас").frame(width: 160, alignment: .leading)
+            Text("Когда").frame(width: 48, alignment: .leading)
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -510,22 +539,26 @@ private struct TreeLine: View {
                         .lineLimit(1)
                 }
                 Text(row.node.name)
+                    .font(.body)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .help(row.node.name)
             }
             .padding(.leading, CGFloat(row.depth) * 16)
             .frame(maxWidth: .infinity, alignment: .leading)
 
             composition
-                .frame(width: 120, alignment: .leading)
+                .frame(width: 100, alignment: .leading)
             Text(row.node.wait ?? (row.node.total > 0 ? row.node.composition : "тихо"))
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(row.node.flag == .block ? Color.red : Color.secondary)
                 .lineLimit(2)
-                .frame(width: 180, alignment: .leading)
+                .frame(width: 160, alignment: .leading)
+                .help(row.node.wait ?? (row.node.total > 0 ? row.node.composition : "тихо"))
             Text(row.node.ago ?? "")
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
-                .frame(width: 56, alignment: .leading)
+                .frame(width: 48, alignment: .leading)
         }
         .padding(.vertical, 2)
         .background(selected ? Color.accentColor.opacity(0.22) : Color.clear)
@@ -650,6 +683,7 @@ struct SelectionBar: View {
                 Button("Оставить", role: .cancel) {
                     model.cancelSelectionDelete()
                 }
+                .keyboardShortcut(.cancelAction)
             } message: {
                 Text("Узлы без детей исчезнут из дерева. Узел с детьми останется.")
             }

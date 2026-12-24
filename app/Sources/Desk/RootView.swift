@@ -9,21 +9,31 @@ struct RootView: View {
     @DeskState private var newTaskName = ""
     @DeskState private var searchText = ""
     @DeskState private var sidebarCollapsed = false
+    @DeskState private var drawerUserChoice: Bool?
+    @DeskState private var showIntro = false
+    @FocusState private var searchFocused: Bool
+    @AppStorage("avedo.intro.seen") private var introSeen = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            panel
-            Divider()
-            HStack(spacing: 0) {
-                if !sidebarCollapsed {
-                    SidebarView(model: model)
-                    Divider()
-                }
-                sectionBody
+        GeometryReader { geometry in
+            let drawerHidden = drawerUserChoice ?? (geometry.size.width < 1400)
+            VStack(spacing: 0) {
+                panel(drawerHidden: drawerHidden)
                 Divider()
-                DrawerView(model: model)
-                    .frame(minWidth: 300, idealWidth: 360, maxWidth: 440)
+                HStack(spacing: 0) {
+                    if !sidebarCollapsed {
+                        SidebarView(model: model)
+                        Divider()
+                    }
+                    sectionBody
+                    if !drawerHidden {
+                        Divider()
+                        DrawerView(model: model)
+                            .frame(minWidth: 300, idealWidth: 360, maxWidth: 440)
+                    }
+                }
             }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityElement(children: .contain)
@@ -34,6 +44,18 @@ struct RootView: View {
         }
         .onAppear {
             updateDockBadge(model.mailUnreadTotal)
+            if !introSeen && !CommandLine.arguments.contains("--render-dir") {
+                showIntro = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .avedoFocusSearch)) { _ in
+            searchFocused = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .avedoShowIntro)) { _ in
+            showIntro = true
+        }
+        .sheet(isPresented: $showIntro) {
+            IntroView(model: model)
         }
         .onChange(of: model.mailUnreadTotal) { total in
             updateDockBadge(total)
@@ -62,11 +84,8 @@ struct RootView: View {
         NSApp.dockTile.badgeLabel = total > 0 ? String(total) : nil
     }
 
-    private var panel: some View {
+    private func panel(drawerHidden: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if model.place.section == .tasks || model.place.section == .analytics {
-                taskControls
-            }
             HStack(spacing: 8) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.18)) {
@@ -81,9 +100,30 @@ struct RootView: View {
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 .accessibilityLabel(sidebarCollapsed ? "Показать разделы" : "Скрыть разделы")
                 .accessibilityIdentifier("sidebar-toggle")
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        drawerUserChoice = drawerHidden ? false : true
+                    }
+                } label: {
+                    Image(systemName: "sidebar.right")
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.borderless)
+                .help(drawerHidden ? "Показать инспектор (⌘⌥I)" : "Скрыть инспектор (⌘⌥I)")
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .accessibilityLabel(drawerHidden ? "Показать инспектор" : "Скрыть инспектор")
+                .accessibilityIdentifier("drawer-toggle")
                 Spacer(minLength: 8)
                 TextField("Поиск по задачам, заметкам, письмам и чатам", text: $searchText)
                     .textFieldStyle(.roundedBorder)
+                    .focused($searchFocused)
+                    .onExitCommand {
+                        if !searchText.isEmpty {
+                            searchText = ""
+                        } else {
+                            searchFocused = false
+                        }
+                    }
                     .accessibilityLabel("Поиск по задачам, заметкам, письмам и чатам")
                     .accessibilityIdentifier("search-field")
                     .frame(minWidth: 220, maxWidth: 440)
@@ -106,23 +146,8 @@ struct RootView: View {
                 showsNodes: model.place.section == .tasks && model.place.taskLayout == .tree
             )
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-    }
-
-    private var taskControls: some View {
-        HStack(spacing: 8) {
-            if model.place.section == .tasks {
-                taskLayoutControls
-            }
-            if model.place.section == .analytics {
-                Button("Пересчитать") {
-                    model.applyMoney()
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("apply-money")
-            }
-        }
+        .padding(.horizontal, DeskSpacing.page)
+        .padding(.vertical, DeskSpacing.row)
     }
 
     private var taskLayoutControls: some View {
@@ -139,10 +164,13 @@ struct RootView: View {
                 .labelsHidden()
                 .frame(maxWidth: 280)
                 .accessibilityLabel("Вид задач")
-                Button(model.showClosed ? "Скрыть закрытые" : "Показать закрытые") {
+                Button {
                     model.showClosed.toggle()
+                } label: {
+                    Label(model.showClosed ? "Скрыть закрытые" : "Показать закрытые", systemImage: model.showClosed ? "eye.slash" : "eye")
                 }
                 .buttonStyle(.bordered)
+                .help(model.showClosed ? "Скрыть колонку «Закрыты»" : "Показать колонку «Закрыты»")
                 .accessibilityIdentifier("toggle-closed")
                 columnMenu
                 quadrantMenu
@@ -166,6 +194,7 @@ struct RootView: View {
                     .disabled(true)
             }
         }
+        .fixedSize()
         .accessibilityIdentifier("menu-column")
         .help(hasCardSelection ? "Перенести выбранные задачи в колонку" : "Сначала выберите карточку на экране")
     }
@@ -187,6 +216,7 @@ struct RootView: View {
                     .disabled(true)
             }
         }
+        .fixedSize()
         .accessibilityIdentifier("menu-quadrant")
         .help(hasCardSelection ? "Перевести выбранные задачи в другой квадрант" : "Сначала выберите карточку на экране")
     }
@@ -232,12 +262,12 @@ struct RootView: View {
 
     private var newTaskHelp: String {
         guard !newTaskName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return "Впишите название задачи, чтобы её создать."
+            return deskLocalized("Впишите название задачи, чтобы её создать.")
         }
         if let id = model.selectedTreeNodeID, let node = model.node(id) {
-            return "Новая задача станет ребёнком «\(node.name)»."
+            return deskLocalized("Новая задача станет ребёнком «\(node.name)».")
         }
-        return "Новая задача появится в корне."
+        return deskLocalized("Новая задача появится в корне.")
     }
 
     private var layout: Binding<TaskLayout> {
@@ -259,23 +289,16 @@ struct RootView: View {
     private var sectionHeader: some View {
         let section = model.place.section
         let count = WindowCounts.header(model)
-        return HStack(alignment: .lastTextBaseline) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(section.title)
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(WindowCounts.color(section))
-                    .accessibilityIdentifier("section-title")
-                Text(WindowCounts.phrase(count))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 12)
-            Text("\(count)")
-                .font(.system(size: 32, weight: .semibold))
-                .foregroundStyle(WindowCounts.color(section))
-                .monospacedDigit()
-                .accessibilityIdentifier("section-count")
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(section.title)
+                .font(.system(size: 34, weight: .bold))
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("section-title")
+            Text(WindowCounts.phrase(count))
+                .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, DeskSpacing.page)
         .padding(.top, 18)
         .padding(.bottom, 12)
     }
@@ -289,24 +312,34 @@ struct RootView: View {
                     SearchHits(model: model)
                     TodayView(model: model)
                 }
-                .padding(16)
+                .padding(DeskSpacing.page)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         case .tasks:
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: DeskSpacing.section) {
                 SearchHits(model: model)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, DeskSpacing.page)
+                taskLayoutControls
+                    .padding(.horizontal, DeskSpacing.page)
                 TasksView(model: model)
             }
             .padding(.top, 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .analytics:
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: DeskSpacing.section) {
                     SearchHits(model: model)
+                    HStack {
+                        Button("Пересчитать") {
+                            model.applyMoney()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("apply-money")
+                        Spacer()
+                    }
                     AnalyticsView(model: model)
                 }
-                .padding(16)
+                .padding(DeskSpacing.page)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         case .contracts:
@@ -317,11 +350,11 @@ struct RootView: View {
             PeopleView(model: model)
         case .setup:
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: DeskSpacing.section) {
                     SearchHits(model: model)
                     SetupView(model: model)
                 }
-                .padding(16)
+                .padding(DeskSpacing.page)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         case .calendar:
@@ -330,6 +363,8 @@ struct RootView: View {
             MailView(model: model)
         case .notes:
             NotesView(model: model)
+        case .artifacts:
+            ArtifactsSpaceView(model: model)
         }
     }
 }

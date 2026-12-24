@@ -10,6 +10,7 @@ final class EventKitCalendarStore: CalendarStoring {
 
     private var eventStore: EKEventStore?
     private var requesting = false
+    private var accessWaiters: [@MainActor (Bool) -> Void] = []
     private var cache = CalendarDayCache(ttl: 60)
     private var generation = 0
     private var dayGeneration: [Date: Int] = [:]
@@ -22,63 +23,79 @@ final class EventKitCalendarStore: CalendarStoring {
         }
     }
 
-    func load(day: Date, update: @escaping @MainActor (CalendarDay?) -> Void) {
-        let start = Calendar.current.startOfDay(for: day)
-        load(days: [start], requestsAccess: true, force: false) { pictures in
-            update(pictures?[start])
-        }
-    }
-
     func load(
         days: [Date],
         requestsAccess: Bool,
         force: Bool,
-        update: @escaping @MainActor ([Date: CalendarDay]?) -> Void
+        update: @escaping @MainActor (CalendarLoadResult) -> Void
     ) {
         let calendar = Calendar.current
         let normalized = Array(Set(days.map { calendar.startOfDay(for: $0) })).sorted()
         guard !normalized.isEmpty else {
-            update([:])
+            update(.days([:]))
             return
         }
         let status = EKEventStore.authorizationStatus(for: .event)
         if Self.hasEventAccess(status) {
             loadFull(days: normalized, force: force, update: update)
-        } else if status == .notDetermined {
-            guard requestsAccess else {
-                update(nil)
+            return
+        }
+        guard status == .notDetermined else {
+            // Отказ или политика системы: причину показываем дословно, Calendar.app не запускаем.
+            update(.failure(.denied))
+            return
+        }
+        guard requestsAccess else {
+            // Разрешение ещё не спрашивали: системный диалог покажет только явное подключение.
+            update(.failure(.notDetermined))
+            return
+        }
+        requestAccess { [weak self] granted in
+            guard let self else { return }
+            guard granted else {
+                update(.failure(.denied))
                 return
             }
-            guard !requesting else { return }
-            requesting = true
-            let requestStore = store()
-            if #available(macOS 14.0, *) {
-                requestStore.requestFullAccessToEvents { [weak self] granted, _ in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        self.requesting = false
-                        if granted {
-                            self.load(days: normalized, requestsAccess: false, force: force, update: update)
-                        } else {
-                            update(nil)
-                        }
-                    }
-                }
-            } else {
-                requestStore.requestAccess(to: .event) { [weak self] granted, _ in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        self.requesting = false
-                        if granted {
-                            self.load(days: normalized, requestsAccess: false, force: force, update: update)
-                        } else {
-                            update(nil)
-                        }
-                    }
-                }
+            self.loadFull(days: normalized, force: force, update: update)
+        }
+    }
+
+    /// Запрос полного доступа. Пока система показывает диалог, новые вызовы ждут его итога,
+    /// а не теряются.
+    private func requestAccess(_ completion: @escaping @MainActor (Bool) -> Void) {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        if Self.hasEventAccess(status) {
+            completion(true)
+            return
+        }
+        guard status == .notDetermined else {
+            completion(false)
+            return
+        }
+        guard !requesting else {
+            accessWaiters.append(completion)
+            return
+        }
+        requesting = true
+        let requestStore = store()
+        let finish: @MainActor (Bool) -> Void = { [weak self] granted in
+            guard let self else { return }
+            self.requesting = false
+            completion(granted)
+            let waiters = self.accessWaiters
+            self.accessWaiters = []
+            for waiter in waiters {
+                waiter(granted)
+            }
+        }
+        if #available(macOS 14.0, *) {
+            requestStore.requestFullAccessToEvents { granted, _ in
+                Task { @MainActor in finish(granted) }
             }
         } else {
-            update(nil)
+            requestStore.requestAccess(to: .event) { granted, _ in
+                Task { @MainActor in finish(granted) }
+            }
         }
     }
 
@@ -93,23 +110,21 @@ final class EventKitCalendarStore: CalendarStoring {
     private func loadFull(
         days: [Date],
         force: Bool,
-        update: @escaping @MainActor ([Date: CalendarDay]?) -> Void
+        update: @escaping @MainActor (CalendarLoadResult) -> Void
     ) {
         let now = Date()
         var result: [Date: CalendarDay] = [:]
         var missing: [Date] = []
         for day in days {
-            if force {
-                cache.remove(day: day)
-                missing.append(day)
-            } else if let picture = cache.picture(for: day, now: now) {
+            if !force, let picture = cache.picture(for: day, now: now) {
                 result[day] = picture
             } else {
+                // Кеш не стираем до успешного чтения: при ошибке последний показанный день остаётся.
                 missing.append(day)
             }
         }
         if missing.isEmpty {
-            update(result)
+            update(.days(result))
             return
         }
         generation += 1
@@ -121,17 +136,22 @@ final class EventKitCalendarStore: CalendarStoring {
         let eventStore = EventStoreBox(store: store())
         let queue = loadQueue
         queue.async { [weak self] in
-            let pictures = Self.pictures(days: missing, store: eventStore.store)
+            let outcome = Self.read(days: missing, store: eventStore.store)
             Task { @MainActor in
                 guard let self else { return }
-                for day in missing {
-                    guard let picture = pictures[day] else { continue }
-                    if self.dayGeneration[day] == requestGeneration {
-                        self.cache.store(picture, for: day, at: startedAt)
+                switch outcome {
+                case .failure(let issue):
+                    update(.failure(issue))
+                case .days(let pictures):
+                    for day in missing {
+                        guard let picture = pictures[day] else { continue }
+                        if self.dayGeneration[day] == requestGeneration {
+                            self.cache.store(picture, for: day, at: startedAt)
+                        }
+                        result[day] = picture
                     }
-                    result[day] = picture
+                    update(.days(result))
                 }
-                update(result)
             }
         }
     }
@@ -197,10 +217,25 @@ final class EventKitCalendarStore: CalendarStoring {
         return created
     }
 
-    private nonisolated static func pictures(days: [Date], store: EKEventStore) -> [Date: CalendarDay] {
-        guard let first = days.first, let last = days.last else { return [:] }
+    private enum ReadOutcome {
+        case days([Date: CalendarDay])
+        case failure(CalendarIssue)
+    }
+
+    /// Чтение в фоне. Отличает отказ доступа (в том числе пропавший во время чтения),
+    /// отсутствие календарей и прочий сбой, а не возвращает пустой ответ без причины.
+    private nonisolated static func read(days: [Date], store: EKEventStore) -> ReadOutcome {
+        guard hasEventAccess(EKEventStore.authorizationStatus(for: .event)) else {
+            return .failure(.denied)
+        }
+        guard let first = days.first, let last = days.last else {
+            return .failure(.failed("Календарь не вернул дни для чтения."))
+        }
         let end = dayBounds(last).end
         let eventCalendars = store.calendars(for: .event)
+        guard !eventCalendars.isEmpty else {
+            return .failure(.noCalendars)
+        }
         let calendars = eventCalendars.map {
             DeskCalendar(id: $0.calendarIdentifier, title: $0.title)
         }.sorted { $0.title < $1.title }
@@ -215,7 +250,10 @@ final class EventKitCalendarStore: CalendarStoring {
                 .sorted { $0.starts < $1.starts }
             result[day] = CalendarDay(day: bounds.start, calendars: calendars, events: visible)
         }
-        return result
+        guard !result.isEmpty else {
+            return .failure(.failed("Календарь не вернул ни одного дня."))
+        }
+        return .days(result)
     }
 
     private nonisolated static func events(on day: Date, store: EKEventStore) -> [EKEvent] {

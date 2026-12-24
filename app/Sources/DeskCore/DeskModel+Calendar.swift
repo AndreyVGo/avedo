@@ -32,9 +32,9 @@ extension DeskModel {
         let days = offsets.map { offset in
             calendar.date(byAdding: .day, value: offset, to: today).map { calendar.startOfDay(for: $0) } ?? today
         }
-        calendarStore.load(days: days, requestsAccess: false, force: false) { [weak self] pictures in
+        calendarStore.load(days: days, requestsAccess: false, force: false) { [weak self] result in
             guard let self, self.dayPlanToken == token else { return }
-            guard let pictures else {
+            guard case .days(let pictures) = result else {
                 self.planDay = tasks.isEmpty ? nil : today
                 self.planEvents = []
                 return
@@ -99,7 +99,7 @@ extension DeskModel {
                     id: card.id,
                     kind: .task,
                     title: card.title,
-                    detail: card.column == .back ? "вернулась · \(card.id)" : "квадрант 1 · \(card.id)"
+                    detail: card.column == .back ? "вернулась" : "квадрант 1"
                 )
             }
     }
@@ -117,19 +117,95 @@ extension DeskModel {
 
     public func loadCalendar(force: Bool = true) {
         guard place.section == .calendar else { return }
+        startCalendarLoad(force: force, requestsAccess: true, origin: .calendarSection)
+    }
+
+    /// Повторная проверка из настроек, с экрана без доступа и по плашке «Показаны данные на…».
+    /// Не зависит от открытого раздела, чтобы кнопка работала из «Настроек».
+    public func recheckCalendar() {
+        guard !calendarChecking else { return }
+        startCalendarLoad(force: true, requestsAccess: true, origin: .status)
+    }
+
+    /// Запрос доступа и загрузка текущего дня из настроек или экрана календаря.
+    /// Не зависит от выбранного раздела, чтобы кнопку «Подключить календарь»
+    /// можно было нажать из настроек.
+    public func connectCalendar() {
+        recheckCalendar()
+    }
+
+    /// Сводка для настроек: подключение, календари, события дня, время последней загрузки.
+    public var calendarStatus: CalendarStatus {
+        var status = CalendarStatus(
+            issue: calendarIssue,
+            lastLoaded: calendarLastLoaded,
+            checking: calendarChecking
+        )
+        if case .connected(let day) = calendarLink {
+            status.connected = true
+            status.calendars = day.calendars.count
+            status.events = day.events.count
+            if status.issue == .noCalendars {
+                status.issue = nil
+            }
+        }
+        return status
+    }
+
+    private enum CalendarLoadOrigin {
+        /// Чтение для раздела «Календарь»: ответ применяется, только пока раздел открыт.
+        case calendarSection
+        /// Чтение для настроек и повторной проверки: раздел может быть любым.
+        case status
+    }
+
+    /// Единый путь чтения календаря: признак проверки, запрос в хранилище, применение ответа.
+    private func startCalendarLoad(force: Bool, requestsAccess: Bool, origin: CalendarLoadOrigin) {
         guard let calendarStore else {
-            calendarLink = .notConnected
+            calendarChecking = false
+            calendarIssue = .failed("")
+            if case .connected = calendarLink {} else {
+                calendarLink = .notConnected
+            }
             return
         }
-        let day = calendarDay
         calendarToken += 1
         let token = calendarToken
-        calendarStore.load(days: [day], requestsAccess: true, force: force) { [weak self] pictures in
-            guard let self, self.calendarDay == day, self.calendarToken == token else { return }
-            if let picture = pictures?[Calendar.current.startOfDay(for: day)] {
-                self.calendarLink = .connected(picture)
-            } else {
-                self.calendarLink = .notConnected
+        let day = Calendar.current.startOfDay(for: calendarDay)
+        calendarChecking = true
+        calendarStore.load(days: [day], requestsAccess: requestsAccess, force: force) { [weak self] result in
+            guard let self, self.calendarToken == token else { return }
+            self.calendarChecking = false
+            if case .calendarSection = origin, self.place.section != .calendar { return }
+            self.applyCalendarLoad(result, day: day)
+        }
+    }
+
+    /// Применяет результат чтения. При сбое уже показанный день не стирается:
+    /// владелец видит причину и пометку, что данные устарели.
+    private func applyCalendarLoad(_ result: CalendarLoadResult, day: Date) {
+        switch result {
+        case .days(let pictures):
+            guard let picture = pictures[day] else {
+                calendarIssue = .failed("")
+                if case .connected = calendarLink {} else {
+                    calendarLink = .notConnected
+                }
+                return
+            }
+            guard !picture.calendars.isEmpty else {
+                calendarIssue = .noCalendars
+                calendarLink = .notConnected
+                return
+            }
+            calendarLink = .connected(picture)
+            calendarIssue = nil
+            calendarLastLoaded = Date()
+        case .failure(let issue):
+            calendarIssue = issue
+            guard case .connected = calendarLink else {
+                calendarLink = .notConnected
+                return
             }
         }
     }

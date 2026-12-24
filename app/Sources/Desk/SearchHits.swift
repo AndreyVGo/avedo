@@ -8,10 +8,19 @@ struct SearchHits: View {
         let notes = querying ? model.memoryHits : []
         let mail = querying ? model.channelHits.filter { $0.kind == .mail } : []
         let chats = querying ? model.channelHits.filter { $0.kind == .teams } : []
-        if notes.isEmpty, mail.isEmpty, chats.isEmpty {
+        let semantic = querying ? model.semanticHits : []
+        if notes.isEmpty, mail.isEmpty, chats.isEmpty, semantic.isEmpty {
             EmptyView()
         } else {
-            HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let notice = model.semanticNotice, querying, !notice.isEmpty {
+                    Text(notice)
+                        .font(.caption)
+                        .foregroundStyle(Color(nsColor: .systemRed))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("semantic-notice")
+                }
+                HStack(alignment: .top, spacing: 12) {
                 if !notes.isEmpty {
                     hitColumn("Заметки", count: notes.count) {
                         ForEach(Array(notes.enumerated()), id: \.element.id) { index, hit in
@@ -42,7 +51,29 @@ struct SearchHits: View {
                         }
                     }
                 }
+                if !semantic.isEmpty {
+                    hitColumn("Смысловой поиск", count: semantic.count) {
+                        ForEach(Array(semantic.prefix(6).enumerated()), id: \.element.id) { index, hit in
+                            Button {
+                                model.openSemanticHit(hit)
+                            } label: {
+                                hitLabel(title: hit.title, kicker: semanticKicker(hit.kind), excerpt: hit.excerpt)
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier(index == 0 ? "semantic-hit" : "semantic-hit-\(hit.id)")
+                        }
+                    }
+                }
+                }
             }
+        }
+    }
+
+    private func semanticKicker(_ kind: VectorSourceKind) -> String {
+        switch kind {
+        case .note: return deskLocalized("Заметка")
+        case .mail: return deskLocalized("Письмо")
+        case .task: return deskLocalized("Задача")
         }
     }
 

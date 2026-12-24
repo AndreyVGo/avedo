@@ -215,6 +215,35 @@ struct ContactsTests {
         #expect(normalized.entries["a"] != nil)
     }
 
+    @Test func emptyGroupDoesNotRecreateMappedContacts() {
+        let contacts = FakeContacts()
+        contacts.contacts = []
+        let person = Person(id: "p1", name: "Иван Петров", kind: .other, email: "ivan@example.ru", phone: "+7 900 1", note: nil, companyID: nil)
+        var snapshot = DeskSnapshot.empty
+        snapshot.people = [person]
+        let model = DeskModel(snapshot: snapshot, store: nil)
+        let url = mappingURL()
+        var mapping = ContactsMapping(groupIdentifier: "group-1")
+        mapping.entries["p1"] = ContactsMappingEntry(personID: "p1", contactIdentifier: "c1", lastSyncedName: "Иван Петров", lastSyncedEmail: "ivan@example.ru", lastSyncedPhone: "+7 900 1", lastSyncedAt: 1)
+        mapping.save(to: url)
+        model.contactsMapFileURL = url
+        model.contactsAutoSyncEnabled = false
+        model.contactsFallbackInterval = 0
+        model.use(contacts)
+
+        model.syncContacts()
+
+        #expect(contacts.createCalls == 0)
+        #expect(contacts.updateCalls == 0)
+        #expect(contacts.removeCalls == 0)
+        if case .failed(let message) = model.contactsStatus {
+            #expect(message.contains("пуста"))
+        } else {
+            Issue.record("ожидался статус ошибки")
+        }
+        #expect(model.people.count == 1)
+    }
+
     @Test func localPersonCreatesContactAndKeepsLocalFields() {
         let person = Person(id: "p1", name: "Иван Петров", kind: .customer, email: "ivan@example.ru", phone: "+7 900 1", note: "заметка", companyID: "co1")
         var snapshot = DeskSnapshot.empty
@@ -414,9 +443,39 @@ struct ContactsTests {
         let person = model.people.first
         let company = model.companies.first
         #expect(company?.name == "ООО «Ромашка»")
+        #expect(company?.kind == .other)
         #expect(person?.companyID == company?.id)
         #expect(model.contactsOutcome?.createdCompanies == 1)
         #expect(ContactsMapping.load(from: url).entries[person?.id ?? ""]?.lastSyncedOrganization == "ООО «Ромашка»")
+    }
+
+    @Test func migrationFixesContactsCreatedVendorCompaniesOnce() {
+        var snapshot = DeskSnapshot.empty
+        snapshot.companies = [
+            Company(id: "co-contact", name: "ООО «Ромашка»", kind: .vendor),
+            Company(id: "co-manual", name: "ООО «Ручной вендор»", kind: .vendor),
+        ]
+        let model = DeskModel(snapshot: snapshot, store: nil)
+        let url = mappingURL()
+        var mapping = ContactsMapping(groupIdentifier: "group-1")
+        mapping.entries["p1"] = ContactsMappingEntry(
+            personID: "p1",
+            contactIdentifier: "c1",
+            lastSyncedName: "Иван",
+            lastSyncedEmail: "",
+            lastSyncedPhone: "",
+            lastSyncedAt: 1,
+            lastSyncedOrganization: "ООО «Ромашка»"
+        )
+        mapping.save(to: url)
+        model.contactsMapFileURL = url
+        UserDefaults.standard.removeObject(forKey: "avedo.migration.contactsVendorCompanies")
+
+        model.migrateContactsVendorCompaniesIfNeeded()
+
+        #expect(model.company("co-contact")?.kind == .other)
+        #expect(model.company("co-manual")?.kind == .vendor)
+        #expect(UserDefaults.standard.bool(forKey: "avedo.migration.contactsVendorCompanies"))
     }
 
     @Test func organizationChangeInContactUpdatesPersonCompany() {

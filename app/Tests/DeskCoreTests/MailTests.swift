@@ -22,9 +22,9 @@ private final class FakeMail: MailStoring {
     var attachedFiles: [(outgoingID: String, path: String)] = []
     var signaturesList: [DeskSignature] = []
 
-    func load(mailboxID: String?, update: @escaping @MainActor (MailPicture?) -> Void) {
+    func load(mailboxID: String?, update: @escaping @MainActor (MailLoadResult) -> Void) {
         guard access == .full else {
-            update(nil)
+            update(.failure(access == .asking ? .consentRequired : .automationDenied))
             return
         }
         reads += 1
@@ -38,7 +38,7 @@ private final class FakeMail: MailStoring {
         let rows = letters
             .filter { $0.mailboxID == chosen?.id }
             .sorted { $0.received > $1.received }
-        update(MailPicture(mailboxes: boxes, letters: rows, mailboxID: chosen?.id))
+        update(.picture(MailPicture(mailboxes: boxes, letters: rows, mailboxID: chosen?.id)))
     }
 
     func letter(_ id: String, update: @escaping @MainActor (DeskLetterBody?) -> Void) {
@@ -1257,15 +1257,23 @@ struct MailTests {
         #expect(model.mailBlockedSenders.isEmpty)
     }
 
-    @Test func pingAnswersBeforeTouchingMail() {
+    @Test func pingTouchesMailSoReadinessMeansMailAnswers() {
         let source = MailScript.source
-        let ping = source.range(of: "if (op === 'ping') return 'pong';")
-        let app = source.range(of: "const Mail = Application('Mail');")
-        #expect(ping != nil)
-        #expect(app != nil)
-        if let ping, let app {
-            #expect(ping.upperBound < app.lowerBound)
+        guard let handler = source.range(of: "if (op === 'ping') return ping();"),
+              let ping = source.range(of: "function ping() {"),
+              let accounts = source.range(of: "Mail.accounts();") else {
+            Issue.record("в скрипте нет готовности через ping")
+            return
         }
+        #expect(handler.upperBound < ping.lowerBound)
+        #expect(accounts.lowerBound > ping.lowerBound)
+    }
+
+    @Test func listLettersIsLimitedToNewestTwoHundredMessages() {
+        let source = MailScript.source
+        #expect(source.contains("const mailListLimit = 200;"))
+        #expect(source.contains("const limit = Math.min(ids.length, mailListLimit);"))
+        #expect(source.contains("const limit = Math.min(messages.length, mailListLimit);"))
     }
 
     @Test func threadsKeepLatestAndTitleForEverySortOrder() throws {
@@ -1296,7 +1304,7 @@ struct MailTests {
     @Test func scriptQueueRunsOperationsOneAtATime() async {
         let runner = RecordingScriptRunner()
         let queue = MailScriptQueue(runner: runner)
-        let results = await withTaskGroup(of: String?.self) { group in
+        let results = await withTaskGroup(of: MailScriptReport.self) { group in
             for index in 0 ..< 4 {
                 group.addTask {
                     await queue.run(
@@ -1307,13 +1315,13 @@ struct MailTests {
                     )
                 }
             }
-            var collected: [String?] = []
+            var collected: [MailScriptReport] = []
             for await result in group {
                 collected.append(result)
             }
             return collected
         }
-        #expect(results.compactMap { $0 }.sorted() == ["op0", "op1", "op2", "op3"])
+        #expect(results.compactMap(\.text).sorted() == ["op0", "op1", "op2", "op3"])
         #expect(runner.peakActive == 1)
         #expect(runner.recorded.count == 4)
         #expect(runner.recorded.allSatisfy { $0.timeout == 10 })
@@ -1839,6 +1847,102 @@ struct MailTests {
         let rowBody = source[rowStart.lowerBound ..< rowEnd.lowerBound]
         #expect(!rowBody.contains("messageId()"))
     }
+
+    @Test func failedReloadKeepsShownLettersAndReportsIssue() {
+        let box = inbox()
+        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let (model, gate) = openMail(mailboxes: [box], letters: [item])
+        guard case .connected(let first) = model.mailLink else {
+            Issue.record("почта не открылась")
+            return
+        }
+        #expect(model.mailIssue == nil)
+        gate.access = .denied
+        model.loadMail(force: true)
+        guard case .connected(let kept) = model.mailLink else {
+            Issue.record("письма стёрлись при сбое")
+            return
+        }
+        #expect(kept == first)
+        #expect(model.mailIssue == .automationDenied)
+        #expect(model.mailLastLoaded != nil)
+        #expect(model.mailChecking == false)
+    }
+
+    @Test func emptyMailboxListShowsNoAccounts() {
+        let (model, _) = openMail()
+        #expect(model.mailIssue == .noAccounts)
+        #expect(model.mailStatus.connected == false)
+        #expect(model.mailStatus.issue == .noAccounts)
+    }
+
+    @Test func mailStatusSummarizesAccountsMailboxesUnreadAndTime() {
+        let cloud = inbox()
+        let google = DeskMailbox(
+            id: MailIdentity.mailbox(account: "Google", name: "INBOX"),
+            account: "Google",
+            name: "INBOX",
+            inbox: true,
+            unread: 2
+        )
+        let cloudUnread = DeskMailbox(
+            id: MailIdentity.mailbox(account: "iCloud", name: "INBOX"),
+            account: "iCloud",
+            name: "INBOX",
+            inbox: true,
+            unread: 3
+        )
+        let cloudArchive = DeskMailbox(
+            id: MailIdentity.mailbox(account: "iCloud", name: "Archive"),
+            account: "iCloud",
+            name: "Archive",
+            inbox: false,
+            unread: 4
+        )
+        let (model, _) = openMail(mailboxes: [cloudUnread, cloudArchive, google], letters: [makeLetter(box: cloud, messageID: "1", subject: "План")])
+        let status = model.mailStatus
+        #expect(status.connected)
+        #expect(status.issue == nil)
+        #expect(status.accounts == 2)
+        #expect(status.mailboxes == 3)
+        #expect(status.unread == 5)
+        #expect(status.lastLoaded != nil)
+        #expect(status.checking == false)
+    }
+
+    @Test func recheckMailWorksOutsideMailSection() {
+        let box = inbox()
+        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let (model, gate) = openMail(mailboxes: [box], letters: [item], section: .setup)
+        #expect(gate.reads == 0)
+        model.recheckMail()
+        #expect(gate.reads == 1)
+        #expect(model.mailIssue == nil)
+        guard case .connected(let picture) = model.mailLink else {
+            Issue.record("повторная проверка не загрузила письма")
+            return
+        }
+        #expect(picture.letters.count == 1)
+    }
+
+    @Test func recheckMailWithoutStoreReportsIssue() {
+        let model = DeskModel.sample()
+        model.recheckMail()
+        #expect(model.mailIssue != nil)
+        #expect(model.mailChecking == false)
+    }
+
+    @Test func autoIndexStartsAfterLoadWhenEnabled() {
+        let box = inbox()
+        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let (model, _) = openMail(mailboxes: [box], letters: [item])
+        model.stopMailIndexing()
+        model.mailAutoIndexEnabled = true
+        model.loadMail(force: true)
+        #expect(model.mailIndexProgress.total == 1)
+        model.stopMailIndexing()
+        model.mailAutoIndexEnabled = false
+    }
 }
 
 private final class MailIndexReadGate: @unchecked Sendable {
@@ -1876,7 +1980,7 @@ private final class RecordingScriptRunner: MailScriptRunning, @unchecked Sendabl
     private var peak = 0
     private var calls: [(operation: String, arguments: [String], input: String, timeout: TimeInterval)] = []
 
-    func run(operation: String, arguments: [String], input: String, timeout: TimeInterval) -> String? {
+    func run(operation: String, arguments: [String], input: String, timeout: TimeInterval) -> MailScriptReport {
         lock.lock()
         active += 1
         peak = max(peak, active)
@@ -1886,7 +1990,7 @@ private final class RecordingScriptRunner: MailScriptRunning, @unchecked Sendabl
         lock.lock()
         active -= 1
         lock.unlock()
-        return operation
+        return .success(operation)
     }
 
     var peakActive: Int {

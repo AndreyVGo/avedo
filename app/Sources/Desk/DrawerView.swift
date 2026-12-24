@@ -311,10 +311,6 @@ struct DrawerView: View {
             DrawerNotice(blocked: false, title: "Нужен ваш выбор", text: nil)
             options(decision)
         }
-        Text("Ответ записывается в файл решения. Карточка в рабочей системе не двигается, письмо не отправляется.")
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func options(_ decision: Decision) -> some View {
@@ -401,6 +397,7 @@ private struct NodeEditor: View {
                         model.deleteNode(node.id)
                     }
                     Button("Оставить", role: .cancel) {}
+                        .keyboardShortcut(.cancelAction)
                 } message: {
                     Text("Узел исчезнет из дерева.")
                 }
@@ -433,7 +430,7 @@ private struct NodeSummary: View {
                     text: "У провайдера кончились деньги. Пока счёт пуст, возвращать эту карточку в очередь бессмысленно: следующая сессия упадёт так же."
                 )
             } else if node.flag == .ask {
-                DrawerNotice(blocked: false, title: "Ждёт вашего ответа", text: "Откройте это решение в списке «Сегодня».")
+                DrawerNotice(blocked: false, title: "Ждёт вашего ответа", text: nil)
             } else {
                 Text("По этой ветке сейчас нет вопроса к вам.")
                     .foregroundStyle(.secondary)
@@ -451,10 +448,6 @@ private struct NodeSummary: View {
                     .disabled(true)
                     .help("Агент сам карточку не снимет и сессию не откроет")
             }
-            Text("Агент сам карточку не снимет и сессию не откроет.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

@@ -24,6 +24,9 @@ struct TaskWindowView: View {
     @DeskState private var showsNotePicker = false
     @DeskState private var noteQuery = ""
     @DeskState private var noteQueryDraft = ""
+    @DeskState private var showsAddField = false
+    @DeskState private var pendingFieldDeletion: TaskFieldDefinition?
+    @DeskState private var fieldDrafts: [String: String] = [:]
 
     var body: some View {
         Group {
@@ -38,15 +41,94 @@ struct TaskWindowView: View {
         .frame(minWidth: 560, minHeight: 460)
         .onAppear {
             descriptionDraft = model.card(cardID)?.description ?? ""
+            loadFieldDrafts()
         }
         .onChange(of: cardID) { _ in
             descriptionDraft = model.card(cardID)?.description ?? ""
+            loadFieldDrafts()
+        }
+        .onChange(of: model.taskFields) { _ in
+            loadFieldDrafts()
+        }
+        .onChange(of: model.card(cardID)?.customFields ?? [:]) { newValue in
+            for field in model.taskFields {
+                let stored = newValue[field.id] ?? ""
+                let draft = fieldDrafts[field.id] ?? ""
+                if field.validationError(for: draft) == nil, draft != stored {
+                    fieldDrafts[field.id] = stored
+                }
+            }
         }
         .onDisappear {
             if let current = model.card(cardID)?.description, current != descriptionDraft {
                 model.setDescription(cardID, descriptionDraft)
             }
         }
+        .sheet(isPresented: $showsAddField) {
+            AddTaskFieldSheet(model: model, isPresented: $showsAddField)
+        }
+        .alert(
+            pendingFieldDeletion.map { "Удалить поле «\($0.title)»?" } ?? "Удалить поле?",
+            isPresented: Binding(
+                get: { pendingFieldDeletion != nil },
+                set: { if !$0 { pendingFieldDeletion = nil } }
+            ),
+            presenting: pendingFieldDeletion
+        ) { field in
+            let count = model.taskFieldUsageCount(field.id)
+            Button(count == 0 ? "Удалить поле" : "Удалить поле и значения в \(count) задачах", role: .destructive) {
+                model.removeTaskField(field.id)
+                pendingFieldDeletion = nil
+            }
+            Button("Отмена", role: .cancel) {
+                pendingFieldDeletion = nil
+            }
+        } message: { field in
+            let count = model.taskFieldUsageCount(field.id)
+            if count == 0 {
+                Text("Поле есть во всех задачах, но нигде не заполнено. Определение поля исчезнет из списка полей всех задач.")
+            } else {
+                Text("Поле «\(field.title)» заполнено в \(count) из \(model.cards.count) задач. Вместе с определением будут удалены все \(count) значений во всех задачах.")
+            }
+        }
+    }
+
+    private func loadFieldDrafts() {
+        var next: [String: String] = [:]
+        let values = model.card(cardID)?.customFields ?? [:]
+        for field in model.taskFields {
+            next[field.id] = fieldDrafts[field.id] ?? values[field.id] ?? ""
+        }
+        fieldDrafts = next
+    }
+
+    private func draftBinding(for field: TaskFieldDefinition) -> Binding<String> {
+        Binding(
+            get: { fieldDrafts[field.id] ?? model.card(cardID)?.customFields[field.id] ?? "" },
+            set: { fieldDrafts[field.id] = $0 }
+        )
+    }
+
+    private func deleteFieldButton(_ field: TaskFieldDefinition) -> some View {
+        Button {
+            pendingFieldDeletion = field
+        } label: {
+            Image(systemName: "trash")
+                .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.borderless)
+        .frame(width: 24)
+        .help("Удалить поле «\(field.title)» из всех задач")
+        .accessibilityLabel("Удалить поле «\(field.title)»")
+        .accessibilityIdentifier("task-field-remove-\(field.id)")
+    }
+
+    private func fieldErrorText(_ error: String, field: TaskFieldDefinition) -> some View {
+        Text(error)
+            .font(.caption)
+            .foregroundStyle(Color(nsColor: .systemRed))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("task-field-error-\(field.id)")
     }
 
     private func form(_ card: WorkCard) -> some View {
@@ -62,6 +144,63 @@ struct TaskWindowView: View {
                     }
                 }
                 .accessibilityIdentifier("task-who")
+            }
+            Section("Поля задачи") {
+                if model.taskFields.isEmpty {
+                    Text("Своих полей пока нет.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ForEach(model.taskFields) { field in
+                        if field.kind == .longText {
+                            HStack(spacing: 8) {
+                                Text(field.title)
+                                    .font(.callout)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .help(field.title)
+                                Spacer(minLength: 8)
+                                deleteFieldButton(field)
+                            }
+                            TaskFieldControl(
+                                model: model,
+                                cardID: cardID,
+                                field: field,
+                                value: card.customFields[field.id] ?? "",
+                                draft: draftBinding(for: field)
+                            )
+                            if let error = field.validationError(for: fieldDrafts[field.id] ?? card.customFields[field.id] ?? "") {
+                                fieldErrorText(error, field: field)
+                            }
+                        } else {
+                            TaskFieldRow(
+                                model: model,
+                                cardID: cardID,
+                                field: field,
+                                value: card.customFields[field.id] ?? "",
+                                draft: draftBinding(for: field),
+                                onDelete: { pendingFieldDeletion = field }
+                            )
+                            if let error = field.validationError(for: fieldDrafts[field.id] ?? card.customFields[field.id] ?? "") {
+                                fieldErrorText(error, field: field)
+                                    .padding(.leading, 178)
+                            }
+                        }
+                    }
+                }
+                Button {
+                    showsAddField = true
+                } label: {
+                    Label("Добавить поле", systemImage: "plus")
+                }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize()
+                .accessibilityIdentifier("task-add-field")
+                Text("Поля общие для всех задач")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Section("Описание") {
                 TextEditor(text: $descriptionDraft)
@@ -79,7 +218,6 @@ struct TaskWindowView: View {
             }
             Section("Связи") {
                 linksList(card)
-                Divider()
                 addLinkRows
             }
             Section("Переписка") {
@@ -97,21 +235,26 @@ struct TaskWindowView: View {
     }
 
     private func header(_ card: WorkCard) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(card.title)
                 .font(.title2.weight(.semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("task-window-title")
             HStack(spacing: 8) {
-                Text(card.id)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                Text(card.column.title)
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(columnColor(card.column).opacity(0.18), in: Capsule())
-                    .foregroundStyle(columnColor(card.column))
+                Picker("Статус", selection: Binding(
+                    get: { card.column },
+                    set: { model.move(cardID, to: $0) }
+                )) {
+                    ForEach(WorkColumn.allCases) { column in
+                        Text(column.title).tag(column)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(minWidth: 150)
+                .help("Сменить статус задачи")
+                .accessibilityLabel("Статус задачи")
+                .accessibilityIdentifier("task-status")
                 Text("Q\(card.quadrant)")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
@@ -123,24 +266,22 @@ struct TaskWindowView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 8)
+                Button(card.column == .done ? "Вернуть в работу" : "Закрыть задачу") {
+                    model.move(cardID, to: card.column == .done ? .work : .done)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+                .help(card.column == .done ? "Вернуть задачу в колонку «В работе»" : "Перенести задачу в «Закрыты»")
+                .accessibilityIdentifier("task-close")
             }
-        }
-    }
-
-    private func columnColor(_ column: WorkColumn) -> Color {
-        switch column {
-        case .new: .secondary
-        case .back: .orange
-        case .work: .green
-        case .wait: .blue
-        case .done: .secondary
         }
     }
 
     @ViewBuilder
     private func linksList(_ card: WorkCard) -> some View {
         if card.branches.isEmpty {
-            Text("Связей пока нет — привяжите задачу к заказчику, договору или проекту.")
+            Text("Связей пока нет.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
@@ -149,20 +290,21 @@ struct TaskWindowView: View {
                     Image(systemName: symbol(for: item.branch.kind))
                         .foregroundStyle(symbolColor(for: item.branch.kind))
                         .frame(width: 16, height: 16)
-                    VStack(alignment: .leading, spacing: 1) {
-                        if item.branch.kind != .custom {
-                            Text(item.branch.kind.label)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(item.branch.name)
-                            .accessibilityIdentifier("task-branch-\(item.index)")
+                    if item.branch.kind != .custom {
+                        Text(item.branch.kind.label)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    Spacer()
+                    Text(item.branch.name)
+                        .lineLimit(1)
+                        .help(item.branch.name)
+                        .accessibilityIdentifier("task-branch-\(item.index)")
+                    Spacer(minLength: 8)
                     Button("Снять") {
                         model.removeBranch(cardID, at: item.index)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
                     .accessibilityIdentifier("task-branch-remove-\(item.index)")
                 }
             }
@@ -228,15 +370,15 @@ struct TaskWindowView: View {
             Image(systemName: symbol)
                 .foregroundStyle(.secondary)
                 .frame(width: 16, height: 16)
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .frame(width: 90, alignment: .leading)
             SearchableOptionField(
                 options: options,
-                placeholder: "Поиск: \(title)",
+                placeholder: String(format: deskLocalized("Поиск: %@"), deskLocalized(title)),
                 identifier: identifier,
                 onSelect: add
             )
-            .help(options.isEmpty ? emptyHelp(title) : "Найдите и добавьте связь «\(title)» из справочника")
+            .help(options.isEmpty ? emptyHelp(title) : String(format: deskLocalized("Найдите и добавьте связь «%@» из справочника"), deskLocalized(title)))
         }
     }
 
@@ -697,4 +839,198 @@ private struct TaskBranchRow: Identifiable {
     let index: Int
     let branch: TaskBranch
     let id: String
+}
+
+private struct TaskFieldRow: View {
+    @ObservedObject var model: DeskModel
+    var cardID: String
+    var field: TaskFieldDefinition
+    var value: String
+    @Binding var draft: String
+    var onDelete: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text(field.title)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(width: 170, alignment: .leading)
+                .help(field.title)
+            TaskFieldControl(
+                model: model,
+                cardID: cardID,
+                field: field,
+                value: value,
+                draft: $draft
+            )
+            Button(role: .destructive) {
+                onDelete()
+            } label: {
+                Image(systemName: "trash")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .frame(width: 24)
+            .help("Удалить поле «\(field.title)» из всех задач")
+            .accessibilityLabel("Удалить поле «\(field.title)»")
+            .accessibilityIdentifier("task-field-remove-\(field.id)")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct TaskFieldControl: View {
+    @ObservedObject var model: DeskModel
+    var cardID: String
+    var field: TaskFieldDefinition
+    var value: String
+    @Binding var draft: String
+
+    var body: some View {
+        Group {
+            switch field.kind {
+            case .longText:
+                TextEditor(text: $draft)
+                    .font(.body)
+                    .frame(minHeight: 80)
+                    .labelsHidden()
+                    .accessibilityIdentifier("task-field-\(field.id)")
+            case .text, .number, .date, .link, .email, .phone:
+                TextField("", text: $draft, prompt: Text(placeholder))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("task-field-\(field.id)")
+            case .choice:
+                Picker("", selection: Binding(
+                    get: { value },
+                    set: { model.setTaskFieldValue(cardID, fieldID: field.id, value: $0) }
+                )) {
+                    Text("Не выбрано").tag("")
+                    ForEach(field.options, id: \.self) { option in
+                        Text(option).tag(option)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("task-field-\(field.id)")
+            case .checkbox:
+                Toggle("", isOn: Binding(
+                    get: { value == "1" || value.lowercased() == "true" },
+                    set: { model.setTaskFieldValue(cardID, fieldID: field.id, value: $0 ? "1" : "0") }
+                ))
+                .labelsHidden()
+                .toggleStyle(.checkbox)
+                .accessibilityIdentifier("task-field-\(field.id)")
+            }
+        }
+        .task(id: draft) {
+            guard isTextKind, field.validationError(for: draft) == nil else { return }
+            guard draft != (model.card(cardID)?.customFields[field.id] ?? "") else { return }
+            let target = draft
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            if (model.card(cardID)?.customFields[field.id] ?? "") == target { return }
+            model.setTaskFieldValue(cardID, fieldID: field.id, value: target)
+        }
+    }
+
+    private var isTextKind: Bool {
+        switch field.kind {
+        case .text, .longText, .number, .date, .link, .email, .phone:
+            return true
+        case .choice, .checkbox:
+            return false
+        }
+    }
+
+    private var placeholder: String {
+        switch field.kind {
+        case .number: "Число"
+        case .date: "ГГГГ-ММ-ДД"
+        case .link: "https://…"
+        case .email: "name@example.com"
+        case .phone: "+7 999 123-45-67"
+        default: "Значение"
+        }
+    }
+}
+
+private struct AddTaskFieldSheet: View {
+    @ObservedObject var model: DeskModel
+    @Binding var isPresented: Bool
+    @DeskState private var title = ""
+    @DeskState private var kind: TaskCustomFieldKind = .text
+    @DeskState private var options = ""
+    @DeskState private var errorText: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Новое поле задачи")
+                .font(.headline)
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Название поля", text: $title)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("task-new-field-title")
+                HStack(spacing: 8) {
+                    Text("Тип")
+                        .frame(width: 80, alignment: .leading)
+                    Picker("Тип", selection: $kind) {
+                        ForEach(TaskCustomFieldKind.allCases) { kind in
+                            Text(kind.title).tag(kind)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("task-new-field-kind")
+                }
+                if kind == .choice {
+                    TextField("Варианты через запятую", text: $options)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("task-new-field-options")
+                }
+            }
+            if let errorText {
+                Text(errorText)
+                    .font(.caption)
+                    .foregroundStyle(Color(nsColor: .systemRed))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Отмена") {
+                    isPresented = false
+                }
+                .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Добавить") {
+                    let parsed = options.split(separator: ",").map(String.init)
+                    if model.addTaskField(title: title, kind: kind, options: parsed) != nil {
+                        isPresented = false
+                    } else {
+                        errorText = kind == .choice
+                            ? "Укажите название поля и хотя бы один вариант через запятую."
+                            : "Укажите название поля."
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canAdd)
+                .accessibilityIdentifier("task-new-field-submit")
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+
+    private var cleanOptions: [String] {
+        options
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private var canAdd: Bool {
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        if kind == .choice { return !cleanOptions.isEmpty }
+        return true
+    }
 }

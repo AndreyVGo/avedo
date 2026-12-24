@@ -352,13 +352,13 @@ struct NotesWikiCacheEntry {
 /// Построение дерева сущностей и санитизация имён папок.
 public enum NotesWiki {
     public static let rootFolderName = "Avedo"
-    public static let allTitle = "Все заметки"
-    public static let unlinkedTitle = "Без привязки"
-    public static let otherFoldersTitle = "Другие папки Notes"
-    public static let companiesGroupTitle = "Заказчики и контрагенты"
-    public static let contractsGroupTitle = "Договоры"
-    public static let orphanContractsTitle = "Договоры без заказчика"
-    public static let projectsGroupTitle = "Проекты"
+    public static let allTitle = deskLocalized("Все заметки")
+    public static let unlinkedTitle = deskLocalized("Без привязки")
+    public static let otherFoldersTitle = deskLocalized("Другие папки Notes")
+    public static let companiesGroupTitle = deskLocalized("Заказчики и контрагенты")
+    public static let contractsGroupTitle = deskLocalized("Договоры")
+    public static let orphanContractsTitle = deskLocalized("Договоры без заказчика")
+    public static let projectsGroupTitle = deskLocalized("Проекты")
     public static let fallbackFolderTitle = "Без названия"
 
     static let childKindOrder: [ContractNodeKind] = [.amendment, .appendix, .epic, .work]
@@ -381,10 +381,10 @@ public enum NotesWiki {
     public static func childGroupTitle(_ kind: ContractNodeKind) -> String {
         switch kind {
         case .amendment: return "Доп. соглашения"
-        case .appendix: return "Приложения"
-        case .epic: return "Эпики"
-        case .work: return "Работы"
-        case .contract: return "Договоры"
+        case .appendix: return deskLocalized("Приложения")
+        case .epic: return deskLocalized("Эпики")
+        case .work: return deskLocalized("Работы")
+        case .contract: return deskLocalized("Договоры")
         }
     }
 

@@ -40,6 +40,42 @@ extension DeskModel {
         mapping.save(to: contactsMapFile)
     }
 
+    /// Исправляет старую ошибку синхронизации: компании, созданные из поля
+    /// «Организация» контактов, получали тип «Вендор». Один раз переводим такие
+    /// компании (по списку организаций из contacts-map.json) в «Другое».
+    public func migrateContactsVendorCompaniesIfNeeded() {
+        let key = "avedo.migration.contactsVendorCompanies"
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: key), let url = contactsMapFile else { return }
+        let mapping = ContactsMapping.load(from: url)
+        let organizations = Set(
+            mapping.entries.values
+                .map { $0.lastSyncedOrganization.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        guard !organizations.isEmpty else {
+            defaults.set(true, forKey: key)
+            return
+        }
+        var changed = false
+        var updated = companies
+        for index in updated.indices where updated[index].kind == .vendor {
+            let name = updated[index].name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if organizations.contains(name) {
+                updated[index].kind = .other
+                changed = true
+            }
+        }
+        if changed {
+            let wasUndoing = isUndoing
+            isUndoing = true
+            companies = updated
+            persist()
+            isUndoing = wasUndoing
+        }
+        defaults.set(true, forKey: key)
+    }
+
     // MARK: - Триггеры автосинхронизации
 
     /// Вход в раздел «Люди»: при первом входе спрашивает доступ, после доступа
@@ -317,6 +353,14 @@ extension DeskModel {
         mapURL: URL?,
         token: Int
     ) {
+        if snapshot.contacts.isEmpty, !initial.entries.isEmpty, !people.isEmpty {
+            contactsSyncing = false
+            let message = "Группа «Avedo» пуста — синхронизация остановлена, чтобы не создать дубли."
+            contactsStatus = .failed(message)
+            contactsNotice = message
+            drainContactsPendingSync()
+            return
+        }
         let model = self
         let now = Date()
         let plan = ContactsSync.plan(
@@ -349,7 +393,7 @@ extension DeskModel {
                 return existing.id
             }
             let id = model.nextID(prefix: "company", taken: Set(nextCompanies.map(\.id)))
-            nextCompanies.append(Company(id: id, name: name, kind: .vendor))
+            nextCompanies.append(Company(id: id, name: name, kind: .other))
             outcome.createdCompanies += 1
             return id
         }

@@ -52,7 +52,9 @@ extension DeskModel {
                 mailMailboxOrder: mailMailboxOrder,
                 mailCollapsedAccounts: mailCollapsedAccounts,
                 mailFavoriteMailboxes: mailFavoriteMailboxes,
-                mailBlockedSenders: mailBlockedSenders
+                mailBlockedSenders: mailBlockedSenders,
+                hiddenSections: hiddenSections,
+                taskFields: taskFields
             ),
             people: people,
             companies: companies,

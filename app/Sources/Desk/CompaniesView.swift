@@ -6,12 +6,15 @@ struct CompaniesView: View {
     @DeskState private var filter: CompanyKind?
     @DeskState private var editor: CompanyEditor?
     @DeskState private var page: Company?
+    @DeskState private var visibleLimit = DeskPaging.listPageSize
 
     var body: some View {
-        let companies = rows
+        let page = model.companyPage(kind: filter, offset: 0, limit: visibleLimit)
         let counts = model.companyCounts()
         return DirectoryScaffold(
-            items: companies,
+            items: page.items,
+            hasMore: page.hasMore,
+            onLoadMore: { visibleLimit += DeskPaging.listPageSize },
             controls: { controls },
             header: { headerRow },
             row: { company in
@@ -23,16 +26,15 @@ struct CompaniesView: View {
             },
             empty: { emptyState }
         )
+        .onChange(of: filter) { _ in
+            visibleLimit = DeskPaging.listPageSize
+        }
         .sheet(item: $editor) { draft in
             CompanyForm(model: model, company: draft.company)
         }
         .sheet(item: $page) { company in
             CompanyPage(model: model, company: company)
         }
-    }
-
-    private var rows: [Company] {
-        model.companies(of: filter)
     }
 
     private var controls: some View {
@@ -59,9 +61,12 @@ struct CompaniesView: View {
 
     private var headerRow: some View {
         HStack(spacing: 12) {
-            DirectoryHeaderCell("Компания")
+            HStack(spacing: 12) {
+                Color.clear.frame(width: 28, height: 1)
+                DirectoryHeaderCell("Компания")
+            }
             DirectoryHeaderCell("Контакты", width: 170)
-            DirectoryHeaderCell("Контактов", width: 48, alignment: .trailing)
+            DirectoryHeaderCell("Контактов", width: 60, alignment: .trailing)
             DirectoryHeaderCell("Проектов", width: 60, alignment: .trailing)
             DirectoryHeaderCell("", width: 24, alignment: .center)
         }
@@ -80,25 +85,20 @@ struct CompaniesView: View {
     }
 
     private func row(_ company: Company, peopleCount: Int, contractCount: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
+            DeskAvatar(imageName: company.avatar, name: company.name, isCompany: true, size: 28)
             VStack(alignment: .leading, spacing: 2) {
+                Text(company.name)
+                    .lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(company.name)
-                        .lineLimit(1)
                     Text(company.kind.title)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(.quaternary, in: Capsule())
-                        .fixedSize()
+                    if let note = company.note, !note.isEmpty {
+                        Text("· \(note)")
+                            .lineLimit(1)
+                    }
                 }
-                if let note = company.note {
-                    Text(note)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
@@ -121,7 +121,7 @@ struct CompaniesView: View {
             Text("\(peopleCount)")
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: 40, alignment: .trailing)
+                .frame(width: 60, alignment: .trailing)
             Text("\(contractCount)")
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -174,7 +174,11 @@ private struct CompanyForm: View {
     }
 
     var body: some View {
-        Form {
+        let emailError = DeskValidation.emailError(email)
+        let phoneError = DeskValidation.phoneError(phone)
+        let canSave = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && emailError == nil && phoneError == nil
+        return Form {
             Section("Компания") {
                 CompanyFieldsForm.content(
                     name: $name,
@@ -183,22 +187,23 @@ private struct CompanyForm: View {
                     phone: $phone,
                     note: $note,
                     prefix: "company-form",
-                    noteLines: 3 ... 6
+                    noteLines: 3 ... 6,
+                    emailError: emailError,
+                    phoneError: phoneError
                 )
             }
             HStack {
                 Button("Отмена", role: .cancel) {
                     dismiss()
                 }
+                .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(company == nil ? "Добавить" : "Сохранить") {
                     save()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? "Впишите название компании"
-                    : "Сохранить компанию")
+                .disabled(!canSave)
+                .help(canSave ? "Сохранить компанию" : (emailError ?? phoneError ?? "Впишите название компании"))
                 .accessibilityIdentifier("company-form-save")
             }
         }
@@ -225,6 +230,7 @@ private struct CompanyPage: View {
     @DeskState private var email: String
     @DeskState private var phone: String
     @DeskState private var note: String
+    @DeskState private var avatarName: String?
 
     init(model: DeskModel, company: Company) {
         self.model = model
@@ -234,6 +240,7 @@ private struct CompanyPage: View {
         _email = DeskState(initialValue: company.email ?? "")
         _phone = DeskState(initialValue: company.phone ?? "")
         _note = DeskState(initialValue: company.note ?? "")
+        _avatarName = DeskState(initialValue: company.avatar)
     }
 
     private var changed: Bool {
@@ -244,15 +251,26 @@ private struct CompanyPage: View {
             || note != (company.note ?? "")
     }
 
+    private var emailError: String? {
+        DeskValidation.emailError(email)
+    }
+
+    private var phoneError: String? {
+        DeskValidation.phoneError(phone)
+    }
+
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && emailError == nil
+            && phoneError == nil
     }
 
     var body: some View {
         let people = model.people(ofCompany: company.id)
         let contracts = model.contracts(ofCompany: company.id)
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                DeskAvatar(imageName: avatarName, name: company.name, isCompany: true, size: 44)
                 Text(company.name)
                     .font(.title2.bold())
                 Text(company.kind.title)
@@ -262,13 +280,25 @@ private struct CompanyPage: View {
                     .padding(.vertical, 3)
                     .background(.quaternary, in: Capsule())
                 Spacer(minLength: 8)
+                Button(avatarName == nil ? "Логотип…" : "Заменить логотип…") {
+                    uploadAvatar()
+                }
+                .buttonStyle(.bordered)
+                .help("Загрузить локальное изображение для компании")
+                if avatarName != nil {
+                    Button("Убрать") {
+                        avatarName = nil
+                        model.setCompanyAvatar(company.id, avatar: nil)
+                    }
+                    .buttonStyle(.bordered)
+                }
                 Button("Сохранить") {
                     save()
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!changed || !canSave)
                 .help(!canSave
-                    ? "Впишите название компании"
+                    ? (emailError ?? phoneError ?? "Впишите название компании")
                     : (changed ? "Сохранить изменения компании" : "Изменений нет"))
                 .accessibilityIdentifier("company-page-save")
                 Button("Закрыть") { dismiss() }
@@ -283,7 +313,9 @@ private struct CompanyPage: View {
                         phone: $phone,
                         note: $note,
                         prefix: "company-page",
-                        noteLines: 2 ... 4
+                        noteLines: 2 ... 4,
+                        emailError: emailError,
+                        phoneError: phoneError
                     )
                 }
             }
@@ -291,22 +323,30 @@ private struct CompanyPage: View {
             .frame(minHeight: 240)
             Divider()
             VStack(alignment: .leading, spacing: 14) {
-                PanelBox(title: "Контакты", count: people.count) {
+                PanelBox(title: "Люди компании", count: people.count) {
                     if people.isEmpty {
-                        Text("Контактов компании пока нет.")
+                        Text("Людей компании пока нет.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(people) { person in
                         HStack(spacing: 8) {
-                            Image(systemName: "person")
-                                .foregroundStyle(.secondary)
-                                .frame(width: 16, height: 16)
-                            Text(person.name)
+                            DeskAvatar(imageName: person.avatar, name: person.name, size: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(person.name)
+                                    .lineLimit(1)
+                                let details = [
+                                    person.kind.title,
+                                    person.email ?? "",
+                                    person.phone ?? "",
+                                ].filter { !$0.isEmpty }
+                                Text(details.joined(separator: " · "))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                             Spacer(minLength: 8)
-                            Text(person.kind.title)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
                         }
+                        .padding(.vertical, 2)
                     }
                 }
                 PanelBox(title: "Проекты", count: contracts.count) {
@@ -339,5 +379,12 @@ private struct CompanyPage: View {
 
     private func save() {
         model.updateCompany(company.id, name: name, kind: kind, email: email, phone: phone, note: note)
+    }
+
+    private func uploadAvatar() {
+        guard let image = AvatarStore.chooseImage(),
+              let filename = AvatarStore.save(image, prefix: "company", id: company.id) else { return }
+        avatarName = filename
+        model.setCompanyAvatar(company.id, avatar: filename)
     }
 }

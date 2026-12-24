@@ -88,6 +88,12 @@ enum DeskRender {
             task.show(section: .notes)
             task.loadNotes(force: true)
             settleNotesIndex(task)
+            let budgetField = task.addTaskField(title: "Бюджет", kind: .number)
+            let stageField = task.addTaskField(title: "Этап", kind: .choice, options: ["Первый", "Второй"])
+            let urgentField = task.addTaskField(title: "Срочно", kind: .checkbox)
+            if let budgetField { task.setTaskFieldValue("T-203", fieldID: budgetField, value: "120000") }
+            if let stageField { task.setTaskFieldValue("T-203", fieldID: stageField, value: "Второй") }
+            if let urgentField { task.setTaskFieldValue("T-203", fieldID: urgentField, value: "1") }
             task.bindNoteLink("T-203", link: TaskNoteLink(noteID: PreviewNotes.noteID, title: "Про слово в договоре"))
             task.bindNoteLink("T-203", link: TaskNoteLink(noteID: "preview-note-2", title: "Список вопросов к встрече"))
             let taskArtifacts = preparePreviewArtifacts(for: task)
@@ -119,6 +125,26 @@ enum DeskRender {
                     appearance: appearance.name
                 )
             }
+            let space = DeskModel.sample()
+            let spaceArtifacts = preparePreviewArtifacts(for: space)
+            if spaceArtifacts.count >= 1 {
+                space.bindArtifact(toContract: "contract-D-001", nodeID: nil, link: spaceArtifacts[0])
+            }
+            if spaceArtifacts.count >= 2 {
+                space.bindArtifact(toContract: "contract-D-001", nodeID: "contract-D-001-1", link: spaceArtifacts[1])
+            }
+            if spaceArtifacts.count >= 3 {
+                space.bindArtifact(to: "T-203", link: spaceArtifacts[2])
+            }
+            if spaceArtifacts.count >= 4 {
+                space.bindArtifact(toContract: "contract-D-001", nodeID: "contract-D-001-work1", link: spaceArtifacts[3])
+            }
+            space.show(section: .artifacts)
+            write(
+                space,
+                to: directory.appendingPathComponent("artifacts" + appearance.suffix + ".png"),
+                appearance: appearance.name
+            )
             let entity = DeskModel.sample()
             entity.notesIndexFileURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("desk-render-notes-entity-index-\(stamp).json")
@@ -322,9 +348,9 @@ private final class PreviewMail: MailStoring {
         DeskLetter(id: MailIdentity.letter(mailboxID: inbox, messageID: "103"), mailboxID: inbox, messageID: "103", subject: "Re: Отчёт", sender: "office@client.example", received: Date(timeIntervalSince1970: 1_765_700_000), read: true, flagged: false),
     ]
 
-    func load(mailboxID: String?, update: @escaping @MainActor (MailPicture?) -> Void) {
+    func load(mailboxID: String?, update: @escaping @MainActor (MailLoadResult) -> Void) {
         let chosen = mailboxID ?? PreviewMail.inbox
-        update(MailPicture(mailboxes: boxes, letters: letters.filter { $0.mailboxID == chosen }, mailboxID: chosen))
+        update(.picture(MailPicture(mailboxes: boxes, letters: letters.filter { $0.mailboxID == chosen }, mailboxID: chosen)))
     }
 
     func letter(_ id: String, update: @escaping @MainActor (DeskLetterBody?) -> Void) {

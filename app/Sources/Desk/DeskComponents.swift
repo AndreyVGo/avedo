@@ -19,7 +19,7 @@ struct PanelBox<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(title)
+                Text(LocalizedStringKey(title))
                     .font(.headline)
                 if let count {
                     Text("\(count)")
@@ -31,7 +31,7 @@ struct PanelBox<Content: View>: View {
                 }
             }
             if let note {
-                Text(note)
+                Text(LocalizedStringKey(note))
                     .font(.caption)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                     .fixedSize(horizontal: false, vertical: true)
@@ -210,7 +210,29 @@ struct EllipsisMenu<Content: View>: View {
 // MARK: - Склонения
 
 enum Plural {
+    private static var isEnglish: Bool {
+        Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true
+    }
+
+    private static let english: [String: String] = [
+        "объект": "object",
+        "узел": "node",
+        "артефакт": "artifact",
+        "проект": "project",
+        "заметка": "note",
+        "человек": "person",
+        "компания": "company",
+        "задача": "task",
+        "день": "day",
+        "письмо": "message",
+        "встреча": "meeting",
+    ]
+
     static func word(_ count: Int, one: String, few: String, many: String) -> String {
+        if isEnglish {
+            let base = english[one] ?? one
+            return count == 1 ? base : base + "s"
+        }
         let tail = count % 100
         if (11 ... 14).contains(tail) { return many }
         switch count % 10 {
@@ -244,10 +266,10 @@ struct DirectoryHeaderCell: View {
 
     var body: some View {
         if let width {
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .frame(width: width, alignment: alignment)
         } else {
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .frame(maxWidth: .infinity, alignment: alignment)
         }
     }
@@ -270,18 +292,18 @@ struct DeskPlaceholder: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.headline)
                 .multilineTextAlignment(.center)
             if let message {
-                Text(message)
+                Text(LocalizedStringKey(message))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
             }
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
+                Button(LocalizedStringKey(actionTitle), action: action)
                     .buttonStyle(.borderedProminent)
                     .padding(.top, 4)
             }
@@ -293,7 +315,7 @@ struct DeskPlaceholder: View {
 struct DirectoryEmptyState: View {
     var title: String
     var systemImage: String
-    var description: String
+    var description: String? = nil
 
     var body: some View {
         DeskPlaceholder(title: title, systemImage: systemImage, message: description)
@@ -303,6 +325,8 @@ struct DirectoryEmptyState: View {
 
 struct DirectoryScaffold<Item: Identifiable, Controls: View, Header: View, Row: View, Empty: View>: View {
     var items: [Item]
+    var hasMore: Bool = false
+    var onLoadMore: (() -> Void)?
     let controls: Controls
     let header: Header
     let row: (Item) -> Row
@@ -310,12 +334,16 @@ struct DirectoryScaffold<Item: Identifiable, Controls: View, Header: View, Row: 
 
     init(
         items: [Item],
+        hasMore: Bool = false,
+        onLoadMore: (() -> Void)? = nil,
         @ViewBuilder controls: () -> Controls,
         @ViewBuilder header: () -> Header,
         @ViewBuilder row: @escaping (Item) -> Row,
         @ViewBuilder empty: () -> Empty
     ) {
         self.items = items
+        self.hasMore = hasMore
+        self.onLoadMore = onLoadMore
         self.controls = controls()
         self.header = header()
         self.row = row
@@ -323,7 +351,7 @@ struct DirectoryScaffold<Item: Identifiable, Controls: View, Header: View, Row: 
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: DeskSpacing.section) {
             controls
             header
             Divider()
@@ -336,14 +364,25 @@ struct DirectoryScaffold<Item: Identifiable, Controls: View, Header: View, Row: 
                             row(item)
                             Divider()
                         }
+                        if hasMore, let onLoadMore {
+                            HStack {
+                                Spacer()
+                                ProgressView()
+                                    .controlSize(.small)
+                                Spacer()
+                            }
+                            .padding(.vertical, 10)
+                            .onAppear { onLoadMore() }
+                            .accessibilityIdentifier("directory-load-more")
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, DeskSpacing.page)
         .padding(.top, 4)
-        .padding(.bottom, 16)
+        .padding(.bottom, DeskSpacing.page)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -374,7 +413,9 @@ enum PersonFieldsForm {
         prefix: String,
         companyPlaceholder: String,
         companyBeforeContacts: Bool,
-        noteLines: ClosedRange<Int>
+        noteLines: ClosedRange<Int>,
+        emailError: String? = nil,
+        phoneError: String? = nil
     ) -> some View {
         TextField("Имя", text: name)
             .accessibilityIdentifier("\(prefix)-name")
@@ -389,8 +430,22 @@ enum PersonFieldsForm {
         }
         TextField("Почта", text: email)
             .accessibilityIdentifier("\(prefix)-email")
+        if let emailError {
+            Text(emailError)
+                .font(.caption)
+                .foregroundStyle(Color(nsColor: .systemRed))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("\(prefix)-email-error")
+        }
         TextField("Телефон", text: phone)
             .accessibilityIdentifier("\(prefix)-phone")
+        if let phoneError {
+            Text(phoneError)
+                .font(.caption)
+                .foregroundStyle(Color(nsColor: .systemRed))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("\(prefix)-phone-error")
+        }
         if !companyBeforeContacts {
             companyPicker(model: model, companyID: companyID, prefix: prefix, placeholder: companyPlaceholder)
         }
@@ -425,13 +480,15 @@ struct CompanySearchPicker: View {
     @Binding var companyID: String
     let prefix: String
     let placeholder: String
-    var defaultKind: CompanyKind = .vendor
+    var defaultKind: CompanyKind = .other
     var label: String = "Компания"
 
     @DeskState private var query = ""
+    @DeskState private var debouncedQuery = ""
+    @DeskState private var visibleLimit = DeskPaging.pickerPageSize
     @DeskState private var open = false
     @DeskState private var creating = false
-    @DeskState private var newKind: CompanyKind = .vendor
+    @DeskState private var newKind: CompanyKind = .other
     @FocusState private var focused: Bool
 
     private var trimmedQuery: String {
@@ -442,24 +499,25 @@ struct CompanySearchPicker: View {
         model.companies.first { $0.id == companyID }?.name ?? placeholder
     }
 
+    private var page: DirectoryPage<Company> {
+        model.companyPage(
+            query: debouncedQuery,
+            offset: 0,
+            limit: visibleLimit,
+            alphabetical: true
+        )
+    }
+
     private var matches: [Company] {
-        let sorted = model.companies.sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-        }
-        let needle = trimmedQuery
-        guard !needle.isEmpty else { return sorted }
-        return sorted.filter { company in
-            company.name.localizedCaseInsensitiveContains(needle)
-                || company.kind.title.localizedCaseInsensitiveContains(needle)
-        }
+        page.items
     }
 
     private var hasExactMatch: Bool {
-        matches.contains { $0.name.caseInsensitiveCompare(trimmedQuery) == .orderedSame }
+        model.hasCompany(named: trimmedQuery)
     }
 
     private var listHeight: CGFloat {
-        let rows = max(matches.count + (trimmedQuery.isEmpty ? 1 : 0), 1)
+        let rows = max(matches.count + (trimmedQuery.isEmpty ? 1 : 0) + (page.hasMore ? 1 : 0), 1)
         return min(CGFloat(rows) * 26 + 8, 150)
     }
 
@@ -474,12 +532,15 @@ struct CompanySearchPicker: View {
                     if isFocused {
                         open = true
                         query = ""
+                        debouncedQuery = ""
+                        visibleLimit = DeskPaging.pickerPageSize
                         creating = false
                     } else {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                             if !focused, !creating {
                                 open = false
                                 query = ""
+                                debouncedQuery = ""
                             }
                         }
                     }
@@ -488,7 +549,15 @@ struct CompanySearchPicker: View {
                     open = false
                     creating = false
                     query = ""
+                    debouncedQuery = ""
                     focused = false
+                }
+                .task(id: query) {
+                    guard query != debouncedQuery else { return }
+                    try? await Task.sleep(nanoseconds: 180_000_000)
+                    guard !Task.isCancelled else { return }
+                    debouncedQuery = query
+                    visibleLimit = DeskPaging.pickerPageSize
                 }
             if open {
                 dropdown
@@ -512,7 +581,20 @@ struct CompanySearchPicker: View {
                         }
                         .accessibilityIdentifier("\(prefix)-company-option-\(company.id)")
                     }
-                    if matches.isEmpty, !trimmedQuery.isEmpty {
+                    if page.hasMore {
+                        HStack {
+                            Spacer()
+                            ProgressView()
+                                .controlSize(.small)
+                            Spacer()
+                        }
+                        .padding(.vertical, 4)
+                        .onAppear {
+                            visibleLimit += DeskPaging.pickerPageSize
+                        }
+                        .accessibilityIdentifier("\(prefix)-company-load-more")
+                    }
+                    if matches.isEmpty, !trimmedQuery.isEmpty, !page.hasMore {
                         Text("Совпадений нет")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -630,7 +712,7 @@ struct SearchableOptionField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField("", text: $query, prompt: Text(placeholder))
+            TextField("", text: $query, prompt: Text(LocalizedStringKey(placeholder)))
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 220)
                 .focused($focused)
@@ -708,7 +790,9 @@ enum CompanyFieldsForm {
         phone: Binding<String>,
         note: Binding<String>,
         prefix: String,
-        noteLines: ClosedRange<Int>
+        noteLines: ClosedRange<Int>,
+        emailError: String? = nil,
+        phoneError: String? = nil
     ) -> some View {
         TextField("Название", text: name)
             .accessibilityIdentifier("\(prefix)-name")
@@ -720,8 +804,22 @@ enum CompanyFieldsForm {
         .accessibilityIdentifier("\(prefix)-kind")
         TextField("Почта", text: email)
             .accessibilityIdentifier("\(prefix)-email")
+        if let emailError {
+            Text(emailError)
+                .font(.caption)
+                .foregroundStyle(Color(nsColor: .systemRed))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("\(prefix)-email-error")
+        }
         TextField("Телефон", text: phone)
             .accessibilityIdentifier("\(prefix)-phone")
+        if let phoneError {
+            Text(phoneError)
+                .font(.caption)
+                .foregroundStyle(Color(nsColor: .systemRed))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("\(prefix)-phone-error")
+        }
         TextField("Заметка", text: note, axis: .vertical)
             .lineLimit(noteLines)
             .accessibilityIdentifier("\(prefix)-note")

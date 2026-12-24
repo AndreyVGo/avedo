@@ -107,13 +107,18 @@ public final class DeskModel: ObservableObject {
     @Published public var query: String {
         didSet {
             queryTextCache = Self.normalizedQuery(query)
-            if ready { refreshMemory() }
+            if ready {
+                refreshMemory()
+                refreshEmbeddingSearch()
+            }
         }
     }
     @Published public var showManage: Bool { didSet { persistPlace() } }
     @Published public var showProject: Bool { didSet { persistPlace() } }
     @Published public var showMoneySection: Bool { didSet { persistPlace() } }
     @Published public var showClosed: Bool { didSet { persistPlace() } }
+    @Published public var hiddenSections: Set<Section> { didSet { persistPlace() } }
+    @Published public var taskFields: [TaskFieldDefinition] { didSet { persistPlace() } }
     @Published public internal(set) var storageNote: String?
     @Published public var cards: [WorkCard] {
         didSet {
@@ -121,6 +126,7 @@ public final class DeskModel: ObservableObject {
             if oldValue != cards, remindersSuppressAutoSync == 0 {
                 scheduleRemindersSync(reason: .localChange)
             }
+            scheduleEmbeddingIndexRefreshIfNeeded()
         }
     }
     @Published public var decisions: [Decision] { didSet { decisionsVersion += 1 } }
@@ -154,8 +160,9 @@ public final class DeskModel: ObservableObject {
     @Published public var commands: [AgentCommand] { didSet { persistPlace() } }
     @Published public var editingCommandID: String?
     @Published public var agentChoice = false
-    @Published public var embeddingProvider: EmbeddingProvider { didSet { persistPlace() } }
-    @Published public var embeddingName: String { didSet { persistPlace() } }
+    @Published public var embeddingProvider: EmbeddingProvider { didSet { persistPlace(); embeddingChoiceChanged() } }
+    @Published public var embeddingName: String { didSet { persistPlace(); embeddingChoiceChanged() } }
+    @Published public var embeddingBaseURL: String { didSet { persistPlace(); embeddingChoiceChanged() } }
     @Published public var mailAccountOrder: [String] { didSet { persistPlace() } }
     @Published public var mailMailboxOrder: [String] { didSet { persistPlace() } }
     @Published public var mailCollapsedAccounts: [String] { didSet { persistPlace() } }
@@ -180,6 +187,12 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var taskWindowToken = 0
     @Published public internal(set) var calendarDay: Date
     @Published public internal(set) var calendarLink = CalendarLink.notConnected
+    /// Причина, по которой события не видны; `nil` — календарь подключён и прочитан.
+    @Published public internal(set) var calendarIssue: CalendarIssue?
+    /// Время последнего удачного чтения выбранного дня.
+    @Published public internal(set) var calendarLastLoaded: Date?
+    /// Идёт проверка доступа и чтение: раздел показывает «Проверяю календарь…».
+    @Published public internal(set) var calendarChecking = false
     @Published public internal(set) var planEvents: [DeskEvent] = [] { didSet { planEventsVersion += 1 } }
 
     public internal(set) var planDay: Date?
@@ -190,6 +203,17 @@ public final class DeskModel: ObservableObject {
     var mailLinkVersion = 0
     var mailProjectionCache: MailProjectionCacheEntry?
     @Published public internal(set) var mailNote: String?
+    /// Причина, по которой письма не показаны; показывается владельцу дословно.
+    @Published public internal(set) var mailIssue: MailIssue?
+    /// Время последней удачной загрузки писем.
+    @Published public internal(set) var mailLastLoaded: Date?
+    /// Идёт проверка подключения или чтение почты.
+    @Published public internal(set) var mailChecking = false
+    /// Автоматически индексировать тела писем после загрузки ящика.
+    @Published public var mailAutoIndexEnabled = UserDefaults.standard.bool(forKey: DeskModel.mailAutoIndexKey) {
+        didSet { UserDefaults.standard.set(mailAutoIndexEnabled, forKey: DeskModel.mailAutoIndexKey) }
+    }
+    public static let mailAutoIndexKey = "avedo.mail.autoIndex"
     @Published public var taskLetterNotice: String?
     @Published public var taskNoteNotice: String?
     var notesOpenTask: Task<Void, Never>?
@@ -200,7 +224,9 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var pendingSend: DeskOutgoing?
     @Published public internal(set) var mailSignatures: [DeskSignature] = []
     @Published public internal(set) var mailBodies: [String: String] = [:]
-    @Published public internal(set) var mailIndexEntries: [String: MailIndexEntry] = [:]
+    @Published public internal(set) var mailIndexEntries: [String: MailIndexEntry] = [:] {
+        didSet { scheduleEmbeddingIndexRefreshIfNeeded() }
+    }
     public let mailIndexProgress = MailIndexProgress()
     public var mailIndexDone: Int { mailIndexProgress.done }
     public var mailIndexTotal: Int { mailIndexProgress.total }
@@ -211,7 +237,9 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var notesNote: DeskNoteBody?
     @Published public internal(set) var notesNoteLoading = false
     @Published public internal(set) var notesNoteNotice: String?
-    @Published public internal(set) var notesIndexEntries: [String: NotesIndexEntry] = [:]
+    @Published public internal(set) var notesIndexEntries: [String: NotesIndexEntry] = [:] {
+        didSet { scheduleEmbeddingIndexRefreshIfNeeded() }
+    }
     @Published public internal(set) var notesSelectedID: String?
     @Published public internal(set) var notesLoading = false
     @Published public internal(set) var notesLoadedAt: Date?
@@ -225,6 +253,17 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var notesIndexTotal = 0
     @Published public internal(set) var notesIndexRunning = false
     @Published public internal(set) var notesIndexNotice: String?
+    @Published public internal(set) var notesOpenReaderToken = 0
+    @Published public internal(set) var embeddingIndexReady = false
+    @Published public internal(set) var embeddingIndexCount = 0
+    @Published public internal(set) var embeddingIndexBuiltAt: Date?
+    @Published public internal(set) var embeddingIndexRunning = false
+    @Published public internal(set) var embeddingIndexDone = 0
+    @Published public internal(set) var embeddingIndexTotal = 0
+    @Published public internal(set) var embeddingIndexNotice: String?
+    @Published public internal(set) var semanticHits: [SemanticHit] = []
+    @Published public internal(set) var semanticNotice: String?
+    @Published public internal(set) var semanticMailIDs: Set<String> = []
     @Published public internal(set) var remindersStatus = RemindersStatus.idle
     @Published public internal(set) var remindersNotice: String?
     @Published public internal(set) var remindersSyncing = false
@@ -275,6 +314,22 @@ public final class DeskModel: ObservableObject {
     var store: DeskStoring?
     var memory: (any MemoryStoring)?
     var channel: (any ChannelStoring)?
+    var embeddingCalculator: (any EmbeddingCalculating)?
+    var embeddingIndex: EmbeddingIndex?
+    var embeddingIndexLoaded = false
+    var embeddingIndexFileURL: URL?
+    var embeddingIndexTask: Task<Void, Never>?
+    var embeddingBackgroundTask: Task<Void, Never>?
+    var embeddingBackgroundDebounce: TimeInterval = 2.0
+    var embeddingBackgroundUpdatesEnabled = false
+    var embeddingIndexRefreshPending = false
+    var lastEmbeddingBackgroundActivation = Date.distantPast
+    var semanticSearchTask: Task<Void, Never>?
+    var semanticGeneration = 0
+    var semanticTaskIDs: Set<String> = []
+    var semanticMailTask: Task<Void, Never>?
+    var semanticMailGeneration = 0
+    var semanticMailQueryKey = ""
     var cardsDerivedCache: CardsDerived?
     var decisionsDerivedCache: DecisionsDerived?
     var cardIndexCache: CardIndex?
@@ -327,6 +382,7 @@ public final class DeskModel: ObservableObject {
     var artifactsSearch: (any ArtifactSearching)?
     var artifactsMapLoaded = false
     var artifactsSearchGeneration = 0
+    var artifactSpaceCache: ArtifactSpaceCache?
     var remindersToken = 0
     /// Автосинхронизация по триггерам; ручной `syncReminders()` работает всегда.
     public var remindersAutoSyncEnabled = true
@@ -436,6 +492,8 @@ public final class DeskModel: ObservableObject {
         self.showProject = snapshot.settings.showProject
         self.showMoneySection = snapshot.settings.showMoney
         self.showClosed = snapshot.settings.showClosed
+        self.hiddenSections = snapshot.settings.hiddenSections
+        self.taskFields = snapshot.settings.taskFields
         self.cards = snapshot.cards
         self.decisions = snapshot.decisions
         self.tree = snapshot.tree
@@ -453,6 +511,7 @@ public final class DeskModel: ObservableObject {
         self.commands = snapshot.settings.commands
         self.embeddingProvider = snapshot.settings.embedding.provider
         self.embeddingName = snapshot.settings.embedding.name
+        self.embeddingBaseURL = snapshot.settings.embedding.baseURL
         self.mailAccountOrder = snapshot.settings.mailAccountOrder
         self.mailMailboxOrder = snapshot.settings.mailMailboxOrder
         self.mailCollapsedAccounts = snapshot.settings.mailCollapsedAccounts
@@ -518,6 +577,25 @@ public final class DeskModel: ObservableObject {
         lastSearchQuery = nil
     }
 
+    public func use(_ calculator: any EmbeddingCalculating) {
+        embeddingCalculator = calculator
+        refreshEmbeddingSearch()
+    }
+
+    func embeddingChoiceChanged() {
+        embeddingIndexReady = embeddingIndex?.isCurrent(for: embeddingChoice) ?? false
+        semanticHits = []
+        semanticNotice = nil
+        if !semanticTaskIDs.isEmpty {
+            semanticTaskIDs = []
+            cardsDerivedCache = nil
+        }
+        refreshEmbeddingSearch()
+        if embeddingIndexReady {
+            scheduleEmbeddingIndexRefreshIfNeeded()
+        }
+    }
+
     public func use(_ calendar: any CalendarStoring) {
         calendarStore = calendar
         if place.section == .calendar {
@@ -546,7 +624,26 @@ public final class DeskModel: ObservableObject {
         waitingItems()
     }
 
+    public func isSectionVisible(_ section: Section) -> Bool {
+        !hiddenSections.contains(section) || !section.canHide
+    }
+
+    public func setSectionVisible(_ section: Section, _ visible: Bool) {
+        guard section.canHide else { return }
+        if visible {
+            hiddenSections.remove(section)
+        } else {
+            hiddenSections.insert(section)
+            if place.section == section {
+                place.section = .today
+                resetScreenSelection()
+            }
+        }
+        persistPlace()
+    }
+
     public func show(section: Section) {
+        guard isSectionVisible(section) else { return }
         place.section = section
         resetScreenSelection()
         persistPlace()
@@ -568,6 +665,9 @@ public final class DeskModel: ObservableObject {
         }
         if section == .people {
             requestContactsAccessIfNeeded()
+        }
+        if section == .artifacts {
+            loadArtifactsMapIfNeeded()
         }
     }
 

@@ -6,8 +6,8 @@ public enum ChannelKind: String, Equatable, Sendable {
 
     public var title: String {
         switch self {
-        case .mail: "Письмо"
-        case .teams: "Чат"
+        case .mail: deskLocalized("Письмо")
+        case .teams: deskLocalized("Чат")
         }
     }
 }

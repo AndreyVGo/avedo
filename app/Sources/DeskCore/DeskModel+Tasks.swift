@@ -159,6 +159,81 @@ extension DeskModel {
         persist()
     }
 
+    // MARK: - Пользовательские поля задачи
+
+    @discardableResult
+    public func addTaskField(
+        title: String,
+        kind: TaskCustomFieldKind,
+        options: [String] = []
+    ) -> String? {
+        guard let name = trimmedNonEmpty(title) else { return nil }
+        let id = nextID(prefix: "F", taken: Set(taskFields.map(\.id)))
+        var cleanOptions: [String] = []
+        if kind == .choice {
+            var seen: Set<String> = []
+            for raw in options {
+                guard let option = trimmedNonEmpty(raw), seen.insert(option).inserted else { continue }
+                cleanOptions.append(option)
+            }
+            guard !cleanOptions.isEmpty else { return nil }
+        }
+        taskFields.append(TaskFieldDefinition(id: id, title: name, kind: kind, options: cleanOptions))
+        return id
+    }
+
+    public func updateTaskField(_ field: TaskFieldDefinition) {
+        guard let index = taskFields.firstIndex(where: { $0.id == field.id }),
+              let title = trimmedNonEmpty(field.title) else { return }
+        var next = field
+        next.title = title
+        if next.kind == .choice {
+            var seen: Set<String> = []
+            next.options = field.options.compactMap { trimmedNonEmpty($0) }.filter { seen.insert($0).inserted }
+        } else {
+            next.options = []
+        }
+        taskFields[index] = next
+    }
+
+    /// Сколько задач содержат непустое значение этого поля.
+    public func taskFieldUsageCount(_ id: String) -> Int {
+        cards.filter { !($0.customFields[id] ?? "").isEmpty }.count
+    }
+
+    /// Удаляет поле из всех задач вместе с заполненными значениями.
+    public func removeTaskField(_ id: String) {
+        guard taskFields.contains(where: { $0.id == id }) else { return }
+        taskFields.removeAll { $0.id == id }
+        if cards.contains(where: { $0.customFields[id] != nil }) {
+            cards = cards.map { card in
+                var next = card
+                next.customFields.removeValue(forKey: id)
+                return next
+            }
+        }
+        persist()
+    }
+
+    /// Записывает значение, только если оно соответствует типу поля.
+    /// Возвращает false при неверном типе или отсутствующем поле.
+    @discardableResult
+    public func setTaskFieldValue(_ cardID: String, fieldID: String, value: String) -> Bool {
+        guard card(cardID) != nil,
+              let field = taskFields.first(where: { $0.id == fieldID }) else { return false }
+        guard field.validationError(for: value) == nil else { return false }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stored = (field.kind == .text || field.kind == .longText) && !trimmed.isEmpty ? value : trimmed
+        updateCard(cardID) { card in
+            if stored.isEmpty {
+                card.customFields.removeValue(forKey: fieldID)
+            } else {
+                card.customFields[fieldID] = stored
+            }
+        }
+        return true
+    }
+
     public func toggleExpanded(_ id: String) {
         if expanded.contains(id) {
             expanded.remove(id)
@@ -202,7 +277,7 @@ extension DeskModel {
     }
 
     public var embeddingChoice: EmbeddingChoice {
-        EmbeddingChoice(provider: embeddingProvider, name: embeddingName)
+        EmbeddingChoice(provider: embeddingProvider, name: embeddingName, baseURL: embeddingBaseURL)
     }
 
     public func boardCards(in column: WorkColumn) -> [WorkCard] {
@@ -214,7 +289,7 @@ extension DeskModel {
     }
 
     public func matrixCards(in quadrant: Int) -> [WorkCard] {
-        cardsDerived().byQuadrant[quadrant] ?? []
+        (cardsDerived().byQuadrant[quadrant] ?? []).filter { $0.column != .done }
     }
 
     public func todayCards() -> [WorkCard] {

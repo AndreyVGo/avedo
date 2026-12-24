@@ -21,6 +21,7 @@ enum WindowCounts {
         case .calendar: Color(nsColor: .systemRed)
         case .mail: Color(nsColor: .systemIndigo)
         case .notes: Color(nsColor: .systemMint)
+        case .artifacts: Color(nsColor: .systemPurple)
         }
     }
 
@@ -58,6 +59,8 @@ enum WindowCounts {
                 return picture.notes.count
             }
             return 0
+        case .artifacts:
+            return model.artifactSpace.allCount
         }
     }
 

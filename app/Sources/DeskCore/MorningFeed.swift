@@ -85,9 +85,9 @@ public struct MorningBlock: Equatable, Identifiable, Sendable {
     public var statusText: String? {
         switch state {
         case .disconnected:
-            "источник не подключён"
+            deskLocalized("источник не подключён")
         case .notCalculated:
-            "не рассчитано"
+            deskLocalized("не рассчитано")
         case .empty(let text):
             text
         case .facts:

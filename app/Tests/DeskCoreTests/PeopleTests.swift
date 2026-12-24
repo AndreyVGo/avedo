@@ -29,7 +29,7 @@ struct PeopleTests {
         #expect(Set(model.people(of: .customer).map(\.id)) == ["e"])
         #expect(Set(model.people(of: .personal).map(\.id)) == ["f"])
         #expect(Set(model.people(of: .other).map(\.id)) == ["g"])
-        #expect(Set(model.responsiblePeople.map(\.id)) == ["a", "b", "c"])
+        #expect(Set(model.responsiblePeople.map(\.id)) == ["a", "b", "c", "d", "e", "f", "g"])
         #expect(Set(model.customerPeople.map(\.id)) == ["e"])
     }
 

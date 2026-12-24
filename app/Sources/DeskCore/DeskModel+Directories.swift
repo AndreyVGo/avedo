@@ -24,6 +24,82 @@ extension DeskModel {
         contractIndex().byID[id]
     }
 
+    public func companyPage(
+        query: String = "",
+        kind: CompanyKind? = nil,
+        offset: Int = 0,
+        limit: Int = DeskPaging.listPageSize,
+        alphabetical: Bool = false
+    ) -> DirectoryPage<Company> {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var filtered = companies.filter { company in
+            guard kind == nil || company.kind == kind else { return false }
+            guard !needle.isEmpty else { return true }
+            return company.name.localizedCaseInsensitiveContains(needle)
+                || company.kind.title.localizedCaseInsensitiveContains(needle)
+                || (company.email?.localizedCaseInsensitiveContains(needle) ?? false)
+                || (company.phone?.localizedCaseInsensitiveContains(needle) ?? false)
+        }
+        if alphabetical {
+            filtered.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+        return pageSlice(filtered, offset: offset, limit: limit)
+    }
+
+    public func personPage(
+        query: String = "",
+        kind: PersonKind? = nil,
+        offset: Int = 0,
+        limit: Int = DeskPaging.listPageSize
+    ) -> DirectoryPage<Person> {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtered = people.filter { person in
+            guard kind == nil || person.kind == kind else { return false }
+            guard !needle.isEmpty else { return true }
+            let company = person.companyID.flatMap { company($0) }
+            let noCompany = company == nil && "без компании".localizedCaseInsensitiveContains(needle)
+            return person.name.localizedCaseInsensitiveContains(needle)
+                || person.kind.title.localizedCaseInsensitiveContains(needle)
+                || (company?.name.localizedCaseInsensitiveContains(needle) ?? false)
+                || noCompany
+        }
+        return pageSlice(filtered, offset: offset, limit: limit)
+    }
+
+    public func contractPage(
+        query: String = "",
+        offset: Int = 0,
+        limit: Int = DeskPaging.listPageSize
+    ) -> DirectoryPage<ContractNode> {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtered = contracts.filter { node in
+            guard !needle.isEmpty else { return true }
+            if node.title.localizedCaseInsensitiveContains(needle) { return true }
+            return node.participants.contains { participant in
+                projectParticipantName(participant)?.localizedCaseInsensitiveContains(needle) ?? false
+            }
+        }
+        return pageSlice(filtered, offset: offset, limit: limit)
+    }
+
+    public func hasCompany(named name: String) -> Bool {
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return false }
+        return companies.contains { $0.name.caseInsensitiveCompare(key) == .orderedSame }
+    }
+
+    private func pageSlice<Item>(_ all: [Item], offset: Int, limit: Int) -> DirectoryPage<Item> {
+        let safeOffset = max(0, offset)
+        let safeLimit = max(1, limit)
+        let start = min(safeOffset, all.count)
+        let end = min(start + safeLimit, all.count)
+        return DirectoryPage(
+            items: Array(all[start..<end]),
+            total: all.count,
+            hasMore: end < all.count
+        )
+    }
+
     public func contractCard(_ id: String) -> ContractNode? {
         contractNode(id)
     }
@@ -48,6 +124,133 @@ extension DeskModel {
         guard contractNode(id)?.companyID != value else { return }
         contracts = updatingContractNode(contracts, id: id) { $0.companyID = value }
         persist()
+    }
+
+    @discardableResult
+    public func updateContract(
+        _ id: String,
+        title rawTitle: String,
+        participants rawParticipants: [ProjectParticipant]
+    ) -> Bool {
+        guard let title = trimmedNonEmpty(rawTitle), contractNode(id)?.kind == .contract else { return false }
+        let participants = cleanedProjectParticipants(rawParticipants)
+        guard contractNode(id)?.title != title || contractNode(id)?.participants != participants else { return false }
+        contracts = updatingContractNode(contracts, id: id) { node in
+            node.title = title
+            node.participants = participants
+        }
+        persist()
+        return true
+    }
+
+    /// Добавляет участника в проект; контакт с компанией автоматически добавляет
+    /// компанию, если её ещё нет. Дубликаты не добавляются.
+    @discardableResult
+    public func addProjectParticipant(
+        projectID: String,
+        kind: ProjectParticipant.EntityKind,
+        entityID: String,
+        role: ProjectRole? = nil
+    ) -> Bool {
+        guard contractNode(projectID)?.kind == .contract, let node = contractNode(projectID) else { return false }
+        var next = node.participants
+        let exists = next.contains { $0.kind == kind && $0.entityID == entityID }
+        var added = false
+        if !exists, let participant = cleanedProjectParticipants([
+            ProjectParticipant(kind: kind, entityID: entityID, role: role ?? defaultProjectRole(kind: kind, entityID: entityID))
+        ]).first {
+            next.append(participant)
+            added = true
+        }
+        if kind == .person,
+           let person = people.first(where: { $0.id == entityID }),
+           let companyID = person.companyID,
+           !next.contains(where: { $0.kind == .company && $0.entityID == companyID }),
+           let company = cleanedProjectParticipants([
+               ProjectParticipant(kind: .company, entityID: companyID, role: .defaultRole(for: companyKind(companyID)))
+           ]).first {
+            next.append(company)
+            added = true
+        }
+        guard added else { return false }
+        contracts = updatingContractNode(contracts, id: projectID) { $0.participants = next }
+        persist()
+        return true
+    }
+
+    @discardableResult
+    public func setProjectParticipantRole(
+        projectID: String,
+        participantID: String,
+        role: ProjectRole
+    ) -> Bool {
+        guard let node = contractNode(projectID), node.kind == .contract,
+              let index = node.participants.firstIndex(where: { $0.id == participantID }) else { return false }
+        let participant = node.participants[index]
+        guard ProjectRole.allowed(for: participant.kind).contains(role),
+              participant.role != role else { return false }
+        contracts = updatingContractNode(contracts, id: projectID) { $0.participants[index].role = role }
+        persist()
+        return true
+    }
+
+    @discardableResult
+    public func removeProjectParticipant(projectID: String, participantID: String) -> Bool {
+        guard let node = contractNode(projectID), node.kind == .contract,
+              node.participants.contains(where: { $0.id == participantID }) else { return false }
+        contracts = updatingContractNode(contracts, id: projectID) {
+            $0.participants.removeAll { $0.id == participantID }
+        }
+        persist()
+        return true
+    }
+
+    public func projectParticipantName(_ participant: ProjectParticipant) -> String? {
+        switch participant.kind {
+        case .company: company(participant.entityID)?.name
+        case .person: people.first { $0.id == participant.entityID }?.name
+        }
+    }
+
+    /// Сводка для списка проектов: первый заказчик (или первый участник) и «+N».
+    public func projectParticipantSummary(_ node: ContractNode) -> String {
+        let entries = node.participants.compactMap { participant -> (ProjectParticipant, String)? in
+            guard let name = projectParticipantName(participant) else { return nil }
+            return (participant, name)
+        }
+        guard let first = entries.first(where: { $0.0.role == .customer }) ?? entries.first else {
+            return deskLocalized("Без участников")
+        }
+        let rest = entries.count - 1
+        return rest > 0 ? "\(first.1) +\(rest)" : first.1
+    }
+
+    private func defaultProjectRole(kind: ProjectParticipant.EntityKind, entityID: String) -> ProjectRole {
+        switch kind {
+        case .company: .defaultRole(for: companyKind(entityID))
+        case .person: .defaultRole(for: people.first { $0.id == entityID }?.kind ?? .other)
+        }
+    }
+
+    private func companyKind(_ id: String) -> CompanyKind {
+        company(id)?.kind ?? .other
+    }
+
+    private func cleanedProjectParticipants(_ raw: [ProjectParticipant]) -> [ProjectParticipant] {
+        var seen = Set<String>()
+        var result: [ProjectParticipant] = []
+        for participant in raw {
+            let exists: Bool
+            switch participant.kind {
+            case .company: exists = companies.contains { $0.id == participant.entityID }
+            case .person: exists = people.contains { $0.id == participant.entityID }
+            }
+            guard exists,
+                  ProjectRole.allowed(for: participant.kind).contains(participant.role),
+                  seen.insert(participant.id).inserted else { continue }
+            result.append(participant)
+        }
+        return result
     }
 
     public func company(_ id: String) -> Company? {
@@ -108,11 +311,24 @@ extension DeskModel {
             kind: kind,
             email: cleanPersonText(email),
             phone: cleanPersonText(phone),
-            note: cleanPersonText(note)
+            note: cleanPersonText(note),
+            avatar: companies[index].avatar
         )
         guard updated != companies[index] else { return }
         var next = companies
         next[index] = updated
+        companies = next
+        persist()
+    }
+
+    public func setCompanyAvatar(_ id: String, avatar: String?) {
+        guard let index = companies.firstIndex(where: { $0.id == id }) else { return }
+        var copy = companies[index]
+        copy.avatar = avatar?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if copy.avatar?.isEmpty == true { copy.avatar = nil }
+        guard copy != companies[index] else { return }
+        var next = companies
+        next[index] = copy
         companies = next
         persist()
     }
@@ -134,7 +350,7 @@ extension DeskModel {
     private func clearingCompany(_ nodes: [ContractNode], id: String) -> [ContractNode] {
         nodes.map { node in
             var copy = node
-            if copy.companyID == id { copy.companyID = nil }
+            copy.participants.removeAll { $0.kind == .company && $0.entityID == id }
             copy.children = clearingCompany(node.children, id: id)
             return copy
         }
@@ -279,11 +495,24 @@ extension DeskModel {
             email: cleanPersonText(email),
             phone: cleanPersonText(phone),
             note: cleanPersonText(note),
-            companyID: cleanCompanyLink(companyID)
+            companyID: cleanCompanyLink(companyID),
+            avatar: people[index].avatar
         )
         guard updated != people[index] else { return }
         var next = people
         next[index] = updated
+        people = next
+        persist()
+    }
+
+    public func setPersonAvatar(_ id: String, avatar: String?) {
+        guard let index = people.firstIndex(where: { $0.id == id }) else { return }
+        var copy = people[index]
+        copy.avatar = avatar?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if copy.avatar?.isEmpty == true { copy.avatar = nil }
+        guard copy != people[index] else { return }
+        var next = people
+        next[index] = copy
         people = next
         persist()
     }

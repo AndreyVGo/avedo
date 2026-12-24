@@ -7,6 +7,7 @@ struct NotesView: View {
     @ObservedObject var model: DeskModel
     @DeskState private var query = ""
     @DeskState private var debouncedQuery = ""
+    @DeskState private var searchResults: [DeskNoteSummary] = []
     @DeskState private var selectedNodeID: String
     @DeskState private var expanded: Set<String> = ["companiesGroup", "projectsGroup"]
     @DeskState private var readerOpen = false
@@ -72,6 +73,11 @@ struct NotesView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             model.flushNotesIndex()
         }
+        .onChange(of: model.notesOpenReaderToken) { _ in
+            if model.notesNote != nil || model.notesSelectedID != nil {
+                readerOpen = true
+            }
+        }
     }
 
     // MARK: - Доступ
@@ -106,9 +112,9 @@ struct NotesView: View {
 
     private var disconnectedHint: String {
         if let notice = model.notesNoteNotice, model.notesHasStore {
-            return "\(notice) Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Заметки."
+            return deskLocalized("\(notice) Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Заметки.")
         }
-        return "Заметки читаются через Apple Events. Разрешите Avedo доступ к «Заметкам»: Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Заметки."
+        return deskLocalized("Заметки читаются через Apple Events. Разрешите Avedo доступ к «Заметкам»: Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Заметки.")
     }
 
     // MARK: - Подключённый раздел
@@ -158,13 +164,6 @@ struct NotesView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("notes-index-notice")
             }
-            Text("Локальный индекс; заметки читаются через Apple Events (доступ: Автоматизация → Avedo → Заметки).")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .accessibilityIdentifier("notes-index-note")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task(id: query) {
@@ -172,6 +171,17 @@ struct NotesView: View {
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled else { return }
             debouncedQuery = query
+        }
+        .task(id: debouncedQuery) {
+            let text = debouncedQuery
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                searchResults = []
+                return
+            }
+            searchResults = model.searchNotes(query: text, folderID: nil)
+            let merged = await model.hybridSearchNotes(query: text, folderID: nil)
+            guard !Task.isCancelled, debouncedQuery == text else { return }
+            searchResults = merged
         }
         .onAppear {
             model.loadNotes()
@@ -563,8 +573,7 @@ struct NotesView: View {
     private func emptyNodeState(_ node: NotesWikiNode) -> some View {
         if node.kind.isEntity {
             DeskPlaceholder(
-                title: "Заметок пока нет",
-                message: "Папка в «Заметках» создастся при первой заметке."
+                title: "Заметок пока нет"
             )
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
@@ -574,7 +583,7 @@ struct NotesView: View {
                 Text("Заметок нет")
                     .foregroundStyle(.secondary)
                 if model.notesIndexEntries.isEmpty {
-                    Text("Нет проиндексированных заметок — откройте заметку, чтобы искать по тексту.")
+                    Text("Нет проиндексированных заметок.")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -590,7 +599,7 @@ struct NotesView: View {
 
     private var searchResultsPane: some View {
         let needle = debouncedQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let results = model.searchNotes(query: debouncedQuery, folderID: nil)
+        let results = searchResults
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Поиск: \(needle)")
@@ -611,7 +620,7 @@ struct NotesView: View {
                     Text("Ничего не найдено")
                         .foregroundStyle(.secondary)
                     if model.notesIndexEntries.isEmpty {
-                        Text("Нет проиндексированных заметок — откройте заметку, чтобы искать по тексту.")
+                        Text("Нет проиндексированных заметок.")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -849,7 +858,7 @@ struct NotesView: View {
             let count = max(body.attachments, items.count)
             let locked = isProtected(body)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Вложения (\(count))")
+                Text(String(format: deskLocalized("Вложения (%d)"), count))
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.secondary)
                 if locked {
@@ -858,10 +867,7 @@ struct NotesView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if items.isEmpty {
-                    Text("Список вложений появится после открытия заметки в «Заметках».")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    EmptyView()
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(items.enumerated()), id: \.offset) { index, item in
@@ -869,10 +875,6 @@ struct NotesView: View {
                         }
                     }
                 }
-                Text("Файлы вложений открываются в приложении «Заметки».")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
                 Button {
                     model.showNoteInApp(body.id)
                 } label: {
@@ -941,11 +943,11 @@ struct NotesView: View {
         Button {
             model.open(card.id)
         } label: {
-            Text("\(card.id) · \(card.title)")
+            Text(card.title)
                 .lineLimit(1)
         }
         .buttonStyle(.link)
-        .help("Открыть задачу \(card.id)")
+        .help("Открыть задачу «\(card.title)»")
         .accessibilityIdentifier("notes-linked-task-\(card.id)")
     }
 
@@ -1195,12 +1197,6 @@ struct NotesView: View {
                     }
                 }
                 .accessibilityIdentifier("notes-create-folder")
-            } else {
-                Text("Заметка появится в папке «\(createEntity?.title ?? "")». Папка в «Заметках» создастся при необходимости.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("notes-create-hint")
             }
             HStack {
                 Spacer(minLength: 0)
@@ -1255,11 +1251,6 @@ struct NotesView: View {
                 .frame(minHeight: 220)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
                 .accessibilityIdentifier("notes-edit-body")
-            Text("Текст сохраняется простым текстом. Если текст не менялся, оформление и вложения заметки сохранятся.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("notes-edit-note")
             HStack {
                 Spacer(minLength: 0)
                 Button("Отмена") {
@@ -1421,19 +1412,19 @@ struct NotesView: View {
     private func kindLabel(for node: NotesWikiNode) -> String {
         switch node.kind {
         case .all:
-            return "Все заметки"
+            return deskLocalized("Все заметки")
         case .unlinked:
-            return "Без привязки"
+            return deskLocalized("Без привязки")
         case .otherFolders:
-            return "Другие папки Notes"
+            return deskLocalized("Другие папки Notes")
         case .otherFolder:
-            return "Папка «Заметок»"
+            return deskLocalized("Папка «Заметок»")
         case .companiesGroup, .projectsGroup, .contractsGroup, .orphanContractsGroup:
-            return "Раздел"
+            return deskLocalized("Раздел")
         case .company:
-            return "Компания"
+            return deskLocalized("Компания")
         case .contract:
-            return "Проект"
+            return deskLocalized("Проект")
         case .childGroup(let kind):
             return NotesWiki.childGroupTitle(kind)
         case .contractChild:
@@ -1445,7 +1436,7 @@ struct NotesView: View {
             case .contract, .none: return "Документ"
             }
         case .project:
-            return "Проект"
+            return deskLocalized("Проект")
         case .treeNode(let kind):
             switch kind {
             case .project: return "Проект"
@@ -1670,9 +1661,6 @@ private struct NotesTaskPicker: View {
                 Text(card.title)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(card.id)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
                     Text(card.column.title)
                         .font(.caption)
                         .foregroundStyle(.secondary)

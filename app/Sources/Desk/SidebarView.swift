@@ -19,23 +19,36 @@ struct SidebarView: View {
                         ],
                         spacing: 6
                     ) {
-                        ForEach(Self.primarySections) { section in
+                        ForEach(Self.primarySections.filter { model.isSectionVisible($0) }) { section in
                             sectionRow(section)
                         }
                     }
                     .padding(.horizontal, 2)
                 }
-                sectionGroup("Знания") {
-                    sectionRow(.notes)
-                }
-                sectionGroup("Справочники") {
-                    ForEach(Self.directorySections) { section in
-                        sectionRow(section)
+                if model.isSectionVisible(.notes) || model.isSectionVisible(.artifacts) {
+                    sectionGroup("Знания") {
+                        if model.isSectionVisible(.notes) {
+                            sectionRow(.notes)
+                        }
+                        if model.isSectionVisible(.artifacts) {
+                            sectionRow(.artifacts)
+                        }
                     }
                 }
-                sectionGroup("Служебное") {
-                    ForEach(Self.serviceSections) { section in
-                        sectionRow(section)
+                let visibleDirectories = Self.directorySections.filter { model.isSectionVisible($0) }
+                if !visibleDirectories.isEmpty {
+                    sectionGroup("Справочники") {
+                        ForEach(visibleDirectories) { section in
+                            sectionRow(section)
+                        }
+                    }
+                }
+                let visibleService = Self.serviceSections.filter { model.isSectionVisible($0) }
+                if !visibleService.isEmpty {
+                    sectionGroup("Служебное") {
+                        ForEach(visibleService) { section in
+                            sectionRow(section)
+                        }
                     }
                 }
                 Divider()
@@ -61,7 +74,7 @@ struct SidebarView: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
@@ -141,7 +154,7 @@ struct SidebarView: View {
 
     private func waitingKicker(_ item: WaitingItem) -> String {
         if let card = model.card(item.id) {
-            return "\(card.id) · \(card.column.title)"
+            return card.column.title
         }
         if let decision = model.decision(item.id) {
             return model.answers[decision.id] == nil ? decision.kind : "Решено"
@@ -191,7 +204,6 @@ private struct SidebarSectionButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(section.title)
         .accessibilityLabel(section.title)
         .accessibilityIdentifier("section-\(section.rawValue)")
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -220,6 +232,7 @@ private struct SidebarSectionButton: View {
         case .calendar: "calendar"
         case .mail: "envelope"
         case .notes: "note.text"
+        case .artifacts: "paperclip"
         }
     }
 }

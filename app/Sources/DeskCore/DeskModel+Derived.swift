@@ -179,7 +179,7 @@ extension DeskModel {
         for card in cards {
             if !needle.isEmpty {
                 let text = (card.id + " " + card.title).lowercased()
-                if !text.contains(needle) { continue }
+                if !text.contains(needle), !semanticTaskIDs.contains(card.id) { continue }
             }
             filtered.append(card)
             byColumn[card.column, default: []].append(card)
@@ -437,8 +437,9 @@ extension DeskModel {
         }
         var contractCounts: [String: Int] = [:]
         for node in contracts {
-            guard let id = node.companyID else { continue }
-            contractCounts[id, default: 0] += 1
+            for id in Set(node.participants.filter { $0.kind == .company }.map(\.entityID)) {
+                contractCounts[id, default: 0] += 1
+            }
         }
         let counts = CompanyCounts(people: peopleCounts, contracts: contractCounts)
         companyCountsCache = CompanyCountsCacheEntry(
@@ -468,8 +469,9 @@ extension DeskModel {
         }
         var map: [String: [ContractNode]] = [:]
         for node in contracts {
-            guard let id = node.companyID else { continue }
-            map[id, default: []].append(node)
+            for id in Set(node.participants.filter { $0.kind == .company }.map(\.entityID)) {
+                map[id, default: []].append(node)
+            }
         }
         contractsByCompanyCache = ContractsByCompanyCacheEntry(version: contractsVersion, map: map)
         return map
@@ -559,7 +561,10 @@ extension DeskModel {
         if let cached = responsiblePeopleCache, cached.version == peopleVersion {
             return cached.people
         }
-        let slice = people.filter { $0.kind == .employee || $0.kind == .contractor }
+        // Ответственного выбираем из любых контактов: синхронизированные из
+        // «Контактов» люди по умолчанию имеют тип «Другое», и раньше они не
+        // попадали в список.
+        let slice = people
         responsiblePeopleCache = PeopleSliceCacheEntry(version: peopleVersion, people: slice)
         return slice
     }
@@ -568,7 +573,8 @@ extension DeskModel {
         if let cached = responsibleNamesCache, cached.version == peopleVersion {
             return cached.names
         }
-        let names = responsiblePeople.map(\.name)
+        var seen = Set<String>()
+        let names = responsiblePeople.map(\.name).filter { !$0.isEmpty && seen.insert($0).inserted }
         responsibleNamesCache = NamesCacheEntry(version: peopleVersion, names: names)
         return names
     }

@@ -59,6 +59,103 @@ public enum CalendarLink: Equatable, Sendable {
     case connected(CalendarDay)
 }
 
+/// Причина, по которой раздел «Календарь» не показывает события.
+/// В отличие от `CalendarLink.notConnected` причина показывается владельцу дословно.
+/// Подключённое состояние выражается `CalendarStatus.connected` и `CalendarLink.connected`.
+public enum CalendarIssue: Equatable, Sendable {
+    /// Полного доступа к календарю нет: пользователь или система запретили чтение (TCC).
+    case denied
+    /// Разрешение ещё не запрашивалось; его выдаст системный диалог по «Подключить календарь».
+    case notDetermined
+    /// Доступ есть, но в «Календаре» нет ни одного календаря.
+    case noCalendars
+    /// Прочий сбой: текст для владельца.
+    case failed(String)
+
+    public var title: String {
+        switch self {
+        case .denied: deskLocalized("Нет доступа к «Календарю»")
+        case .notDetermined: deskLocalized("Календарь не подключён")
+        case .noCalendars: deskLocalized("В Календаре нет календарей")
+        case .failed: deskLocalized("Не удалось прочитать календарь")
+        }
+    }
+
+    public var message: String {
+        switch self {
+        case .denied:
+            return deskLocalized("Разрешите Avedo читать «Календарь»: Системные настройки → Конфиденциальность и безопасность → Календарь → Avedo.")
+        case .notDetermined:
+            return deskLocalized("Нажмите «Подключить календарь» и подтвердите запрос macOS на доступ к «Календарю».")
+        case .noCalendars:
+            return deskLocalized("Добавьте календарь в macOS или подключите аккаунт в «Интернет-аккаунтах» — события появятся здесь.")
+        case .failed(let detail):
+            let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty
+                ? deskLocalized("Повторите проверку. Если ошибка повторяется, проверьте доступ к «Календарю» в системных настройках.")
+                : trimmed
+        }
+    }
+
+    /// Нужно ли предлагать кнопку «Открыть настройки доступа».
+    public var needsAccessSettings: Bool {
+        switch self {
+        case .denied: true
+        case .notDetermined, .noCalendars, .failed: false
+        }
+    }
+
+    /// Относится ли причина к подключению (а не к пустому «Календарю»).
+    public var isConnectionFailure: Bool {
+        switch self {
+        case .noCalendars: false
+        case .denied, .notDetermined, .failed: true
+        }
+    }
+}
+
+/// Результат чтения календаря: либо снимки дней, либо причина, почему их нет.
+public enum CalendarLoadResult: Equatable, Sendable {
+    case days([Date: CalendarDay])
+    case failure(CalendarIssue)
+
+    public var pictures: [Date: CalendarDay]? {
+        if case .days(let pictures) = self { return pictures }
+        return nil
+    }
+
+    public var issue: CalendarIssue? {
+        if case .failure(let issue) = self { return issue }
+        return nil
+    }
+}
+
+/// Состояние подключения календаря для раздела «Настройки» → «Интеграции».
+public struct CalendarStatus: Equatable, Sendable {
+    public var connected: Bool
+    public var issue: CalendarIssue?
+    public var calendars: Int
+    public var events: Int
+    public var lastLoaded: Date?
+    public var checking: Bool
+
+    public init(
+        connected: Bool = false,
+        issue: CalendarIssue? = nil,
+        calendars: Int = 0,
+        events: Int = 0,
+        lastLoaded: Date? = nil,
+        checking: Bool = false
+    ) {
+        self.connected = connected
+        self.issue = issue
+        self.calendars = calendars
+        self.events = events
+        self.lastLoaded = lastLoaded
+        self.checking = checking
+    }
+}
+
 public struct CalendarScreenRequest: Equatable, Sendable {
     public var eventID: String
     public var url: URL
@@ -136,14 +233,14 @@ public struct CalendarDayCache: Sendable {
 
 @MainActor
 public protocol CalendarStoring: AnyObject {
-    func load(day: Date, update: @escaping @MainActor (CalendarDay?) -> Void)
-    /// Читает несколько дней одним запросом, если хранилище это умеет.
-    /// `nil` в ответе означает отказ доступа или отсутствие календаря.
+    /// Читает несколько дней одним запросом.
+    /// Ответ несёт либо снимки дней, либо причину, по которой их нет:
+    /// отказ доступа, незапрошенное разрешение, отсутствие календарей или сбой чтения.
     func load(
         days: [Date],
         requestsAccess: Bool,
         force: Bool,
-        update: @escaping @MainActor ([Date: CalendarDay]?) -> Void
+        update: @escaping @MainActor (CalendarLoadResult) -> Void
     )
     func makeEvent(on day: Date) -> CalendarScreenRequest?
     func screen(for eventID: String, on day: Date) -> CalendarScreenRequest?
@@ -151,37 +248,8 @@ public protocol CalendarStoring: AnyObject {
 }
 
 public extension CalendarStoring {
-    func load(
-        days: [Date],
-        requestsAccess: Bool,
-        force: Bool,
-        update: @escaping @MainActor ([Date: CalendarDay]?) -> Void
-    ) {
-        _ = requestsAccess
-        _ = force
-        let calendar = Calendar.current
-        let normalized = Array(Set(days.map { calendar.startOfDay(for: $0) })).sorted()
-        guard !normalized.isEmpty else {
-            update([:])
-            return
-        }
-        var remaining = normalized
-        var result: [Date: CalendarDay] = [:]
-        func next() {
-            guard let day = remaining.first else {
-                update(result)
-                return
-            }
-            remaining.removeFirst()
-            load(day: day) { picture in
-                guard let picture else {
-                    update(nil)
-                    return
-                }
-                result[day] = picture
-                next()
-            }
-        }
-        next()
+    /// Один день: удобная обёртка над чтением диапазона.
+    func load(day: Date, update: @escaping @MainActor (CalendarLoadResult) -> Void) {
+        load(days: [day], requestsAccess: true, force: false, update: update)
     }
 }

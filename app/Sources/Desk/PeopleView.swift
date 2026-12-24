@@ -6,13 +6,16 @@ struct PeopleView: View {
     @DeskState private var filter: PersonKind?
     @DeskState private var editor: PersonEditor?
     @DeskState private var customerPage: Person?
+    @DeskState private var visibleLimit = DeskPaging.listPageSize
 
     var body: some View {
-        let people = rows
+        let page = model.personPage(kind: filter, offset: 0, limit: visibleLimit)
         let names = model.companyNamesMap()
         let counts = model.personCardCounts()
         return DirectoryScaffold(
-            items: people,
+            items: page.items,
+            hasMore: page.hasMore,
+            onLoadMore: { visibleLimit += DeskPaging.listPageSize },
             controls: { controls },
             header: { headerRow },
             row: { person in
@@ -20,6 +23,9 @@ struct PeopleView: View {
             },
             empty: { emptyState }
         )
+        .onChange(of: filter) { _ in
+            visibleLimit = DeskPaging.listPageSize
+        }
         .sheet(item: $editor) { draft in
             PersonForm(model: model, person: draft.person)
         }
@@ -29,10 +35,6 @@ struct PeopleView: View {
         .onAppear {
             model.requestContactsAccessIfNeeded()
         }
-    }
-
-    private var rows: [Person] {
-        model.people(of: filter)
     }
 
     private var controls: some View {
@@ -75,15 +77,15 @@ struct PeopleView: View {
     private var contactsStatusText: String {
         switch model.contactsStatus {
         case .idle:
-            return "Контакты: не синхронизировано"
+            return deskLocalized("Контакты: не синхронизировано")
         case .syncing:
-            return "Контакты: синхронизация…"
+            return deskLocalized("Контакты: синхронизация…")
         case .synced:
-            return "Контакты: синхронизировано"
+            return deskLocalized("Контакты: синхронизировано")
         case .denied:
-            return "Контакты: нет доступа"
+            return deskLocalized("Контакты: нет доступа")
         case .failed:
-            return "Контакты: ошибка синхронизации"
+            return deskLocalized("Контакты: ошибка синхронизации")
         }
     }
 
@@ -146,7 +148,10 @@ struct PeopleView: View {
 
     private var headerRow: some View {
         HStack(spacing: 12) {
-            DirectoryHeaderCell("Имя")
+            HStack(spacing: 12) {
+                Color.clear.frame(width: 28, height: 1)
+                DirectoryHeaderCell("Имя")
+            }
             DirectoryHeaderCell("Тип", width: 88)
             DirectoryHeaderCell("Контакты", width: 170)
             DirectoryHeaderCell("Задач", width: 40, alignment: .trailing)
@@ -167,7 +172,8 @@ struct PeopleView: View {
     }
 
     private func row(_ person: Person, companyNames: [String: String], cardCounts: [String: Int]) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
+            DeskAvatar(imageName: person.avatar, name: person.name, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(person.name)
                     .lineLimit(1)
@@ -242,6 +248,7 @@ private struct CustomerPage: View {
     @DeskState private var phone: String
     @DeskState private var note: String
     @DeskState private var companyID: String
+    @DeskState private var avatarName: String?
 
     init(model: DeskModel, person: Person) {
         self.model = model
@@ -252,6 +259,7 @@ private struct CustomerPage: View {
         _phone = DeskState(initialValue: person.phone ?? "")
         _note = DeskState(initialValue: person.note ?? "")
         _companyID = DeskState(initialValue: person.companyID ?? "")
+        _avatarName = DeskState(initialValue: person.avatar)
     }
 
     private var changed: Bool {
@@ -263,14 +271,25 @@ private struct CustomerPage: View {
             || companyID != (person.companyID ?? "")
     }
 
+    private var emailError: String? {
+        DeskValidation.emailError(email)
+    }
+
+    private var phoneError: String? {
+        DeskValidation.phoneError(phone)
+    }
+
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && emailError == nil
+            && phoneError == nil
     }
 
     var body: some View {
         let cards = model.cards(ofCustomer: person.name)
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                DeskAvatar(imageName: avatarName, name: person.name, size: 44)
                 Text(person.name)
                     .font(.title2.bold())
                 Text(person.kind.title)
@@ -280,13 +299,25 @@ private struct CustomerPage: View {
                     .padding(.vertical, 3)
                     .background(.quaternary, in: Capsule())
                 Spacer(minLength: 8)
+                Button(avatarName == nil ? "Фото…" : "Заменить фото…") {
+                    uploadAvatar()
+                }
+                .buttonStyle(.bordered)
+                .help("Загрузить локальное изображение для человека")
+                if avatarName != nil {
+                    Button("Убрать") {
+                        avatarName = nil
+                        model.setPersonAvatar(person.id, avatar: nil)
+                    }
+                    .buttonStyle(.bordered)
+                }
                 Button("Сохранить") {
                     save()
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!changed || !canSave)
                 .help(!canSave
-                    ? "Впишите имя"
+                    ? (emailError ?? phoneError ?? "Впишите имя")
                     : (changed ? "Сохранить изменения" : "Изменений нет"))
                 .accessibilityIdentifier("person-page-save")
                 Button("Закрыть") { dismiss() }
@@ -305,7 +336,9 @@ private struct CustomerPage: View {
                         prefix: "person-page",
                         companyPlaceholder: "Не указана",
                         companyBeforeContacts: true,
-                        noteLines: 2 ... 4
+                        noteLines: 2 ... 4,
+                        emailError: emailError,
+                        phoneError: phoneError
                     )
                 }
             }
@@ -333,8 +366,8 @@ private struct CustomerPage: View {
                                 } label: {
                                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(card.id)
-                                                .font(.caption.monospaced())
+                                            Text(card.column.title)
+                                                .font(.caption)
                                                 .foregroundStyle(.secondary)
                                             Text(card.title)
                                                 .multilineTextAlignment(.leading)
@@ -372,6 +405,13 @@ private struct CustomerPage: View {
             companyID: companyID.isEmpty ? nil : companyID
         )
     }
+
+    private func uploadAvatar() {
+        guard let image = AvatarStore.chooseImage(),
+              let filename = AvatarStore.save(image, prefix: "person", id: person.id) else { return }
+        avatarName = filename
+        model.setPersonAvatar(person.id, avatar: filename)
+    }
 }
 private struct PersonEditor: Identifiable {
     let id = UUID()
@@ -401,7 +441,11 @@ private struct PersonForm: View {
     }
 
     var body: some View {
-        Form {
+        let emailError = DeskValidation.emailError(email)
+        let phoneError = DeskValidation.phoneError(phone)
+        let canSave = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && emailError == nil && phoneError == nil
+        return Form {
             Section("Человек") {
                 PersonFieldsForm.content(
                     model: model,
@@ -414,22 +458,23 @@ private struct PersonForm: View {
                     prefix: "person-form",
                     companyPlaceholder: "Без компании",
                     companyBeforeContacts: false,
-                    noteLines: 3 ... 6
+                    noteLines: 3 ... 6,
+                    emailError: emailError,
+                    phoneError: phoneError
                 )
             }
             HStack {
                 Button("Отмена", role: .cancel) {
                     dismiss()
                 }
+                .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(person == nil ? "Добавить" : "Сохранить") {
                     save()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? "Впишите имя"
-                    : "Сохранить человека")
+                .disabled(!canSave)
+                .help(canSave ? "Сохранить человека" : (emailError ?? phoneError ?? "Впишите имя"))
                 .accessibilityIdentifier("person-form-save")
             }
         }

@@ -272,6 +272,31 @@ extension DeskModel {
         return artifactsMap.resolve(id: link.id) != nil
     }
 
+    /// Производный снимок раздела «Артефакты» по компаниям, проектам и задачам.
+    public var artifactSpace: ArtifactSpace {
+        if let cache = artifactSpaceCache,
+           cache.cardsVersion == cardsVersion,
+           cache.contractsVersion == contractsVersion,
+           cache.companiesVersion == companiesVersion,
+           cache.map == artifactsMap {
+            return cache.snapshot
+        }
+        let snapshot = ArtifactSpace.build(
+            companies: companies,
+            contracts: contracts,
+            cards: cards,
+            registry: artifactsMap
+        )
+        artifactSpaceCache = ArtifactSpaceCache(
+            cardsVersion: cardsVersion,
+            contractsVersion: contractsVersion,
+            companiesVersion: companiesVersion,
+            map: artifactsMap,
+            snapshot: snapshot
+        )
+        return snapshot
+    }
+
     // MARK: - Поиск
 
     /// Поиск файлов по имени через подключённый `ArtifactSearching`.

@@ -87,7 +87,7 @@ public final class PTYAgentSession: @unchecked Sendable {
         var slaveFD: Int32 = -1
         var size = winsize(ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0)
         guard openpty(&masterFD, &slaveFD, nil, nil, &size) == 0 else {
-            return "\(AgentCopy.launchFailed) нет терминала"
+            return deskLocalized("\(AgentCopy.launchFailed) нет терминала")
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)

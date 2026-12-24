@@ -10,6 +10,9 @@ cp "$bin" "$app/Contents/MacOS/Avedo"
 cp "$root/Support/Info.plist" "$app/Contents/Info.plist"
 mkdir -p "$app/Contents/Resources"
 cp "$root/Support/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
+if [[ -d "$root/Support/Localization" ]]; then
+  cp -R "$root/Support/Localization/." "$app/Contents/Resources/"
+fi
 # Копия бинарника не включает Info.plist в подпись. Без этого macOS убивает пакет: Code Signature Invalid.
 # Подпись по умолчанию ad-hoc. Свой сертификат — только если явно заданы
 # AVEDO_SIGN_IDENTITY и (при необходимости) AVEDO_SIGN_KEYCHAIN.

@@ -26,31 +26,55 @@ struct MailView: View {
         Group {
             switch model.mailLink {
             case .notConnected:
-                VStack(spacing: 12) {
-                    DeskPlaceholder(
-                        title: "Почта не подключена",
-                        message: "Разрешите Avedo управлять «Почтой»: Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Почта."
-                    )
-                    .accessibilityIdentifier("mail-disconnected")
-                    HStack(spacing: 8) {
-                        Button("Обновить") {
-                            model.loadMail(force: true)
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("mail-refresh")
-                        Button("Открыть настройки доступа") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
-                                NSWorkspace.shared.open(url)
+                if model.mailChecking {
+                    VStack(spacing: 12) {
+                        ProgressView("Проверяю «Почту»…")
+                            .controlSize(.small)
+                            .accessibilityIdentifier("mail-checking")
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 12) {
+                        DeskPlaceholder(
+                            title: disconnectedTitle,
+                            systemImage: disconnectedSymbol,
+                            message: disconnectedMessage
+                        )
+                        .accessibilityIdentifier("mail-disconnected")
+                        HStack(spacing: 8) {
+                            Button("Проверить снова") {
+                                model.recheckMail()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("mail-refresh")
+                            Button("Открыть Почту") {
+                                MailApp.open()
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("mail-open-app")
+                            if model.mailIssue == .noAccounts {
+                                Button("Интернет-аккаунты…") {
+                                    MailApp.openInternetAccounts()
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("mail-open-accounts")
+                            } else if model.mailIssue?.needsAutomationSettings ?? true {
+                                Button("Настройки автоматизации") {
+                                    MailApp.openAutomationSettings()
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("mail-open-automation")
                             }
                         }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("mail-open-automation")
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .connected(let picture):
                 VStack(alignment: .leading, spacing: 12) {
                     toolbar
+                    if let issue = model.mailIssue, issue.isConnectionFailure {
+                        connectionBanner(issue)
+                    }
                     if let note = model.mailNote {
                         Text(note)
                             .font(.callout)
@@ -58,12 +82,16 @@ struct MailView: View {
                             .padding(.horizontal, 16)
                             .accessibilityIdentifier("mail-note")
                     }
-                    HStack(alignment: .top, spacing: 0) {
-                        mailboxList(picture)
-                        Divider()
-                        letterList(picture)
-                        Divider()
-                        detail
+                    if picture.mailboxes.isEmpty {
+                        noAccountsView
+                    } else {
+                        HStack(alignment: .top, spacing: 0) {
+                            mailboxList(picture)
+                            Divider()
+                            letterList(picture)
+                            Divider()
+                            detail
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -74,6 +102,13 @@ struct MailView: View {
                 }
                 .onAppear {
                     adopt(model.outgoing, id: model.outgoing?.id)
+                }
+                .task(id: mailSemanticKey) {
+                    model.requestSemanticMailSearch(
+                        query: searchAllMailboxes ? filter.query : "",
+                        scope: filter.scope,
+                        linkedOnly: filter.linkedOnly
+                    )
                 }
                 .task(id: draftToken) {
                     guard draftID != nil else { return }
@@ -93,6 +128,94 @@ struct MailView: View {
         .task {
             model.loadMail()
         }
+    }
+
+    /// Заголовок и текст экрана без подключения: причина берётся из модели.
+    private var disconnectedTitle: String {
+        model.mailIssue?.title ?? "Почта не подключена"
+    }
+
+    private var disconnectedMessage: String {
+        model.mailIssue?.message
+            ?? "Разрешите Avedo управлять «Почтой»: Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Почта."
+    }
+
+    private var disconnectedSymbol: String {
+        switch model.mailIssue {
+        case .notRunning?:
+            return "moon.zzz"
+        case .automationDenied?, .consentRequired?:
+            return "lock.shield"
+        case .timedOut?:
+            return "clock.badge.exclamationmark"
+        case .noAccounts?:
+            return "tray"
+        default:
+            return "envelope.badge.shield.half.filled"
+        }
+    }
+
+    /// Письма уже показаны, но обновить их не удалось: причина и время последней загрузки.
+    private func connectionBanner(_ issue: MailIssue) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(issue.title)
+                    .font(.callout.weight(.medium))
+                Text(issue.message)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                if let loaded = model.mailLastLoaded {
+                    Text("Показаны данные на \(loaded.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            Button("Повторить") {
+                model.recheckMail()
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.mailChecking)
+            if issue.needsAutomationSettings {
+                Button("Настройки автоматизации") {
+                    MailApp.openAutomationSettings()
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(.horizontal, 16)
+        .accessibilityIdentifier("mail-issue")
+    }
+
+    /// «Почта» запущена и отвечает, но аккаунтов в ней нет.
+    private var noAccountsView: some View {
+        VStack(spacing: 12) {
+            DeskPlaceholder(
+                title: MailIssue.noAccounts.title,
+                systemImage: "tray",
+                message: MailIssue.noAccounts.message
+            )
+            .accessibilityIdentifier("mail-no-accounts")
+            HStack(spacing: 8) {
+                Button("Проверить снова") {
+                    model.recheckMail()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.mailChecking)
+                Button("Интернет-аккаунты…") {
+                    MailApp.openInternetAccounts()
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("mail-open-accounts")
+                Button("Открыть Почту") {
+                    MailApp.open()
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var toolbar: some View {
@@ -122,6 +245,10 @@ struct MailView: View {
             showBlocked: showBlocked,
             searchAllMailboxes: searchAllMailboxes
         ).letters
+    }
+
+    private var mailSemanticKey: String {
+        "\(filter.query)|\(filter.scope.rawValue)|\(filter.linkedOnly)|\(searchAllMailboxes)"
     }
 
     private func moveSelection(_ delta: Int) {
@@ -273,11 +400,7 @@ struct MailView: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("mail-subject")
                 if outgoing.isForward {
-                    Text("Текст письма пересылается как есть — добавьте получателя.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("mail-forward-note")
+                    EmptyView()
                 } else {
                     TextEditor(text: $bodyText)
                         .font(.body)
@@ -587,7 +710,7 @@ struct MailView: View {
         if bytes >= 1024 {
             return String(format: "%.0f КБ", Double(bytes) / 1024)
         }
-        return "\(bytes) Б"
+        return deskLocalized("\(bytes) Б")
     }
 
     private func letterActions(_ letter: DeskLetter) -> some View {
@@ -656,11 +779,11 @@ struct MailView: View {
                     Button {
                         model.open(card.id)
                     } label: {
-                        Text("\(card.id) · \(card.title)")
+                        Text(card.title)
                             .lineLimit(1)
                     }
                     .buttonStyle(.link)
-                    .help("Открыть задачу \(card.id)")
+                    .help("Открыть задачу «\(card.title)»")
                     .accessibilityIdentifier("mail-linked-task-\(card.id)")
                 }
                 Spacer(minLength: 0)
@@ -887,9 +1010,6 @@ struct MailTaskPicker: View {
                 Text(card.title)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(card.id)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
                     Text(card.column.title)
                         .font(.caption)
                         .foregroundStyle(.secondary)

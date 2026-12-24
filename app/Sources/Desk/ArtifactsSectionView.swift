@@ -93,16 +93,10 @@ struct ArtifactsSectionView: View {
                 }
             }
             if links.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Артефактов пока нет.")
-                        .foregroundStyle(.secondary)
-                    Text("Перетащите файл из Finder или нажмите «Добавить артефакт».")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("artifacts-empty")
+                Text("Артефактов пока нет.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("artifacts-empty")
             } else {
                 ForEach(links) { link in
                     artifactRow(link)
@@ -470,7 +464,7 @@ struct ArtifactPickerView: View {
         if trimmed.isEmpty {
             let recent = recentItems()
             if recent.isEmpty {
-                emptyText("Недавних артефактов нет. Впишите имя файла или выберите его в Finder.")
+                emptyText("Недавних артефактов нет.")
                     .accessibilityIdentifier("artifact-picker-empty")
             } else {
                 Text("Недавние")
@@ -661,11 +655,11 @@ struct ArtifactPickerView: View {
     static func message(for error: FinderSelectionError) -> String {
         switch error {
         case .notAuthorized:
-            return "Нет доступа к Finder: разрешите «Автоматизация → Avedo → Finder» в системных настройках или используйте «Выбрать в Finder…»."
+            return deskLocalized("Нет доступа к Finder: разрешите «Автоматизация → Avedo → Finder» в системных настройках или используйте «Выбрать в Finder…».")
         case .consentRequired:
-            return "Нужно разрешение на управление Finder. Подтвердите запрос или используйте «Выбрать в Finder…»."
+            return deskLocalized("Нужно разрешение на управление Finder. Подтвердите запрос или используйте «Выбрать в Finder…».")
         case .timedOut:
-            return "Finder не ответил вовремя. Попробуйте «Выбрать в Finder…»."
+            return deskLocalized("Finder не ответил вовремя. Попробуйте «Выбрать в Finder…».")
         case .failed(let message):
             let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty

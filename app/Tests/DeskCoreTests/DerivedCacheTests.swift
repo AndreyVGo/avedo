@@ -486,8 +486,9 @@ struct DerivedCacheTests {
         #expect(model.customerOptions.contains("Клиент 3"))
         #expect(model.customerOptionsBuilds == 3)
 
-        #expect(model.responsiblePersonNames == ["Иван", "Пётр"])
+        #expect(model.responsiblePersonNames == ["Клиент", "Иван", "Вендор", "Пётр", "Клиент 2"])
         _ = model.addPerson(name: "Анна", kind: .employee)
-        #expect(model.responsiblePersonNames == ["Иван", "Пётр", "Анна"])
+        _ = model.addPerson(name: "Друг", kind: .other)
+        #expect(model.responsiblePersonNames == ["Клиент", "Иван", "Вендор", "Пётр", "Клиент 2", "Анна", "Друг"])
     }
 }

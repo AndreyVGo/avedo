@@ -7,7 +7,7 @@ public enum MailScript {
     function run(argv) {
       function arg(i) { return String(argv[i] || ''); }
       const op = arg(0);
-      if (op === 'ping') return 'pong';
+      if (op === 'ping') return ping();
       const Mail = Application('Mail');
       if (op === 'load') return load(Mail, arg(1), arg(2));
       if (op === 'letter') return letter(Mail, arg(1), arg(2), arg(3));
@@ -27,6 +27,13 @@ public enum MailScript {
       if (op === 'attach') return attachFileOp(Mail, arg(1), arg(2));
       if (op === 'signatures') return signaturesOp(Mail);
       return '';
+    }
+
+    // Проверка готовности: обращаемся к «Почте», иначе ping ничего не проверяет.
+    function ping() {
+      const Mail = Application('Mail');
+      Mail.accounts();
+      return 'pong';
     }
 
     function stdinText() {
@@ -122,6 +129,8 @@ public enum MailScript {
       try { return Mail.mailboxes.byName(name); } catch (error) { return null; }
     }
 
+    const mailListLimit = 200;
+
     function listLetters(Mail, chosen) {
       const box = findBox(Mail, chosen.account, chosen.name);
       if (!box) return [];
@@ -148,7 +157,8 @@ public enum MailScript {
       let deleteds = [];
       try { deleteds = messages.deletedStatus() || []; } catch (error) { deleteds = []; }
       const rows = [];
-      for (let index = 0; index < ids.length; index++) {
+      const limit = Math.min(ids.length, mailListLimit);
+      for (let index = 0; index < limit; index++) {
         if (deleteds && index < deleteds.length && Boolean(deleteds[index])) continue;
         let received = 0;
         try {
@@ -178,7 +188,8 @@ public enum MailScript {
       if (!box) return [];
       const messages = box.messages() || [];
       const rows = [];
-      for (let index = 0; index < messages.length; index++) {
+      const limit = Math.min(messages.length, mailListLimit);
+      for (let index = 0; index < limit; index++) {
         const message = messages[index];
         let deleted = false;
         try { deleted = Boolean(message.deletedStatus()); } catch (error) { deleted = false; }
@@ -493,8 +504,100 @@ public enum MailScript {
     }
 }
 
+/// Почему osascript не отдал ответ. Причина показывается владельцу.
+public enum MailScriptFailure: Equatable, Sendable {
+    /// Mail.app не запущен (osascript: procNotFound / -600).
+    case notRunning
+    /// TCC запретил Avedo управлять «Почтой» (-1743).
+    case automationDenied
+    /// TCC ещё не выдал разрешение и требует подтверждения (-1744).
+    case consentRequired
+    /// osascript не ответил за отведённое время.
+    case timedOut
+    /// Прочий сбой: текст stderr.
+    case failed(String)
+
+    public var issue: MailIssue {
+        switch self {
+        case .notRunning: .notRunning
+        case .automationDenied: .automationDenied
+        case .consentRequired: .consentRequired
+        case .timedOut: .timedOut
+        case .failed(let text): .failed(text)
+        }
+    }
+
+    public init(issue: MailIssue) {
+        switch issue {
+        case .notRunning: self = .notRunning
+        case .automationDenied: self = .automationDenied
+        case .consentRequired: self = .consentRequired
+        case .timedOut: self = .timedOut
+        case .noAccounts: self = .failed(issue.message)
+        case .failed(let text): self = .failed(text)
+        }
+    }
+
+    /// Разбирает stderr osascript. Коды TCC и «Почта не запущена» приходят текстом.
+    /// `nil` — признаков сбоя нет.
+    public static func classify(stderr: String, timedOut: Bool = false) -> MailScriptFailure? {
+        if timedOut { return .timedOut }
+        let trimmed = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let text = trimmed.lowercased()
+        if text.contains("-1743") || text.contains("erraeveventnotpermitted") || text.contains("not authorized to send apple events") {
+            return .automationDenied
+        }
+        if text.contains("-1744") || text.contains("erraeveventwouldrequireuserconsent") {
+            return .consentRequired
+        }
+        if text.contains("-600") || text.contains("procnotfound") || text.contains("isn't running") || text.contains("isn’t running") || text.contains("не запущен") {
+            return .notRunning
+        }
+        let firstLine = trimmed
+            .split(whereSeparator: { $0.isNewline })
+            .first
+            .map { $0.trimmingCharacters(in: .whitespaces) } ?? trimmed
+        return .failed(String(firstLine.prefix(300)))
+    }
+}
+
+/// Ответ одного запуска osascript: текст, причина сбоя, stderr и код выхода.
+public struct MailScriptReport: Equatable, Sendable {
+    public var text: String?
+    public var failure: MailScriptFailure?
+    public var stderr: String
+    public var exitCode: Int32
+
+    public init(text: String? = nil, failure: MailScriptFailure? = nil, stderr: String = "", exitCode: Int32 = 0) {
+        self.text = text
+        self.failure = failure
+        self.stderr = stderr
+        self.exitCode = exitCode
+    }
+
+    public static func success(_ text: String) -> MailScriptReport {
+        MailScriptReport(text: text)
+    }
+
+    public static func fail(_ failure: MailScriptFailure, stderr: String = "", exitCode: Int32 = -1) -> MailScriptReport {
+        MailScriptReport(failure: failure, stderr: stderr, exitCode: exitCode)
+    }
+
+    public var isSuccess: Bool { failure == nil }
+
+    public var issue: MailIssue? { failure?.issue }
+
+    /// Текст без пробелов по краям; пустая строка превращается в nil.
+    public var trimmedText: String? {
+        guard let text else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
 public protocol MailScriptRunning: Sendable {
-    func run(operation: String, arguments: [String], input: String, timeout: TimeInterval) -> String?
+    func run(operation: String, arguments: [String], input: String, timeout: TimeInterval) -> MailScriptReport
 }
 
 public struct MailScriptRunner: MailScriptRunning {
@@ -505,12 +608,12 @@ public struct MailScriptRunner: MailScriptRunning {
         arguments: [String] = [],
         input: String = "",
         timeout: TimeInterval = 60
-    ) -> String? {
+    ) -> MailScriptReport {
         let url: URL
         do {
             url = try Self.scriptFile()
         } catch {
-            return nil
+            return .fail(.failed("не удалось записать скрипт почты"))
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -522,6 +625,7 @@ public struct MailScriptRunner: MailScriptRunning {
         process.standardOutput = outputPipe
         process.standardError = errorPipe
         let output = DataBox()
+        let errors = DataBox()
         let exited = DispatchSemaphore(value: 0)
         let outputDone = DispatchSemaphore(value: 0)
         let errorDone = DispatchSemaphore(value: 0)
@@ -529,14 +633,14 @@ public struct MailScriptRunner: MailScriptRunning {
         do {
             try process.run()
         } catch {
-            return nil
+            return .fail(.failed("не удалось запустить osascript: \(error.localizedDescription)"))
         }
         DispatchQueue.global(qos: .userInitiated).async {
             output.data = outputPipe.fileHandleForReading.readDataToEndOfFile()
             outputDone.signal()
         }
         DispatchQueue.global(qos: .utility).async {
-            _ = errorPipe.fileHandleForReading.readDataToEndOfFile()
+            errors.data = errorPipe.fileHandleForReading.readDataToEndOfFile()
             errorDone.signal()
         }
         if let data = input.data(using: .utf8), !data.isEmpty {
@@ -561,12 +665,24 @@ public struct MailScriptRunner: MailScriptRunning {
             try? outputPipe.fileHandleForReading.close()
             try? errorPipe.fileHandleForReading.close()
         }
-        if outputDone.wait(timeout: .now() + 2) == .timedOut { return nil }
-        _ = errorDone.wait(timeout: .now() + 0.2)
-        if timedOut { return nil }
-        guard process.terminationStatus == 0 else { return nil }
-        return String(data: output.data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let stderr = { () -> String in
+            _ = errorDone.wait(timeout: .now() + 0.5)
+            return String(data: errors.data, encoding: .utf8) ?? ""
+        }()
+        if outputDone.wait(timeout: .now() + 2) == .timedOut {
+            return .fail(.timedOut, stderr: stderr)
+        }
+        let text = String(data: output.data, encoding: .utf8) ?? ""
+        if timedOut {
+            return .fail(.timedOut, stderr: stderr)
+        }
+        let exitCode = process.terminationStatus
+        if exitCode != 0 {
+            let failure = MailScriptFailure.classify(stderr: stderr)
+                ?? .failed("osascript завершился с кодом \(exitCode)")
+            return .fail(failure, stderr: stderr, exitCode: exitCode)
+        }
+        return .success(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     private static func scriptFile() throws -> URL {
@@ -583,7 +699,7 @@ public struct MailScriptRunner: MailScriptRunning {
 
 public actor MailScriptQueue {
     private let runner: any MailScriptRunning
-    private var tail: Task<String?, Never>?
+    private var tail: Task<MailScriptReport, Never>?
 
     public init(runner: any MailScriptRunning = MailScriptRunner()) {
         self.runner = runner
@@ -594,10 +710,10 @@ public actor MailScriptQueue {
         arguments: [String] = [],
         input: String = "",
         timeout: TimeInterval = 60
-    ) async -> String? {
+    ) async -> MailScriptReport {
         let previous = tail
         let runner = self.runner
-        let task = Task.detached(priority: .userInitiated) { () -> String? in
+        let task = Task.detached(priority: .userInitiated) { () -> MailScriptReport in
             _ = await previous?.value
             return runner.run(operation: operation, arguments: arguments, input: input, timeout: timeout)
         }

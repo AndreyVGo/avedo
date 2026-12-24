@@ -5,22 +5,23 @@ struct ContractsView: View {
     @ObservedObject var model: DeskModel
     @DeskState private var page: ContractNode?
     @DeskState private var newContractTitle = ""
-    @DeskState private var newContractCompany = ""
+    @DeskState private var visibleLimit = DeskPaging.listPageSize
 
     var body: some View {
-        let names = model.companyNamesMap()
-        return DirectoryScaffold(
-            items: model.contracts,
+        let page = model.contractPage(offset: 0, limit: visibleLimit)
+        DirectoryScaffold(
+            items: page.items,
+            hasMore: page.hasMore,
+            onLoadMore: { visibleLimit += DeskPaging.listPageSize },
             controls: { controls },
             header: { headerRow },
             row: { node in
-                row(node, companyNames: names)
+                row(node)
             },
             empty: {
                 DirectoryEmptyState(
                     title: "Проектов пока нет",
-                    systemImage: "doc.text",
-                    description: "Впишите название проекта и нажмите «+ Проект»."
+                    systemImage: "doc.text"
                 )
             }
         )
@@ -35,12 +36,9 @@ struct ContractsView: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 280)
                 .accessibilityIdentifier("contract-new-name")
-            companyPicker("Заказчик", selection: $newContractCompany, identifier: "contract-new-company")
-                .frame(maxWidth: 200)
             Button("+ Проект") {
-                if model.addContract(title: newContractTitle, companyID: newContractCompany.isEmpty ? nil : newContractCompany) != nil {
+                if model.addContract(title: newContractTitle) != nil {
                     newContractTitle = ""
-                    newContractCompany = ""
                 }
             }
             .buttonStyle(.borderedProminent)
@@ -56,7 +54,7 @@ struct ContractsView: View {
     private var headerRow: some View {
         HStack(spacing: 12) {
             DirectoryHeaderCell("Проект")
-            DirectoryHeaderCell("Заказчик", width: 150)
+            DirectoryHeaderCell("Участники", width: 150)
             DirectoryHeaderCell("Документов", width: 78, alignment: .trailing)
             DirectoryHeaderCell("Эпиков", width: 56, alignment: .trailing)
             DirectoryHeaderCell("", width: 24, alignment: .center)
@@ -65,29 +63,18 @@ struct ContractsView: View {
         .foregroundStyle(.secondary)
     }
 
-    private func companyPicker(_ label: String, selection: Binding<String>, identifier: String) -> some View {
-        CompanySearchPicker(
-            model: model,
-            companyID: selection,
-            prefix: identifier,
-            placeholder: "Без заказчика",
-            defaultKind: .customer,
-            label: label
-        )
-        .frame(width: 200)
-    }
-
-    private func row(_ node: ContractNode, companyNames: [String: String]) -> some View {
+    private func row(_ node: ContractNode) -> some View {
         let counts = model.contractChildCounts(node.id)
         let documents = counts.documents
         let epics = counts.epics
+        let summary = model.projectParticipantSummary(node)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(node.title)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(node.companyID.flatMap { companyNames[$0] } ?? "—")
+            Text(summary)
                 .font(.callout)
-                .foregroundStyle(node.companyID == nil ? .secondary : Color(nsColor: .labelColor))
+                .foregroundStyle(node.participants.isEmpty ? .secondary : Color(nsColor: .labelColor))
                 .lineLimit(1)
                 .frame(width: 150, alignment: .leading)
             Text("\(documents)")
@@ -122,7 +109,7 @@ struct ContractPage: View {
     var node: ContractNode
     @Environment(\.dismiss) private var dismiss
     @DeskState private var title: String
-    @DeskState private var companyID: String
+    @DeskState private var participants: [ProjectParticipant]
     @DeskState private var newDocumentKind: ContractNodeKind = .amendment
     @DeskState private var newDocumentTitle = ""
     @DeskState private var newEpicTitle = ""
@@ -132,7 +119,7 @@ struct ContractPage: View {
         self.model = model
         self.node = node
         _title = DeskState(initialValue: node.title)
-        _companyID = DeskState(initialValue: node.companyID ?? "")
+        _participants = DeskState(initialValue: node.participants)
         _artifactsTarget = DeskState(initialValue: initialArtifactsTarget)
     }
 
@@ -141,7 +128,7 @@ struct ContractPage: View {
     }
 
     private var changed: Bool {
-        title != current.title || companyID != (current.companyID ?? "")
+        title != current.title || participants != current.participants
     }
 
     private var canSave: Bool {
@@ -179,26 +166,14 @@ struct ContractPage: View {
                 Button("Закрыть") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
-            Form {
-                Section("Проект") {
-                    TextField("Название", text: $title)
-                        .accessibilityIdentifier("contract-page-name")
-                    LabeledContent("Заказчик") {
-                        CompanySearchPicker(
-                            model: model,
-                            companyID: $companyID,
-                            prefix: "contract-page",
-                            placeholder: "Без заказчика",
-                            defaultKind: .customer,
-                            label: "Заказчик"
-                        )
-                    }
-                }
+            PanelBox(title: "Проект") {
+                TextField("Название", text: $title)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("contract-page-name")
             }
-            .formStyle(.grouped)
-            .frame(minHeight: 140)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    ProjectParticipantsSection(model: model, participants: $participants)
                     documentsBlock(documents)
                     epicsBlock(epics)
                     artifactsBlock(
@@ -216,8 +191,11 @@ struct ContractPage: View {
     }
 
     private func save() {
-        model.renameContractNode(current.id, to: title)
-        model.setContractCompany(current.id, companyID.isEmpty ? nil : companyID)
+        model.updateContract(current.id, title: title, participants: participants)
+        if let saved = model.contractCard(current.id) {
+            title = saved.title
+            participants = saved.participants
+        }
     }
 
     /// Все вложенные узлы договора (документы, эпики и их потомки) для выбора цели секции «Артефакты».

@@ -20,6 +20,38 @@ struct FileDeskStoreTests {
         #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("tree.json").path))
     }
 
+    @Test func contractsLegacyCompanyMigratesToParticipantsAndStaysReadable() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var snapshot = DeskSnapshot.empty
+        snapshot.companies = [Company(id: "c1", name: "Первая", kind: .customer)]
+        snapshot.contracts = [
+            ContractNode(id: "k1", kind: .contract, title: "Проект", participants: [
+                ProjectParticipant(kind: .company, entityID: "c1", role: .vendor),
+            ])
+        ]
+        let store = FileDeskStore(directory: folder)
+        try store.save(snapshot)
+        let saved = try Data(contentsOf: folder.appendingPathComponent("contracts.json"))
+        let savedJSON = try #require(try JSONSerialization.jsonObject(with: saved) as? [[String: Any]])
+        let savedNode = try #require(savedJSON.first)
+        #expect(savedNode["companyID"] == nil)
+        #expect((savedNode["participants"] as? [[String: Any]])?.first?["role"] as? String == "vendor")
+
+        let legacy = #"[{"id":"k1","kind":"contract","title":"Старый проект","companyID":"c1","children":[]}]"#
+        try Data(legacy.utf8).write(to: folder.appendingPathComponent("contracts.json"))
+        let loaded = try store.load()
+        #expect(loaded.contracts.first?.companyID == "c1")
+        #expect(loaded.contracts.first?.participants == [
+            ProjectParticipant(kind: .company, entityID: "c1", role: .customer)
+        ])
+        try store.save(loaded)
+        let reopened = try store.load()
+        #expect(reopened.contracts.first?.participants == [
+            ProjectParticipant(kind: .company, entityID: "c1", role: .customer)
+        ])
+    }
+
     @Test func secondSaveLeavesUntouchedFilesInPlace() throws {
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -563,6 +595,58 @@ struct FileDeskStoreTests {
     private static let singleMailJSON = """
     {"hits":[{"id":"M1","kind":"mail","date":"2026-12-01","title":"Письмо 1","snippet":"фрагмент"}]}
     """
+
+    @Test func hiddenSectionsAndAvatarsRoundTripThroughFiles() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var snapshot = DeskSnapshot.empty
+        snapshot.settings.hiddenSections = [.tasks, .mail]
+        snapshot.people = [Person(id: "P-1", name: "Человек", kind: .personal, avatar: "person-P-1.png")]
+        snapshot.companies = [Company(id: "C-1", name: "Компания", kind: .customer, avatar: "company-C-1.png")]
+        let store = FileDeskStore(directory: folder)
+        try store.save(snapshot)
+        let loaded = try FileDeskStore(directory: folder).load()
+        #expect(loaded.settings.hiddenSections == [.tasks, .mail])
+        #expect(loaded.people.first?.avatar == "person-P-1.png")
+        #expect(loaded.companies.first?.avatar == "company-C-1.png")
+    }
+
+    @Test func customTaskFieldsRoundTripThroughFiles() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var snapshot = DeskSnapshot.empty
+        let definitions = [
+            TaskFieldDefinition(id: "F-1", title: "Бюджет", kind: .number),
+            TaskFieldDefinition(id: "F-2", title: "Этап", kind: .choice, options: ["Первый", "Второй"]),
+            TaskFieldDefinition(id: "F-3", title: "Комментарий", kind: .text),
+            TaskFieldDefinition(id: "F-4", title: "Ссылка", kind: .link),
+        ]
+        snapshot.settings.taskFields = definitions
+        let values = [
+            "F-1": "120000",
+            "F-2": "Второй",
+            "F-3": "смета \"Альфа\" \\\\ 2",
+            "F-4": "https://example.com/page",
+        ]
+        snapshot.cards = [
+            WorkCard(
+                id: "T-1",
+                title: "Задача",
+                column: .work,
+                quadrant: 2,
+                customFields: values
+            ),
+        ]
+        snapshot.cards.append(WorkCard(id: "T-2", title: "Без значений", column: .new, quadrant: 4))
+        let store = FileDeskStore(directory: folder)
+        try store.save(snapshot)
+        let loaded = try FileDeskStore(directory: folder).load()
+        #expect(loaded.settings.taskFields == definitions)
+        #expect(loaded.cards.first?.customFields == values)
+        #expect(loaded.cards.last?.customFields.isEmpty == true)
+        let text = try String(contentsOf: folder.appendingPathComponent("tasks/T-1.md"), encoding: .utf8)
+        #expect(text.contains("customFields:"))
+    }
 
     private func settingsObject(_ folder: URL) throws -> [String: Any] {
         let data = try Data(contentsOf: folder.appendingPathComponent("settings.json"))

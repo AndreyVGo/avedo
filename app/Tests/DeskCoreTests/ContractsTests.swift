@@ -127,4 +127,65 @@ struct ContractsTests {
         #expect(model.contracts.isEmpty)
         #expect(!model.canUndo)
     }
+
+    @Test func projectParticipantsRolesStayInProjectAndCompanyAutoAdded() throws {
+        var snapshot = DeskSnapshot.empty
+        snapshot.companies = [
+            Company(id: "c1", name: "Первая", kind: .customer),
+            Company(id: "c2", name: "Вторая", kind: .vendor),
+        ]
+        snapshot.people = [
+            Person(id: "p1", name: "Анна", kind: .employee, companyID: "c1"),
+            Person(id: "p2", name: "Борис", kind: .contractor, companyID: nil),
+        ]
+        let store = TestDeskStore(snapshot)
+        let model = DeskModel.opening(store: store)
+        let first = try #require(model.addContract(title: "Проект A"))
+        let second = try #require(model.addContract(title: "Проект B"))
+        let empty = try #require(model.addContract(title: "Проект C"))
+
+        #expect(model.addProjectParticipant(projectID: first, kind: .company, entityID: "c1"))
+        #expect(model.addProjectParticipant(projectID: second, kind: .company, entityID: "c1", role: .vendor))
+        #expect(model.addProjectParticipant(projectID: first, kind: .person, entityID: "p1"))
+        #expect(model.contractNode(first)?.participants.map(\.id) == ["company:c1", "person:p1"])
+        #expect(model.contractNode(first)?.participants.first?.role == .customer)
+        #expect(model.contractNode(second)?.participants.first?.role == .vendor)
+        #expect(model.addProjectParticipant(projectID: first, kind: .person, entityID: "p2"))
+        #expect(model.contractNode(first)?.participants.count == 3)
+        #expect(model.addProjectParticipant(projectID: first, kind: .person, entityID: "p1") == false)
+
+        #expect(model.setProjectParticipantRole(projectID: first, participantID: "company:c1", role: .vendor))
+        #expect(model.contractNode(first)?.participants.first?.role == .vendor)
+        #expect(model.contractNode(second)?.participants.first?.role == .vendor)
+        #expect(model.contractNode(empty)?.participants.isEmpty == true)
+        #expect(model.projectParticipantSummary(try #require(model.contractNode(empty))) == "Без участников")
+        #expect(model.projectParticipantSummary(try #require(model.contractNode(first))).contains("+2"))
+
+        #expect(model.removeProjectParticipant(projectID: first, participantID: "person:p1"))
+        #expect(model.contractNode(first)?.participants.contains { $0.id == "company:c1" } == true)
+        #expect(model.contracts(ofCompany: "c1").map(\.id) == [first, second])
+
+        model.deleteCompany("c1")
+        #expect(model.contractNode(first)?.participants.contains { $0.kind == .company } == false)
+        #expect(model.contractNode(second)?.participants.isEmpty == true)
+    }
+
+    @Test func updatingProjectTitleAndParticipantsPersistsDraft() throws {
+        var snapshot = DeskSnapshot.empty
+        snapshot.companies = [Company(id: "c1", name: "Первая", kind: .customer)]
+        snapshot.people = [Person(id: "p1", name: "Анна", kind: .employee)]
+        let store = TestDeskStore(snapshot)
+        let model = DeskModel.opening(store: store)
+        let id = try #require(model.addContract(title: "Проект"))
+        #expect(model.updateContract(id, title: "Новое имя", participants: [
+            ProjectParticipant(kind: .person, entityID: "p1", role: .employee),
+            ProjectParticipant(kind: .person, entityID: "нет-такого", role: .employee),
+        ]))
+        #expect(model.contractNode(id)?.title == "Новое имя")
+        #expect(model.contractNode(id)?.participants.map(\.id) == ["person:p1"])
+        #expect(store.snapshot.contracts.first?.participants.map(\.id) == ["person:p1"])
+        #expect(model.updateContract(id, title: "Новое имя", participants: []))
+        #expect(model.contractNode(id)?.participants.isEmpty == true)
+        #expect(model.updateContract(id, title: "Новое имя", participants: []) == false)
+    }
 }

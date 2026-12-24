@@ -15,10 +15,10 @@ private final class LinksFakeMail: MailStoring {
     var loads: Int { loadedMailboxes.count }
     var letterReads: Int { loadedLetterIDs.count }
 
-    func load(mailboxID: String?, update: @escaping @MainActor (MailPicture?) -> Void) {
+    func load(mailboxID: String?, update: @escaping @MainActor (MailLoadResult) -> Void) {
         loadedMailboxes.append(mailboxID)
         guard available else {
-            update(nil)
+            update(.failure(.automationDenied))
             return
         }
         let boxes = mailboxes.sorted { lhs, rhs in
@@ -31,7 +31,7 @@ private final class LinksFakeMail: MailStoring {
         let rows = hideLettersFromList
             ? []
             : letters.filter { $0.mailboxID == chosen?.id }.sorted { $0.received > $1.received }
-        update(MailPicture(mailboxes: boxes, letters: rows, mailboxID: chosen?.id))
+        update(.picture(MailPicture(mailboxes: boxes, letters: rows, mailboxID: chosen?.id)))
     }
 
     func letter(_ id: String, update: @escaping @MainActor (DeskLetterBody?) -> Void) {

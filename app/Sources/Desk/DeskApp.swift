@@ -4,6 +4,13 @@ import DeskData
 import SwiftUI
 import UserNotifications
 
+extension Notification.Name {
+    /// Перевод фокуса в глобальный поиск по `⌘K`.
+    static let avedoFocusSearch = Notification.Name("avedo.focusSearch")
+    /// Повторно открыть короткое знакомство из настроек.
+    static let avedoShowIntro = Notification.Name("avedo.showIntro")
+}
+
 final class DeskNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     static let shared = DeskNotificationDelegate()
 
@@ -39,6 +46,7 @@ struct DeskApp: App {
 
     @MainActor
     private static func makeModel() -> DeskModel {
+        AppLanguage.prepareForLaunch()
         let arguments = Array(CommandLine.arguments.dropFirst())
         let executable = URL(fileURLWithPath: CommandLine.arguments[0])
         guard let directory = FileDeskStore.resolve(arguments: arguments, executable: executable) else {
@@ -57,13 +65,20 @@ struct DeskApp: App {
         model.use(EventKitCalendarStore())
         model.use(EventKitRemindersStore())
         model.use(ContactsStore())
+        if !arguments.contains("--render-dir") {
+            model.migrateContactsVendorCompaniesIfNeeded()
+        }
         model.use(MailScriptStore())
         model.use(NotesScriptStore())
+        model.use(HTTPEmbeddingCalculator())
+        if !arguments.contains("--render-dir") {
+            model.startEmbeddingBackgroundUpdates()
+        }
         observeRemindersActivation(for: model)
         model.useArtifacts(SpotlightArtifactSearch())
         UNUserNotificationCenter.current().delegate = DeskNotificationDelegate.shared
         Task {
-            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            await NotificationPermission.requestIfNeeded()
         }
         return model
     }
@@ -81,6 +96,7 @@ struct DeskApp: App {
             Task { @MainActor in
                 model?.notifyRemindersAppBecameActive()
                 model?.notifyContactsAppBecameActive()
+                model?.notifyEmbeddingBackgroundActivation()
             }
         }
         center.addObserver(
@@ -120,28 +136,47 @@ struct DeskApp: App {
                     .disabled(model.screenSelection.isEmpty)
             }
             CommandMenu("Раздел") {
+                Button("Найти") {
+                    NotificationCenter.default.post(name: .avedoFocusSearch, object: nil)
+                }
+                .keyboardShortcut("k", modifiers: .command)
+                Divider()
                 Button("Сегодня") { model.show(section: .today) }
                     .keyboardShortcut("1", modifiers: .command)
                 Button("Задачи") { model.show(section: .tasks) }
                     .keyboardShortcut("2", modifiers: .command)
+                    .disabled(!model.isSectionVisible(.tasks))
                 Button("Проекты") { model.show(section: .contracts) }
+                    .disabled(!model.isSectionVisible(.contracts))
                 Button("Компании") { model.show(section: .companies) }
+                    .disabled(!model.isSectionVisible(.companies))
                 Button("Контакты") { model.show(section: .people) }
-                Button("Аналитика") { model.show(section: .analytics) }
+                    .disabled(!model.isSectionVisible(.people))
+                Button("Статистика") { model.show(section: .analytics) }
                     .keyboardShortcut("3", modifiers: .command)
-                Button("Настройка") { model.show(section: .setup) }
+                    .disabled(!model.isSectionVisible(.analytics))
+                Button("Настройки") { model.show(section: .setup) }
                     .keyboardShortcut("4", modifiers: .command)
                 Button("Календарь") { model.show(section: .calendar) }
                     .keyboardShortcut("5", modifiers: .command)
+                    .disabled(!model.isSectionVisible(.calendar))
                 Button("Почта") { model.show(section: .mail) }
                     .keyboardShortcut("6", modifiers: .command)
+                    .disabled(!model.isSectionVisible(.mail))
                 Button("Заметки") { model.show(section: .notes) }
                     .keyboardShortcut("8", modifiers: .command)
+                    .disabled(!model.isSectionVisible(.notes))
+                Button("Артефакты") { model.show(section: .artifacts) }
+                    .keyboardShortcut("9", modifiers: .command)
+                    .disabled(!model.isSectionVisible(.artifacts))
                 Divider()
-                Button("Депо") { model.show(layout: .tree) }
+                Button("Дерево задач") { model.show(layout: .tree) }
                 .keyboardShortcut("7", modifiers: .command)
+                .disabled(!model.isSectionVisible(.tasks))
                 Button("Доска") { model.show(layout: .board) }
+                    .disabled(!model.isSectionVisible(.tasks))
                 Button("Матрица") { model.show(layout: .matrix) }
+                    .disabled(!model.isSectionVisible(.tasks))
             }
         }
         WindowGroup(id: "task", for: String.self) { $cardID in

@@ -1,0 +1,9 @@
+"NSCalendarsFullAccessUsageDescription" = "Avedo shows the same calendars and events as the Calendar app and opens the event screen in Calendar.";
+"NSCalendarsUsageDescription" = "Avedo shows the same calendars and events as the Calendar app and opens the event screen in Calendar.";
+"NSAppleEventsUsageDescription" = "Avedo shows mail and notes in Mail and Notes, creates outgoing mail, and takes files from Finder when you ask.";
+"NSRemindersFullAccessUsageDescription" = "Avedo syncs tasks with the “Avedo” list in Reminders and shows changes made there.";
+"NSRemindersUsageDescription" = "Avedo syncs tasks with the “Avedo” list in Reminders and shows changes made there.";
+"NSContactsUsageDescription" = "Avedo syncs people from the Contacts section with the Contacts app: reads contacts and saves linked changes.";
+"NSDocumentsFolderUsageDescription" = "Avedo opens and shows files you select in your Documents folder in the Artifacts section.";
+"NSDownloadsFolderUsageDescription" = "Avedo opens and shows files you select in your Downloads folder in the Artifacts section.";
+"NSDesktopFolderUsageDescription" = "Avedo opens and shows files you select on your Desktop in the Artifacts section.";

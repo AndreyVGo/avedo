@@ -210,8 +210,8 @@ public struct MailFilter: Equatable, Sendable {
 
         public var title: String {
             switch self {
-            case .today: "Сегодня"
-            case .week: "Последние 7 дней"
+            case .today: deskLocalized("Сегодня")
+            case .week: deskLocalized("Последние 7 дней")
             }
         }
     }
@@ -224,10 +224,10 @@ public struct MailFilter: Equatable, Sendable {
 
         public var title: String {
             switch self {
-            case .newest: "Сначала новые"
-            case .oldest: "Сначала старые"
-            case .sender: "По отправителю"
-            case .subject: "По теме"
+            case .newest: deskLocalized("Сначала новые")
+            case .oldest: deskLocalized("Сначала старые")
+            case .sender: deskLocalized("По отправителю")
+            case .subject: deskLocalized("По теме")
             }
         }
     }
@@ -240,19 +240,19 @@ public struct MailFilter: Equatable, Sendable {
 
         public var title: String {
             switch self {
-            case .all: "Везде"
-            case .sender: "Отправитель"
-            case .subject: "Тема"
-            case .body: "Текст письма"
+            case .all: deskLocalized("Везде")
+            case .sender: deskLocalized("Отправитель")
+            case .subject: deskLocalized("Тема")
+            case .body: deskLocalized("Текст письма")
             }
         }
 
         public var shortTitle: String {
             switch self {
-            case .all: "Везде"
-            case .sender: "От"
-            case .subject: "Тема"
-            case .body: "Текст"
+            case .all: deskLocalized("Везде")
+            case .sender: deskLocalized("От")
+            case .subject: deskLocalized("Тема")
+            case .body: deskLocalized("Текст")
             }
         }
     }
@@ -509,6 +509,115 @@ public enum MailLink: Equatable, Sendable {
     case connected(MailPicture)
 }
 
+/// Причина, по которой раздел «Почта» не показывает письма.
+/// В отличие от `MailLink.notConnected` причина показывается владельцу дословно.
+public enum MailIssue: Equatable, Sendable {
+    /// Mail.app не запущен, Avedo не смог поднять его в фоне.
+    case notRunning
+    /// Пользователь или система запретили Avedo управлять «Почтой» (TCC, -1743).
+    case automationDenied
+    /// Разрешение ещё не выдано и требует подтверждения (TCC, -1744).
+    case consentRequired
+    /// osascript не ответил за отведённое время.
+    case timedOut
+    /// «Почта» ответила, но аккаунтов в ней нет.
+    case noAccounts
+    /// Прочий сбой: текст для владельца.
+    case failed(String)
+
+    public var title: String {
+        switch self {
+        case .notRunning: deskLocalized("Почта не запущена")
+        case .automationDenied: deskLocalized("Нет доступа к «Почте»")
+        case .consentRequired: deskLocalized("Нужно подтвердить доступ к «Почте»")
+        case .timedOut: deskLocalized("«Почта» не ответила вовремя")
+        case .noAccounts: deskLocalized("В «Почте» нет аккаунтов")
+        case .failed: deskLocalized("Не удалось прочитать почту")
+        }
+    }
+
+    public var message: String {
+        switch self {
+        case .notRunning:
+            return deskLocalized("Avedo откроет «Почту» в фоне и повторит чтение. Если не помогло — откройте «Почту» вручную и нажмите «Проверить снова».")
+        case .automationDenied:
+            return deskLocalized("Разрешите Avedo управлять «Почтой»: Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Почта.")
+        case .consentRequired:
+            return deskLocalized("Нажмите «Проверить снова» и подтвердите запрос macOS на доступ к «Почте».")
+        case .timedOut:
+            return deskLocalized("Ящик большой или «Почта» ещё синхронизируется. Повторите проверку позже.")
+        case .noAccounts:
+            return deskLocalized("Добавьте почтовый аккаунт в macOS — после этого ящики появятся в разделе «Почта».")
+        case .failed(let detail):
+            let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty
+                ? deskLocalized("Повторите проверку. Если ошибка повторяется, откройте «Почту» вручную.")
+                : trimmed
+        }
+    }
+
+    /// Нужно ли предлагать кнопку «Настройки автоматизации».
+    public var needsAutomationSettings: Bool {
+        switch self {
+        case .automationDenied, .consentRequired: true
+        case .notRunning, .timedOut, .noAccounts, .failed: false
+        }
+    }
+
+    /// Относится ли причина к подключению (а не к пустой «Почте»).
+    public var isConnectionFailure: Bool {
+        switch self {
+        case .noAccounts: false
+        case .notRunning, .automationDenied, .consentRequired, .timedOut, .failed: true
+        }
+    }
+}
+
+/// Результат чтения почты: либо снимок, либо причина, почему его нет.
+public enum MailLoadResult: Equatable, Sendable {
+    case picture(MailPicture)
+    case failure(MailIssue)
+
+    public var picture: MailPicture? {
+        if case .picture(let picture) = self { return picture }
+        return nil
+    }
+
+    public var failure: MailIssue? {
+        if case .failure(let issue) = self { return issue }
+        return nil
+    }
+}
+
+/// Состояние подключения почты для раздела «Настройки» → «Интеграции».
+public struct MailStatus: Equatable, Sendable {
+    public var connected: Bool
+    public var issue: MailIssue?
+    public var accounts: Int
+    public var mailboxes: Int
+    public var unread: Int
+    public var lastLoaded: Date?
+    public var checking: Bool
+
+    public init(
+        connected: Bool = false,
+        issue: MailIssue? = nil,
+        accounts: Int = 0,
+        mailboxes: Int = 0,
+        unread: Int = 0,
+        lastLoaded: Date? = nil,
+        checking: Bool = false
+    ) {
+        self.connected = connected
+        self.issue = issue
+        self.accounts = accounts
+        self.mailboxes = mailboxes
+        self.unread = unread
+        self.lastLoaded = lastLoaded
+        self.checking = checking
+    }
+}
+
 /// Единый расчёт ключей новой связи письма с задачей и предикат связанности.
 /// Legacy-переписка `mail:` сюда не относится: её id — документ поиска, а не письмо Mail.app.
 public enum MailLetterLinks {
@@ -619,7 +728,7 @@ public enum MailIdentity {
 
 @MainActor
 public protocol MailStoring: AnyObject {
-    func load(mailboxID: String?, update: @escaping @MainActor (MailPicture?) -> Void)
+    func load(mailboxID: String?, update: @escaping @MainActor (MailLoadResult) -> Void)
     func letter(_ id: String, update: @escaping @MainActor (DeskLetterBody?) -> Void)
     func reply(to id: String, update: @escaping @MainActor (DeskOutgoing?) -> Void)
     func replyAll(to id: String, update: @escaping @MainActor (DeskOutgoing?) -> Void)
@@ -641,6 +750,11 @@ public protocol MailStoring: AnyObject {
 public extension MailStoring {
     func indexBody(_ id: String, update: @escaping @MainActor (String?) -> Void) {
         letter(id) { update($0?.body) }
+    }
+
+    /// Проверка подключения без чтения писем. `nil` — доступ есть.
+    func probe(update: @escaping @MainActor (MailIssue?) -> Void) {
+        update(nil)
     }
 }
 

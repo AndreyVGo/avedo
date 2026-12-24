@@ -2,28 +2,67 @@ import AppKit
 import ApplicationServices
 import DeskCore
 
+/// Чтение и действия «Почты» через JXA.
+///
+/// Права TCC заранее не проверяются: она сама даёт «нет прав» при закрытой «Почте»
+/// и блокировала бы запуск. Причина сбоя берётся из stderr osascript.
 @MainActor
 final class MailScriptStore: MailStoring {
     private let queue: MailScriptQueue
-    private var consentGranted = false
+    private let launcher: any MailAppLaunching
+    /// Сколько раз проверить готовность «Почты» после фонового запуска.
+    private let readinessAttempts: Int
+    private let readinessDelay: Duration
+    private let loadTimeout: TimeInterval
 
-    init(runner: any MailScriptRunning = MailScriptRunner()) {
+    init(
+        runner: any MailScriptRunning = MailScriptRunner(),
+        launcher: (any MailAppLaunching)? = nil,
+        readinessAttempts: Int = 40,
+        readinessDelay: Duration = .milliseconds(500),
+        loadTimeout: TimeInterval = 90
+    ) {
         queue = MailScriptQueue(runner: runner)
+        self.launcher = launcher ?? MailAppLauncher()
+        self.readinessAttempts = max(readinessAttempts, 1)
+        self.readinessDelay = readinessDelay
+        self.loadTimeout = loadTimeout
     }
 
-    func load(mailboxID: String?, update: @escaping @MainActor (MailPicture?) -> Void) {
-        guard consent(ask: true) else {
-            update(nil)
-            return
-        }
+    func load(mailboxID: String?, update: @escaping @MainActor (MailLoadResult) -> Void) {
         let parts = mailboxID.flatMap(MailIdentity.splitMailbox)
-        runString("load", [parts?.account ?? "", parts?.name ?? ""]) { text in
-            update(text.flatMap(MailExchange.picture(from:)))
+        let arguments = [parts?.account ?? "", parts?.name ?? ""]
+        Task { [weak self] in
+            guard let self else { return }
+            let report = await self.send("load", arguments, timeout: self.loadTimeout)
+            guard let text = report.trimmedText else {
+                update(.failure(report.issue ?? .failed("")))
+                return
+            }
+            guard let picture = MailExchange.picture(from: text) else {
+                update(.failure(.failed("не удалось разобрать ответ «Почты»")))
+                return
+            }
+            update(.picture(picture))
+        }
+    }
+
+    /// Проверка подключения без чтения писем: поднять «Почту» и дождаться ответа.
+    func probe(update: @escaping @MainActor (MailIssue?) -> Void) {
+        Task { [weak self] in
+            guard let self else { return }
+            switch await self.ensureReady() {
+            case .ready:
+                let report = await self.queue.run(operation: "ping", timeout: 15)
+                update(report.issue)
+            case .failed(let issue):
+                update(issue)
+            }
         }
     }
 
     func letter(_ id: String, update: @escaping @MainActor (DeskLetterBody?) -> Void) {
-        guard consent(ask: true), let parts = letterParts(id) else {
+        guard let parts = letterParts(id) else {
             update(nil)
             return
         }
@@ -34,7 +73,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func indexBody(_ id: String, update: @escaping @MainActor (String?) -> Void) {
-        guard consent(ask: false), let parts = letterParts(id) else {
+        guard let parts = letterParts(id) else {
             update(nil)
             return
         }
@@ -48,7 +87,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func reply(to id: String, update: @escaping @MainActor (DeskOutgoing?) -> Void) {
-        guard consent(ask: true), let parts = letterParts(id) else {
+        guard let parts = letterParts(id) else {
             update(nil)
             return
         }
@@ -58,20 +97,12 @@ final class MailScriptStore: MailStoring {
     }
 
     func compose(update: @escaping @MainActor (DeskOutgoing?) -> Void) {
-        guard consent(ask: true) else {
-            update(nil)
-            return
-        }
         runString("compose") { text in
             update(text.flatMap(MailExchange.outgoing(from:)))
         }
     }
 
     func write(_ outgoing: DeskOutgoing, update: @escaping @MainActor (DeskOutgoing?) -> Void) {
-        guard consent(ask: true) else {
-            update(nil)
-            return
-        }
         let input = MailScript.writePayload(
             subject: outgoing.subject,
             body: outgoing.body,
@@ -87,7 +118,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func send(id: String, update: @escaping @MainActor (Bool) -> Void) {
-        guard consent(ask: true), !id.isEmpty else {
+        guard !id.isEmpty else {
             update(false)
             return
         }
@@ -95,7 +126,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func replyAll(to id: String, update: @escaping @MainActor (DeskOutgoing?) -> Void) {
-        guard consent(ask: true), let parts = letterParts(id) else {
+        guard let parts = letterParts(id) else {
             update(nil)
             return
         }
@@ -105,7 +136,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func forward(_ id: String, update: @escaping @MainActor (DeskOutgoing?) -> Void) {
-        guard consent(ask: true), let parts = letterParts(id) else {
+        guard let parts = letterParts(id) else {
             update(nil)
             return
         }
@@ -115,7 +146,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func setRead(_ id: String, read: Bool, update: @escaping @MainActor (Bool) -> Void) {
-        guard consent(ask: true), let parts = letterParts(id) else {
+        guard let parts = letterParts(id) else {
             update(false)
             return
         }
@@ -123,7 +154,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func setFlagged(_ id: String, flagged: Bool, update: @escaping @MainActor (Bool) -> Void) {
-        guard consent(ask: true), let parts = letterParts(id) else {
+        guard let parts = letterParts(id) else {
             update(false)
             return
         }
@@ -131,7 +162,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func remove(_ id: String, update: @escaping @MainActor (Bool) -> Void) {
-        guard consent(ask: true), let parts = letterParts(id) else {
+        guard let parts = letterParts(id) else {
             update(false)
             return
         }
@@ -139,8 +170,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func move(_ id: String, to mailboxID: String, update: @escaping @MainActor (Bool) -> Void) {
-        guard consent(ask: true),
-              let parts = letterParts(id),
+        guard let parts = letterParts(id),
               let target = MailIdentity.splitMailbox(mailboxID) else {
             update(false)
             return
@@ -153,7 +183,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func markAllRead(mailboxID: String, update: @escaping @MainActor (Bool) -> Void) {
-        guard consent(ask: true), let parts = MailIdentity.splitMailbox(mailboxID) else {
+        guard let parts = MailIdentity.splitMailbox(mailboxID) else {
             update(false)
             return
         }
@@ -161,7 +191,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func saveAttachment(letterID: String, index: Int, to path: String, update: @escaping @MainActor (Bool) -> Void) {
-        guard consent(ask: true), let parts = letterParts(letterID) else {
+        guard let parts = letterParts(letterID) else {
             update(false)
             return
         }
@@ -173,7 +203,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func attachFile(outgoingID: String, path: String, update: @escaping @MainActor (Bool) -> Void) {
-        guard consent(ask: true), !outgoingID.isEmpty else {
+        guard !outgoingID.isEmpty else {
             update(false)
             return
         }
@@ -181,7 +211,7 @@ final class MailScriptStore: MailStoring {
     }
 
     func setFlagIndex(_ id: String, index: Int, update: @escaping @MainActor (Bool) -> Void) {
-        guard consent(ask: true), let parts = letterParts(id) else {
+        guard let parts = letterParts(id) else {
             update(false)
             return
         }
@@ -189,13 +219,71 @@ final class MailScriptStore: MailStoring {
     }
 
     func signatures(update: @escaping @MainActor ([DeskSignature]) -> Void) {
-        guard consent(ask: true) else {
-            update([])
-            return
-        }
         runString("signatures") { text in
             update(text.flatMap(MailExchange.signatures(from:)) ?? [])
         }
+    }
+
+    // MARK: - Запуск и очередь
+
+    private enum Readiness {
+        case ready
+        case failed(MailIssue)
+    }
+
+    /// «Почта» должна быть запущена: AppleScript не умеет будить её из TCC-проверки.
+    /// Поднимаем в фоне и ждём, пока она ответит на ping.
+    private func ensureReady() async -> Readiness {
+        if launcher.isMailRunning { return .ready }
+        launcher.launchHidden()
+        var lastIssue: MailIssue = .notRunning
+        for _ in 0..<readinessAttempts {
+            if Task.isCancelled { return .failed(lastIssue) }
+            let report = await queue.run(operation: "ping", timeout: 5)
+            if report.trimmedText == "pong" { return .ready }
+            if let issue = report.issue {
+                switch issue {
+                case .automationDenied, .consentRequired:
+                    return .failed(issue)
+                default:
+                    lastIssue = issue
+                }
+            }
+            try? await Task.sleep(for: readinessDelay)
+        }
+        return .failed(lastIssue)
+    }
+
+    private func send(
+        _ operation: String,
+        _ arguments: [String] = [],
+        input: String = "",
+        timeout: TimeInterval = 60
+    ) async -> MailScriptReport {
+        switch await ensureReady() {
+        case .failed(let issue):
+            return .fail(MailScriptFailure(issue: issue), stderr: issue.message)
+        case .ready:
+            break
+        }
+        var report = await queue.run(
+            operation: operation,
+            arguments: arguments,
+            input: input,
+            timeout: timeout
+        )
+        if report.failure == .notRunning {
+            // «Почту» закрыли между проверкой и вызовом — поднимаем ещё раз.
+            if case .ready = await ensureReady() {
+                report = await queue.run(
+                    operation: operation,
+                    arguments: arguments,
+                    input: input,
+                    timeout: timeout
+                )
+            }
+        }
+        return report
     }
 
     private func runString(
@@ -205,18 +293,10 @@ final class MailScriptStore: MailStoring {
         timeout: TimeInterval = 60,
         update: @escaping @MainActor (String?) -> Void
     ) {
-        let queue = queue
         Task { [weak self] in
-            let text = await queue.run(
-                operation: operation,
-                arguments: arguments,
-                input: input,
-                timeout: timeout
-            )
-            if text == nil {
-                self?.consentGranted = false
-            }
-            update(text)
+            guard let self else { return }
+            let report = await self.send(operation, arguments, input: input, timeout: timeout)
+            update(report.trimmedText)
         }
     }
 
@@ -232,14 +312,5 @@ final class MailScriptStore: MailStoring {
 
     private func letterParts(_ id: String) -> (account: String, name: String, messageID: String)? {
         MailIdentity.splitLetter(id)
-    }
-
-    private func consent(ask: Bool) -> Bool {
-        if consentGranted { return true }
-        let target = NSAppleEventDescriptor(bundleIdentifier: "com.apple.mail")
-        let status = AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, ask)
-        let ok = status == noErr
-        consentGranted = ok
-        return ok
     }
 }

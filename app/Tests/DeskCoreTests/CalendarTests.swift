@@ -7,7 +7,13 @@ private final class FakeCalendar: CalendarStoring {
     enum Access {
         case full
         case denied
-        case asking
+        case notDetermined
+        case failed(String)
+
+        var isFull: Bool {
+            if case .full = self { return true }
+            return false
+        }
     }
 
     var access: Access = .denied
@@ -16,20 +22,41 @@ private final class FakeCalendar: CalendarStoring {
     private(set) var reads = 0
     private(set) var writes = 0
     private(set) var screens: [CalendarScreenRequest] = []
+    private(set) var requests: [(access: Bool, force: Bool)] = []
 
-    func load(day: Date, update: @escaping @MainActor (CalendarDay?) -> Void) {
-        guard access == .full else {
-            update(nil)
+    func load(
+        days: [Date],
+        requestsAccess: Bool,
+        force: Bool,
+        update: @escaping @MainActor (CalendarLoadResult) -> Void
+    ) {
+        requests.append((requestsAccess, force))
+        switch access {
+        case .denied:
+            update(.failure(.denied))
             return
+        case .notDetermined:
+            update(.failure(.notDetermined))
+            return
+        case .failed(let text):
+            update(.failure(.failed(text)))
+            return
+        case .full:
+            break
         }
         reads += 1
-        let bounds = Self.bounds(day)
-        let visible = events.filter { $0.starts < bounds.end && $0.ends > bounds.start }
-        update(CalendarDay(day: bounds.start, calendars: calendars, events: visible))
+        let calendar = Calendar.current
+        var result: [Date: CalendarDay] = [:]
+        for day in Set(days.map { calendar.startOfDay(for: $0) }) {
+            let bounds = Self.bounds(day)
+            let visible = events.filter { $0.starts < bounds.end && $0.ends > bounds.start }
+            result[day] = CalendarDay(day: bounds.start, calendars: calendars, events: visible)
+        }
+        update(.days(result))
     }
 
     func makeEvent(on day: Date) -> CalendarScreenRequest? {
-        guard access == .full, let calendar = calendars.first else { return nil }
+        guard access.isFull, let calendar = calendars.first else { return nil }
         let start = Calendar.current.date(
             bySettingHour: 9,
             minute: 0,
@@ -55,7 +82,7 @@ private final class FakeCalendar: CalendarStoring {
     }
 
     func screen(for eventID: String, on day: Date) -> CalendarScreenRequest? {
-        guard access == .full, let event = events.first(where: { $0.id == eventID }) else { return nil }
+        guard access.isFull, let event = events.first(where: { $0.id == eventID }) else { return nil }
         let identifier = event.id.split(separator: "\t", maxSplits: 1).first.map(String.init) ?? event.id
         guard let url = CalendarSystemScreen.url(identifier: identifier, starts: event.starts) else { return nil }
         let request = CalendarScreenRequest(eventID: event.id, url: url)
@@ -64,7 +91,7 @@ private final class FakeCalendar: CalendarStoring {
     }
 
     func remove(eventID: String, on day: Date) -> Bool {
-        guard access == .full, let index = events.firstIndex(where: { $0.id == eventID }) else { return false }
+        guard access.isFull, let index = events.firstIndex(where: { $0.id == eventID }) else { return false }
         events.remove(at: index)
         writes += 1
         return true
@@ -159,7 +186,7 @@ struct CalendarTests {
     @Test func askingDoesNotReadUntilAccessIsFull() {
         let model = model()
         let gate = FakeCalendar()
-        gate.access = .asking
+        gate.access = .notDetermined
         model.use(gate)
         model.show(section: .calendar)
         #expect(gate.reads == 0)
@@ -217,6 +244,167 @@ struct CalendarTests {
         }
         #expect(picture.events.map(\.title) == ["Перенесено"])
         #expect(picture.events.first?.starts == moved)
+    }
+
+    @Test func deniedAccessReportsItsReasonInStatus() {
+        let model = model()
+        let gate = FakeCalendar()
+        gate.access = .denied
+        gate.calendars = [DeskCalendar(id: "home", title: "Дом")]
+        model.use(gate)
+        model.show(section: .calendar)
+        #expect(model.calendarIssue == .denied)
+        #expect(model.calendarChecking == false)
+        let status = model.calendarStatus
+        #expect(status.connected == false)
+        #expect(status.issue == .denied)
+        #expect(status.calendars == 0)
+        #expect(status.events == 0)
+        #expect(status.lastLoaded == nil)
+        #expect(status.checking == false)
+        #expect(CalendarIssue.denied.title == "Нет доступа к «Календарю»")
+        #expect(CalendarIssue.denied.needsAccessSettings)
+        #expect(CalendarIssue.denied.isConnectionFailure)
+        #expect(!CalendarIssue.noCalendars.isConnectionFailure)
+        #expect(gate.requests.last?.access == true)
+    }
+
+    @Test func unrequestedAccessIsItsOwnReason() {
+        let model = model()
+        let gate = FakeCalendar()
+        gate.access = .notDetermined
+        model.use(gate)
+        model.show(section: .calendar)
+        #expect(model.calendarIssue == .notDetermined)
+        #expect(model.calendarLink == .notConnected)
+        #expect(model.calendarStatus.connected == false)
+        #expect(CalendarIssue.notDetermined.title == "Календарь не подключён")
+        #expect(!CalendarIssue.notDetermined.needsAccessSettings)
+        #expect(CalendarIssue.notDetermined.isConnectionFailure)
+    }
+
+    @Test func emptyCalendarListIsNoCalendarsNotConnected() {
+        let model = model()
+        let gate = FakeCalendar()
+        gate.access = .full
+        gate.calendars = []
+        gate.events = [event(title: "План", hour: 10)]
+        model.showCalendar(day: day())
+        model.use(gate)
+        model.show(section: .calendar)
+        #expect(model.calendarIssue == .noCalendars)
+        #expect(model.calendarLink == .notConnected)
+        #expect(!model.calendarStatus.connected)
+        #expect(model.calendarStatus.issue == .noCalendars)
+        #expect(CalendarIssue.noCalendars.title == "В Календаре нет календарей")
+        #expect(model.calendarStatus.lastLoaded == nil)
+    }
+
+    @Test func failedReadKeepsTheReasonAndItsText() {
+        let model = model()
+        let gate = FakeCalendar()
+        gate.access = .failed("Хранилище календаря недоступно")
+        model.use(gate)
+        model.show(section: .calendar)
+        #expect(model.calendarIssue == .failed("Хранилище календаря недоступно"))
+        #expect(model.calendarIssue?.title == "Не удалось прочитать календарь")
+        #expect(model.calendarIssue?.message == "Хранилище календаря недоступно")
+        #expect(model.calendarStatus.connected == false)
+        #expect(CalendarIssue.failed("").message.isEmpty == false)
+    }
+
+    @Test func failedRefreshKeepsTheLastShownDay() {
+        let model = model()
+        let gate = FakeCalendar()
+        gate.access = .full
+        gate.calendars = [DeskCalendar(id: "home", title: "Дом")]
+        gate.events = [event(title: "План", hour: 10)]
+        model.showCalendar(day: day())
+        model.use(gate)
+        model.show(section: .calendar)
+        let loaded = model.calendarLastLoaded
+        #expect(loaded != nil)
+        #expect(model.calendarIssue == nil)
+
+        gate.access = .denied
+        model.loadCalendar()
+        guard case .connected(let picture) = model.calendarLink else {
+            Issue.record("последний день потерялся после ошибки")
+            return
+        }
+        #expect(picture.events.map(\.title) == ["План"])
+        #expect(model.calendarIssue == .denied)
+        #expect(model.calendarLastLoaded == loaded)
+        #expect(model.calendarStatus.connected)
+        #expect(model.calendarStatus.issue == .denied)
+    }
+
+    @Test func checkingCoversTheGapBeforeTheFirstAnswer() {
+        let model = model()
+        let gate = RangeCalendar()
+        gate.holdResponses = true
+        model.use(gate)
+        model.show(section: .calendar)
+        #expect(model.calendarChecking)
+        #expect(model.calendarLink == .notConnected)
+        #expect(model.calendarIssue == nil)
+        #expect(model.calendarStatus.checking)
+        gate.calendars = [DeskCalendar(id: "home", title: "Дом")]
+        gate.release(0)
+        #expect(!model.calendarChecking)
+        #expect(model.calendarStatus.connected)
+        #expect(model.calendarIssue == nil)
+        #expect(!model.calendarStatus.checking)
+    }
+
+    @Test func statusSummaryUsesTheShownDay() {
+        let model = model()
+        let gate = FakeCalendar()
+        gate.access = .full
+        gate.calendars = [
+            DeskCalendar(id: "home", title: "Дом"),
+            DeskCalendar(id: "work", title: "Работа"),
+        ]
+        gate.events = [
+            event(title: "План", hour: 10, identifier: "item-1"),
+            event(title: "Созвон", hour: 11, identifier: "item-2"),
+        ]
+        model.showCalendar(day: day())
+        model.use(gate)
+        model.show(section: .calendar)
+        let status = model.calendarStatus
+        #expect(status.connected)
+        #expect(status.calendars == 2)
+        #expect(status.events == 2)
+        #expect(status.issue == nil)
+        #expect(status.lastLoaded != nil)
+    }
+
+    @Test func recheckCalendarWorksOutsideTheCalendarSection() {
+        let model = model()
+        let gate = FakeCalendar()
+        gate.access = .denied
+        model.use(gate)
+        model.show(section: .today)
+        model.recheckCalendar()
+        #expect(gate.requests.count == 1)
+        #expect(gate.requests.last?.access == true)
+        #expect(gate.requests.last?.force == true)
+        #expect(model.calendarIssue == .denied)
+
+        gate.access = .full
+        gate.calendars = [DeskCalendar(id: "home", title: "Дом")]
+        gate.events = [event(title: "План", hour: 10)]
+        model.showCalendar(day: day())
+        model.recheckCalendar()
+        #expect(gate.requests.count == 2)
+        let status = model.calendarStatus
+        #expect(status.connected)
+        #expect(status.calendars == 1)
+        #expect(status.events == 1)
+        #expect(status.lastLoaded != nil)
+        #expect(model.calendarIssue == nil)
+        #expect(model.place.section == .today)
     }
 
     @Test func createOpensTheSystemScreenAndDoesNotWriteATaskFile() {
@@ -298,7 +486,6 @@ struct CalendarTests {
         #expect(gate.requests.first?.days.count == 15)
         #expect(gate.requests.first?.access == false)
         #expect(gate.requests.first?.force == false)
-        #expect(gate.dayLoads == 0)
         let plan = model.dayPlan(now: now)
         #expect(plan.isToday)
         #expect(plan.meetings.map(\.title) == ["Созвон"])
@@ -314,7 +501,6 @@ struct CalendarTests {
         model.loadDayPlan(now: now)
         #expect(gate.requests.count == 1)
         #expect(gate.requests.first?.days.count == 15)
-        #expect(gate.dayLoads == 0)
         let plan = model.dayPlan(now: now)
         #expect(!plan.isToday)
         #expect(Calendar.current.isDate(plan.day, inSameDayAs: later))
@@ -331,7 +517,6 @@ struct CalendarTests {
         #expect(gate.requests.count == 1)
         #expect(gate.requests.first?.days == [now])
         #expect(gate.requests.first?.access == false)
-        #expect(gate.dayLoads == 0)
         let plan = model.dayPlan(now: now)
         #expect(plan.isToday)
         #expect(plan.tasks.map(\.id) == ["C-1"])
@@ -361,6 +546,7 @@ struct CalendarTests {
     @Test func staleCalendarDayDoesNotOverwriteTheNewDay() {
         let model = model()
         let gate = RangeCalendar()
+        gate.calendars = [DeskCalendar(id: "home", title: "Дом")]
         gate.holdResponses = true
         let target = day()
         let other = Calendar.current.date(byAdding: .day, value: 1, to: target) ?? target
@@ -392,6 +578,7 @@ struct CalendarTests {
     @Test func staleRefreshDoesNotOverwriteTheSameDay() {
         let model = model()
         let gate = RangeCalendar()
+        gate.calendars = [DeskCalendar(id: "home", title: "Дом")]
         gate.holdResponses = true
         let target = day()
         model.use(gate)
@@ -479,23 +666,14 @@ private final class RangeCalendar: CalendarStoring {
     var calendars: [DeskCalendar] = []
     var events: [DeskEvent] = []
     private(set) var requests: [Request] = []
-    private(set) var dayLoads = 0
     var holdResponses = false
-    private var pending: [(days: [Date], update: @MainActor ([Date: CalendarDay]?) -> Void)] = []
-
-    func load(day: Date, update: @escaping @MainActor (CalendarDay?) -> Void) {
-        dayLoads += 1
-        let start = Calendar.current.startOfDay(for: day)
-        load(days: [start], requestsAccess: true, force: false) { pictures in
-            update(pictures?[start])
-        }
-    }
+    private var pending: [(days: [Date], update: @MainActor (CalendarLoadResult) -> Void)] = []
 
     func load(
         days: [Date],
         requestsAccess: Bool,
         force: Bool,
-        update: @escaping @MainActor ([Date: CalendarDay]?) -> Void
+        update: @escaping @MainActor (CalendarLoadResult) -> Void
     ) {
         let calendar = Calendar.current
         let normalized = Array(Set(days.map { calendar.startOfDay(for: $0) })).sorted()
@@ -517,10 +695,10 @@ private final class RangeCalendar: CalendarStoring {
     private func deliver(
         days: [Date],
         access: Access,
-        update: @MainActor ([Date: CalendarDay]?) -> Void
+        update: @MainActor (CalendarLoadResult) -> Void
     ) {
         guard access == .full else {
-            update(nil)
+            update(.failure(.denied))
             return
         }
         var result: [Date: CalendarDay] = [:]
@@ -531,7 +709,7 @@ private final class RangeCalendar: CalendarStoring {
                 .sorted { $0.starts < $1.starts }
             result[day] = CalendarDay(day: bounds.start, calendars: calendars, events: visible)
         }
-        update(result)
+        update(.days(result))
     }
 
     func makeEvent(on day: Date) -> CalendarScreenRequest? { nil }
@@ -559,22 +737,15 @@ private final class CachedRangeCalendar: CalendarStoring {
         self.clock = clock
     }
 
-    func load(day: Date, update: @escaping @MainActor (CalendarDay?) -> Void) {
-        let start = Calendar.current.startOfDay(for: day)
-        load(days: [start], requestsAccess: true, force: false) { pictures in
-            update(pictures?[start])
-        }
-    }
-
     func load(
         days: [Date],
         requestsAccess: Bool,
         force: Bool,
-        update: @escaping @MainActor ([Date: CalendarDay]?) -> Void
+        update: @escaping @MainActor (CalendarLoadResult) -> Void
     ) {
         _ = requestsAccess
         guard access else {
-            update(nil)
+            update(.failure(.denied))
             return
         }
         let calendar = Calendar.current
@@ -604,7 +775,7 @@ private final class CachedRangeCalendar: CalendarStoring {
                 result[day] = picture
             }
         }
-        update(result)
+        update(.days(result))
     }
 
     func makeEvent(on day: Date) -> CalendarScreenRequest? { nil }
