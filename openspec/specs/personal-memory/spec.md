@@ -1,7 +1,7 @@
 # personal-memory Specification
 
 ## Purpose
-Окно читает заметки папки памяти из настройки `~/Library/Application Support/Desk/memory.json` (проект `personal` или ключ `memoryPath`) либо из аргумента `--memory` и пишет одну заметку только по вызову модели `remember`. Кнопки «Запомнить» в панели окна нет.
+Окно читает заметки папки памяти из настройки `~/Library/Application Support/Avedo/memory.json` (проект `personal` или ключ `memoryPath`) либо из аргумента `--memory` и пишет одну заметку только по вызову модели `remember`. Кнопки «Запомнить» в панели окна нет.
 
 ## Requirements
 

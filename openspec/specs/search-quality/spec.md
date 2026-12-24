@@ -35,7 +35,7 @@
 
 ### Requirement: Живые файлы не меняются
 
-Проверка MUST NOT менять файл настройки памяти `~/Library/Application Support/Desk/memory.json`, MUST NOT пересчитывать другие папки памяти и MUST NOT менять `data/settings.json`. Пересчёт эмбеддингов SHALL ограничиваться папкой памяти, указанной в настройке.
+Проверка MUST NOT менять файл настройки памяти `~/Library/Application Support/Avedo/memory.json`, MUST NOT пересчитывать другие папки памяти и MUST NOT менять `data/settings.json`. Пересчёт эмбеддингов SHALL ограничиваться папкой памяти, указанной в настройке.
 
 #### Scenario: Общий конфиг
 
