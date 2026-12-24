@@ -460,6 +460,28 @@ struct RemindersTests {
         #expect(plan.entries["C-1"]?.lastSyncedAt == 2_000)
     }
 
+    @Test func planIgnoresDueBecauseSyncDoesNotOwnIt() {
+        let base = entry(card: "C-1", reminder: "rem-1", title: "Задача", priority: 5, column: "work", at: 500)
+        let plan = RemindersSync.plan(
+            cards: [card("C-1", title: "Задача", column: .work, quadrant: 2)],
+            mapping: mapping([base]),
+            list: snapshot([
+                DeskReminder(
+                    identifier: "rem-1",
+                    title: "Задача",
+                    priority: 5,
+                    due: Date(timeIntervalSince1970: 1_800_000_000)
+                ),
+            ]),
+            today: "2026-12-22",
+            now: Date(timeIntervalSince1970: 2_000)
+        )
+        // Срок есть в снимке, но синхронизация его не пишет и не считает конфликтом.
+        #expect(plan.actions.isEmpty)
+        #expect(plan.conflicts.isEmpty)
+        #expect(plan.entries["C-1"] == base)
+    }
+
     @Test func planUnchangedMappingProducesNoActionsAndKeepsTimestamp() {
         let base = entry(
             card: "C-1",

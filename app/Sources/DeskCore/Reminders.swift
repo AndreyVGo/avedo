@@ -9,19 +9,25 @@ public struct DeskReminder: Equatable, Identifiable, Sendable {
     public var completed: Bool
     /// Приоритет Apple Reminders: 0 — нет, 1 — высокий, 5 — средний, 9 — низкий.
     public var priority: Int
+    /// Срок напоминания без времени (начало дня) из `EKReminder.dueDateComponents`.
+    /// Только для чтения и статистики: синхронизация не записывает срок обратно в EventKit,
+    /// поэтому изменение одного `due` не переносится в «Напоминания» и не затирает его.
+    public var due: Date?
 
     public init(
         identifier: String = "",
         title: String,
         notes: String = "",
         completed: Bool = false,
-        priority: Int = 0
+        priority: Int = 0,
+        due: Date? = nil
     ) {
         self.identifier = identifier
         self.title = title
         self.notes = notes
         self.completed = completed
         self.priority = priority
+        self.due = due
     }
 
     public var id: String { identifier }

@@ -681,7 +681,11 @@ extension DeskModel {
             letterCacheOrder.removeFirst()
             letterCache.removeValue(forKey: oldest)
         }
-        recordMailBody(letter: body.letter, body: body.body)
+        recordMailBody(
+            letter: body.letter,
+            body: body.body,
+            attachments: body.attachmentsKnown ? body.attachments.count : nil
+        )
     }
 
     public func mailSnippet(for id: String) -> String? {
@@ -815,13 +819,32 @@ extension DeskModel {
     }
 
     func recordMailBody(letter: DeskLetter, body: String, persist: Bool = true) {
-        _ = recordMailBodies([(letter: letter, body: body)], persist: persist)
+        recordMailBody(letter: letter, body: body, attachments: nil, persist: persist)
+    }
+
+    /// То же, но с числом вложений из уже прочитанного письма. `nil` — список вложений
+    /// не получен; тогда прежнее известное число в индексе сохраняется.
+    @discardableResult
+    func recordMailBody(
+        letter: DeskLetter,
+        body: String,
+        attachments: Int?,
+        persist: Bool = true
+    ) -> Int {
+        recordMailBodies(
+            [(letter: letter, body: body, attachments: attachments)],
+            persist: persist
+        )
     }
 
     /// Записывает пачку тел писем в индекс, публикуя изменения модели один раз на пачку.
-    /// Возвращает число записей, которые добавились или изменились.
+    /// Флаги чтения/пометки берутся из `DeskLetter`, число вложений — из уже прочитанного
+    /// тела письма. Возвращает число записей, которые добавились или изменились.
     @discardableResult
-    func recordMailBodies(_ items: [(letter: DeskLetter, body: String)], persist: Bool = true) -> Int {
+    func recordMailBodies(
+        _ items: [(letter: DeskLetter, body: String, attachments: Int?)],
+        persist: Bool = true
+    ) -> Int {
         guard !items.isEmpty else { return 0 }
         var entries = mailIndexEntries
         var bodies = mailBodies
@@ -839,7 +862,10 @@ extension DeskModel {
                 mailboxID: letter.mailboxID,
                 messageID: letter.messageID,
                 body: text,
-                rfcID: MailRFCID.normalized(letter.rfcID) ?? previous?.rfcID
+                rfcID: MailRFCID.normalized(letter.rfcID) ?? previous?.rfcID,
+                read: letter.read,
+                flagged: letter.flagged,
+                attachmentCount: item.attachments ?? previous?.attachmentCount
             )
             if entries[letter.id] == entry {
                 if bodies[letter.id] != text {
@@ -1107,7 +1133,7 @@ extension DeskModel {
         mailIndexTask = Task { [weak self] in
             var pendingSave = 0
             var dirty = false
-            var batch: [(letter: DeskLetter, body: String)] = []
+            var batch: [(letter: DeskLetter, body: String, attachments: Int?)] = []
             for letter in pending {
                 guard !Task.isCancelled else { break }
                 guard let self else { break }
@@ -1120,14 +1146,23 @@ extension DeskModel {
                     self.place.section == .mail && self.mailMailboxID == mailboxID
                 }
                 guard active else { break }
-                let text = await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
-                    mailStore.indexBody(letter.id) { body in
-                        cont.resume(returning: body)
+                let body = await withCheckedContinuation { (cont: CheckedContinuation<DeskLetterBody?, Never>) in
+                    mailStore.indexLetter(letter.id) { loaded in
+                        cont.resume(returning: loaded)
                     }
                 }
                 if Task.isCancelled { break }
-                if let text {
-                    batch.append((letter: letter, body: text))
+                if let body {
+                    // Свежее чтение письма точнее списка для флагов: не затираем
+                    // состояние, если письмо открыли во время индексации.
+                    var current = letter
+                    current.read = body.letter.read
+                    current.flagged = body.letter.flagged
+                    batch.append((
+                        letter: current,
+                        body: body.body,
+                        attachments: body.attachmentsKnown ? body.attachments.count : nil
+                    ))
                 }
                 await MainActor.run {
                     self.mailIndexProgress.done += 1

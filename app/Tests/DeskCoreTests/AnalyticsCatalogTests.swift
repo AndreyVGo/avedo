@@ -148,18 +148,21 @@ struct AnalyticsCatalogTests {
         #expect(source?.field("hours")?.measures.contains(.average) == true)
     }
 
-    @Test func remindersSourceDescribesMirrorWithoutDueDates() {
+    @Test func remindersSourceDescribesReadOnlyDueDate() {
         let source = AnalyticsCatalog.source(AnalyticsSourceID.reminders)
         #expect(source?.title == "Напоминания")
-        #expect(source?.fields.map(\.id) == ["id", "title", "notes", "completed", "priority"])
+        #expect(source?.fields.map(\.id) == ["id", "title", "notes", "completed", "priority", "due"])
         #expect(source?.field("completed")?.type == .bool)
         #expect(source?.field("completed")?.measures == [.count, .share])
         #expect(source?.field("priority")?.type == .choice)
         #expect(source?.field("priority")?.options.map(\.value) == ["1", "5", "9", "0"])
         #expect(source?.field("priority")?.options.map(\.title) == ["Высокий", "Средний", "Низкий", "Нет"])
         #expect(source?.field("priority")?.operators.contains(.inList) == true)
-        // Модель напоминания не хранит сроков: в каталоге их нет.
-        for id in ["due", "dueDate", "start", "remindAt", "list"] {
+        // Срок — дата из EventKit, только для чтения и статистики.
+        #expect(source?.field("due")?.title == "Срок")
+        #expect(source?.field("due")?.type == .date)
+        #expect(source?.field("due")?.operators.contains(.thisMonth) == true)
+        for id in ["dueDate", "start", "remindAt", "list"] {
             #expect(source?.field(id) == nil, "не должно быть поля \(id)")
         }
     }
@@ -167,7 +170,10 @@ struct AnalyticsCatalogTests {
     @Test func mailSourceDescribesLocalIndexOnly() {
         let source = AnalyticsCatalog.source(AnalyticsSourceID.mail)
         #expect(source?.title == "Почта")
-        #expect(source?.fields.map(\.id) == ["id", "subject", "sender", "received", "mailbox", "account"])
+        #expect(
+            source?.fields.map(\.id)
+                == ["id", "subject", "sender", "received", "mailbox", "account", "read", "flagged", "attachments"]
+        )
         #expect(source?.field("subject")?.type == .text)
         #expect(source?.field("sender")?.type == .text)
         #expect(source?.field("received")?.type == .date)
@@ -176,8 +182,13 @@ struct AnalyticsCatalogTests {
         #expect(source?.field("received")?.measures == [.count, .distinct])
         // mailbox-фильтр как у ссылки: равно, входит в список, пусто.
         #expect(source?.field("mailbox")?.operators.contains(.inList) == true)
-        // В `mail-index.json` нет флагов и вложений: выдуманных полей в каталоге нет.
-        for id in ["read", "flagged", "attachments", "body", "due", "thread"] {
+        // Флаги и число вложений — снимок из индекса, у старых записей пусто.
+        #expect(source?.field("read")?.type == .bool)
+        #expect(source?.field("read")?.operators == [.isTrue, .isFalse])
+        #expect(source?.field("flagged")?.type == .bool)
+        #expect(source?.field("attachments")?.type == .number)
+        #expect(source?.field("attachments")?.measures.contains(.sum) == true)
+        for id in ["body", "due", "thread"] {
             #expect(source?.field(id) == nil, "не должно быть поля \(id)")
         }
     }

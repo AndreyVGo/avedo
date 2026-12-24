@@ -95,11 +95,20 @@ public struct DeskLetterBody: Equatable, Sendable {
     public var letter: DeskLetter
     public var body: String
     public var attachments: [DeskAttachment]
+    /// `true`, если хранилище вернуло список вложений — даже пустой.
+    /// `false` — список не получен, и число вложений считается неизвестным, а не нулевым.
+    public var attachmentsKnown: Bool
 
-    public init(letter: DeskLetter, body: String, attachments: [DeskAttachment] = []) {
+    public init(
+        letter: DeskLetter,
+        body: String,
+        attachments: [DeskAttachment] = [],
+        attachmentsKnown: Bool? = nil
+    ) {
         self.letter = letter
         self.body = body
         self.attachments = attachments
+        self.attachmentsKnown = attachmentsKnown ?? !attachments.isEmpty
     }
 }
 
@@ -461,6 +470,13 @@ public struct MailIndexEntry: Codable, Equatable, Sendable {
     public var body: String
     /// RFC Message-ID письма. Необязательное поле: старый mail-index.json без ключа читается как nil.
     public var rfcID: String?
+    /// Признак «прочитано» на момент индексации или открытия письма.
+    /// `nil` — неизвестно (старая запись без ключа), а не «не прочитано».
+    public var read: Bool?
+    /// Признак «помечено» на момент индексации или открытия письма; `nil` — неизвестно.
+    public var flagged: Bool?
+    /// Число вложений из уже прочитанного письма; `nil` — список вложений не получен.
+    public var attachmentCount: Int?
 
     public init(
         subject: String,
@@ -469,7 +485,10 @@ public struct MailIndexEntry: Codable, Equatable, Sendable {
         mailboxID: String,
         messageID: String,
         body: String,
-        rfcID: String? = nil
+        rfcID: String? = nil,
+        read: Bool? = nil,
+        flagged: Bool? = nil,
+        attachmentCount: Int? = nil
     ) {
         self.subject = subject
         self.sender = sender
@@ -478,6 +497,9 @@ public struct MailIndexEntry: Codable, Equatable, Sendable {
         self.messageID = messageID
         self.body = body
         self.rfcID = rfcID
+        self.read = read
+        self.flagged = flagged
+        self.attachmentCount = attachmentCount
     }
 }
 
@@ -730,6 +752,7 @@ public enum MailIdentity {
 public protocol MailStoring: AnyObject {
     func load(mailboxID: String?, update: @escaping @MainActor (MailLoadResult) -> Void)
     func letter(_ id: String, update: @escaping @MainActor (DeskLetterBody?) -> Void)
+    func indexLetter(_ id: String, update: @escaping @MainActor (DeskLetterBody?) -> Void)
     func reply(to id: String, update: @escaping @MainActor (DeskOutgoing?) -> Void)
     func replyAll(to id: String, update: @escaping @MainActor (DeskOutgoing?) -> Void)
     func forward(_ id: String, update: @escaping @MainActor (DeskOutgoing?) -> Void)
@@ -748,8 +771,10 @@ public protocol MailStoring: AnyObject {
 }
 
 public extension MailStoring {
-    func indexBody(_ id: String, update: @escaping @MainActor (String?) -> Void) {
-        letter(id) { update($0?.body) }
+    /// Индексация одного письма: тело и метаданные вложений из того же чтения.
+    /// По умолчанию берётся из `letter`; хранилище может переопределить таймаут.
+    func indexLetter(_ id: String, update: @escaping @MainActor (DeskLetterBody?) -> Void) {
+        letter(id, update: update)
     }
 
     /// Проверка подключения без чтения писем. `nil` — доступ есть.
@@ -779,7 +804,8 @@ public enum MailExchange {
     public static func letter(from text: String, mailboxID: String) -> DeskLetterBody? {
         guard let file = decode(LetterFile.self, from: text), file.deleted != true else { return nil }
         guard let letter = letter(file, mailboxID: mailboxID), let body = file.body else { return nil }
-        let attachments = (file.attachments ?? []).enumerated().map { index, item in
+        let attachmentFiles = file.attachments
+        let attachments = (attachmentFiles ?? []).enumerated().map { index, item in
             DeskAttachment(
                 id: "\(letter.messageID)-\(index)",
                 name: item.name.isEmpty ? "Вложение \(index + 1)" : item.name,
@@ -789,7 +815,12 @@ public enum MailExchange {
                 index: index
             )
         }
-        return DeskLetterBody(letter: letter, body: body, attachments: attachments)
+        return DeskLetterBody(
+            letter: letter,
+            body: body,
+            attachments: attachments,
+            attachmentsKnown: attachmentFiles != nil
+        )
     }
 
     private struct SignatureFile: Decodable {

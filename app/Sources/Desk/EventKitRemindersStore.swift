@@ -292,8 +292,27 @@ final class EventKitRemindersStore: RemindersStoring {
             title: reminder.title ?? "",
             notes: reminder.notes ?? "",
             completed: reminder.isCompleted,
-            priority: reminder.priority
+            priority: reminder.priority,
+            due: dueDate(from: reminder.dueDateComponents)
         )
+    }
+
+    /// Срок напоминания только датой: время суток отбрасывается, чтобы статистика
+    /// группировала по дням. Без года, месяца или дня срок считается неизвестным.
+    nonisolated static func dueDate(from components: DateComponents?) -> Date? {
+        guard let components,
+              let year = components.year,
+              let month = components.month,
+              let day = components.day else {
+            return nil
+        }
+        var date = DateComponents()
+        date.year = year
+        date.month = month
+        date.day = day
+        let calendar = Calendar.current
+        guard let value = calendar.date(from: date) else { return nil }
+        return calendar.startOfDay(for: value)
     }
 
     private nonisolated static func create(
@@ -352,6 +371,9 @@ final class EventKitRemindersStore: RemindersStoring {
         }
     }
 
+    /// Переносит в EventKit только те поля, которыми владеет синхронизация.
+    /// `due` читается из EventKit, но обратно MUST NOT записываться: это зеркало срока,
+    /// а не источник истины, и простое изменение `due` не должно трогать «Напоминания».
     private nonisolated static func apply(_ reminder: DeskReminder, to item: EKReminder) {
         item.title = reminder.title
         item.notes = reminder.notes.isEmpty ? nil : reminder.notes

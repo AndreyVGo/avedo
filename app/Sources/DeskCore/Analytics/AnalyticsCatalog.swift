@@ -394,15 +394,16 @@ public enum AnalyticsCatalog {
                     type: .choice,
                     options: reminderPriorityOptions
                 ),
+                AnalyticsFieldDescriptor(id: "due", title: deskLocalized("Срок"), type: .date),
             ]
         )
     }
 
     /// Письма из локального индекса `mail-index.json`.
     ///
-    /// Индекс хранит только тему, отправителя, дату получения, ящик, идентификатор
-    /// сообщения и тело. Флагов «прочитано»/«помечено» и вложений в нём нет, поэтому
-    /// таких полей в каталоге тоже нет: без чтения Mail.app их не из чего взять.
+    /// Индекс хранит тему, отправителя, дату получения, ящик, идентификатор, тело
+    /// и снимок флагов «прочитано»/«помечено» и числа вложений. У записей старого
+    /// формата этих полей нет: статистика считает их неизвестными, а не ложными.
     private static var mailSource: AnalyticsSourceDescriptor {
         AnalyticsSourceDescriptor(
             id: AnalyticsSourceID.mail,
@@ -414,6 +415,9 @@ public enum AnalyticsCatalog {
                 AnalyticsFieldDescriptor(id: "received", title: deskLocalized("Получено"), type: .date),
                 AnalyticsFieldDescriptor(id: "mailbox", title: deskLocalized("Ящик"), type: .reference),
                 AnalyticsFieldDescriptor(id: "account", title: deskLocalized("Аккаунт"), type: .text),
+                AnalyticsFieldDescriptor(id: "read", title: deskLocalized("Прочитано"), type: .bool),
+                AnalyticsFieldDescriptor(id: "flagged", title: deskLocalized("Помечено"), type: .bool),
+                AnalyticsFieldDescriptor(id: "attachments", title: deskLocalized("Вложения"), type: .number),
             ]
         )
     }

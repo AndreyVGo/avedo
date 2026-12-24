@@ -124,7 +124,10 @@ struct AnalyticsIndexSourcesTests {
                 received: moment(2026, 12, 1, 9).timeIntervalSince1970,
                 mailboxID: workMailbox,
                 messageID: "m-1",
-                body: "Счёт во вложении."
+                body: "Счёт во вложении.",
+                read: false,
+                flagged: false,
+                attachmentCount: 2
             ),
             meetingID: MailIndexEntry(
                 subject: "Планёрка",
@@ -132,8 +135,12 @@ struct AnalyticsIndexSourcesTests {
                 received: moment(2026, 12, 20, 18).timeIntervalSince1970,
                 mailboxID: workMailbox,
                 messageID: "m-2",
-                body: "Повестка."
+                body: "Повестка.",
+                read: true,
+                flagged: true,
+                attachmentCount: 0
             ),
+            // Старая запись без флагов и вложений: значения неизвестны, а не ложны.
             digestID: MailIndexEntry(
                 subject: "Рассылка",
                 sender: "Новости <news@example.com>",
@@ -254,9 +261,16 @@ struct AnalyticsIndexSourcesTests {
         #expect(byID[smartUnreadID]?.value("mailbox") == AnalyticsValue.none)
         #expect(byID[smartUnreadID]?.value("account") == AnalyticsValue.none)
 
-        // В индексе нет флагов и вложений: в фактах их тоже нет.
+        #expect(byID[invoiceID]?.value("read") == .bool(false))
+        #expect(byID[invoiceID]?.value("flagged") == .bool(false))
+        #expect(byID[invoiceID]?.value("attachments") == .number(2))
+        #expect(byID[meetingID]?.value("read") == .bool(true))
+        #expect(byID[meetingID]?.value("flagged") == .bool(true))
+        #expect(byID[meetingID]?.value("attachments") == .number(0))
+
+        // У старой записи индекса флаги и вложения неизвестны, а не ложны.
         for field in ["read", "flagged", "attachments"] {
-            #expect(byID[invoiceID]?.value(field) == AnalyticsValue.none)
+            #expect(byID[digestID]?.value(field) == AnalyticsValue.none)
         }
     }
 
@@ -306,6 +320,21 @@ struct AnalyticsIndexSourcesTests {
             now: moment(2026, 12, 24, 12)
         )
         #expect(december.map(\.id) == [meetingID, invoiceID])
+
+        // Флаги и вложения — обычные поля: группировка и сумма без выдуманных нулей.
+        let byRead = AnalyticsEngine.group(records, by: "read", fields: mailFields, measure: .count)
+        #expect(byRead.map(\.key) == ["true", "false", ""])
+        #expect(byRead.map(\.count) == [1, 1, 2])
+        #expect(
+            AnalyticsEngine.aggregate(records, measure: .sum, field: "attachments", fields: mailFields)
+                == .number(2)
+        )
+        let withAttachments = AnalyticsEngine.filter(
+            records,
+            by: .and([AnalyticsCondition(field: "attachments", op: .greaterThan, value: .number(0))]),
+            fields: mailFields
+        )
+        #expect(withAttachments.map(\.id) == [invoiceID])
 
         let inWork = AnalyticsEngine.filter(
             records,

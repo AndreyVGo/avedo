@@ -180,9 +180,22 @@ struct AnalyticsNativeSourcesTests {
             listTitle: "Avedo",
             calendarIdentifier: "cal-avedo",
             reminders: [
-                DeskReminder(identifier: "r-1", title: "Позвонить", notes: "До полудня", completed: true, priority: 1),
+                DeskReminder(
+                    identifier: "r-1",
+                    title: "Позвонить",
+                    notes: "До полудня",
+                    completed: true,
+                    priority: 1,
+                    due: moment(2026, 12, 24)
+                ),
                 DeskReminder(identifier: "r-2", title: "Отчёт", completed: false, priority: 5),
-                DeskReminder(identifier: "r-3", title: "Разобрать", completed: false, priority: 7),
+                DeskReminder(
+                    identifier: "r-3",
+                    title: "Разобрать",
+                    completed: false,
+                    priority: 7,
+                    due: moment(2027, 1, 5)
+                ),
                 DeskReminder(identifier: "  ", title: "Без идентификатора", completed: false, priority: 0),
                 DeskReminder(identifier: "r-1", title: "Дубль", completed: false, priority: 0),
             ]
@@ -273,7 +286,7 @@ struct AnalyticsNativeSourcesTests {
     // MARK: - Напоминания
 
     @Test func reminderFactsComeFromSnapshot() {
-        let records = AnalyticsFactsBuilder.reminderRecords(remindersSnapshot)
+        let records = AnalyticsFactsBuilder.reminderRecords(remindersSnapshot, calendar: calendar)
         #expect(records.map(\.id) == ["r-1", "r-2", "r-3"])
 
         let byID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
@@ -281,17 +294,21 @@ struct AnalyticsNativeSourcesTests {
         #expect(byID["r-1"]?.value("notes") == .text("До полудня"))
         #expect(byID["r-1"]?.value("completed") == .bool(true))
         #expect(byID["r-1"]?.value("priority") == .reference(id: "1", title: "Высокий"))
+        #expect(byID["r-1"]?.value("due") == .date(date("2026-12-24")))
 
         #expect(byID["r-2"]?.value("notes") == AnalyticsValue.none)
         #expect(byID["r-2"]?.value("completed") == .bool(false))
         #expect(byID["r-2"]?.value("priority") == .reference(id: "5", title: "Средний"))
+        // Срок не выдумывается: у напоминания без срока поле пустое.
+        #expect(byID["r-2"]?.value("due") == AnalyticsValue.none)
 
         // Приоритет 7 нормализуется до низкого, как в синхронизации задач.
         #expect(byID["r-3"]?.value("priority") == .reference(id: "9", title: "Низкий"))
+        #expect(byID["r-3"]?.value("due") == .date(date("2027-01-05")))
     }
 
     @Test func reminderAggregationsByCompletionAndPriority() {
-        let records = AnalyticsFactsBuilder.reminderRecords(remindersSnapshot)
+        let records = AnalyticsFactsBuilder.reminderRecords(remindersSnapshot, calendar: calendar)
 
         #expect(
             AnalyticsEngine.aggregate(records, measure: .count, field: nil, fields: reminderFields)
@@ -315,6 +332,23 @@ struct AnalyticsNativeSourcesTests {
             fields: reminderFields
         )
         #expect(openOnly.map(\.id) == ["r-2", "r-3"])
+
+        // Срок фильтруется и группируется как дата; записи без срока остаются пустыми.
+        let byMonth = AnalyticsEngine.group(
+            records,
+            by: "due",
+            fields: reminderFields,
+            granularity: .month,
+            measure: .count
+        )
+        #expect(byMonth.map(\.key) == ["2026-12", "", "2027-01"])
+        let decemberOnly = AnalyticsEngine.filter(
+            records,
+            by: .and([AnalyticsCondition(field: "due", op: .thisMonth)]),
+            fields: reminderFields,
+            now: moment(2026, 12, 24, 12)
+        )
+        #expect(decemberOnly.map(\.id) == ["r-1"])
     }
 
     // MARK: - Пустые данные

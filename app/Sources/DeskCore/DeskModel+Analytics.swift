@@ -60,7 +60,7 @@ public enum AnalyticsFactsBuilder {
             people: personRecords(people, companies: companies),
             artifacts: artifactRecords(artifacts, calendar: calendar),
             calendarEvents: calendarEventRecords(calendarDays, calendar: calendar),
-            reminders: reminderRecords(reminders),
+            reminders: reminderRecords(reminders, calendar: calendar),
             mail: mailRecords(mailIndex, calendar: calendar),
             notes: noteRecords(notesIndex, calendar: calendar)
         )
@@ -387,10 +387,14 @@ public enum AnalyticsFactsBuilder {
 
     // MARK: - Напоминания
 
-    /// Напоминания из последнего прочитанного списка «Avedo».
-    /// Записей без идентификатора и повторов по идентификатору нет.
-    /// Сроков и дат в модели напоминания нет, поэтому полей срока здесь тоже нет.
-    public static func reminderRecords(_ snapshot: RemindersListSnapshot?) -> [AnalyticsRecord] {
+    /// Напоминания из последнего прочитанного списка «Avedo»: название, заметка,
+    /// выполнение, нормализованный приоритет и срок (только дата). Записей без
+    /// идентификатора и повторов по идентификатору нет. Без срока поле пустое:
+    /// это «неизвестно», а не сегодняшний день.
+    public static func reminderRecords(
+        _ snapshot: RemindersListSnapshot?,
+        calendar: Calendar = .current
+    ) -> [AnalyticsRecord] {
         guard let snapshot else { return [] }
         var seen = Set<String>()
         var records: [AnalyticsRecord] = []
@@ -409,6 +413,9 @@ public enum AnalyticsFactsBuilder {
                 id: "\(priority)",
                 title: AnalyticsCatalog.reminderPriorityTitle(priority)
             )
+            if let due = reminder.due {
+                values["due"] = .date(AnalyticsDate(date: due, calendar: calendar))
+            }
 
             records.append(AnalyticsRecord(id: identifier, values: values))
         }
@@ -417,12 +424,12 @@ public enum AnalyticsFactsBuilder {
 
     // MARK: - Почта
 
-    /// Письма из локального индекса: только уже записанные темы, отправители,
-    /// даты, ящики и аккаунты. Записей с пустым ключом нет, порядок — сначала новые.
-    /// Ничего не загружает: пустой индекс даёт пустой набор.
+    /// Письма из локального индекса: тема, отправитель, дата, ящик, аккаунт,
+    /// снимок флагов «прочитано»/«помечено» и число вложений. Записей с пустым
+    /// ключом нет, порядок — сначала новые. Ничего не загружает.
     ///
-    /// Флагов «прочитано»/«помечено» и вложений в индексе нет, поэтому их нет и в фактах:
-    /// они известны только загруженному разделу «Почта», а статистика его не читает.
+    /// У записей старого формата флагов и вложений нет: в фактах этих полей тоже нет,
+    /// а не ложные нули. Статистика читает только уже записанный снимок.
     public static func mailRecords(
         _ index: [String: MailIndexEntry],
         calendar: Calendar = .current
@@ -456,6 +463,17 @@ public enum AnalyticsFactsBuilder {
                         title: name.isEmpty ? account : name
                     )
                     putText(account, for: "account", into: &values)
+                }
+                // Флаги и вложения записаны при индексации или открытии письма.
+                // У старых записей их нет — это «неизвестно», а не «ложь» или ноль.
+                if let read = entry.read {
+                    values["read"] = .bool(read)
+                }
+                if let flagged = entry.flagged {
+                    values["flagged"] = .bool(flagged)
+                }
+                if let attachments = entry.attachmentCount, attachments >= 0 {
+                    values["attachments"] = .number(Double(attachments))
                 }
 
                 return AnalyticsRecord(id: item.id, values: values)

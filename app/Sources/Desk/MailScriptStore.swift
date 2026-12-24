@@ -72,17 +72,14 @@ final class MailScriptStore: MailStoring {
         }
     }
 
-    func indexBody(_ id: String, update: @escaping @MainActor (String?) -> Void) {
+    func indexLetter(_ id: String, update: @escaping @MainActor (DeskLetterBody?) -> Void) {
         guard let parts = letterParts(id) else {
             update(nil)
             return
         }
         let mailboxID = MailIdentity.mailbox(account: parts.account, name: parts.name)
         runString("letter", [parts.account, parts.name, parts.messageID], timeout: 10) { text in
-            let body = text
-                .flatMap { MailExchange.letter(from: $0, mailboxID: mailboxID) }
-                .map(\.body)
-            update(body)
+            update(text.flatMap { MailExchange.letter(from: $0, mailboxID: mailboxID) })
         }
     }
 

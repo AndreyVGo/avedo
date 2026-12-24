@@ -540,8 +540,12 @@ struct MailTests {
         #expect(body?.attachments.first?.size == 2048)
         #expect(body?.attachments.first?.downloaded == true)
         #expect(body?.attachments.last?.name == "Вложение 2")
-        let empty = MailExchange.letter(from: #"{"id":7,"subject":"Тема","sender":"a","received":1,"read":true,"flagged":false,"body":"Текст"}"#, mailboxID: mailboxID)
+        #expect(body?.attachmentsKnown == true)
+        let empty = MailExchange.letter(from: #"{"id":7,"subject":"Тема","sender":"a","received":1,"read":true,"flagged":false,"body":"Текст","attachments":[]}"#, mailboxID: mailboxID)
         #expect(empty?.attachments.isEmpty == true)
+        #expect(empty?.attachmentsKnown == true)
+        let withoutKey = MailExchange.letter(from: #"{"id":7,"subject":"Тема","sender":"a","received":1,"read":true,"flagged":false,"body":"Текст"}"#, mailboxID: mailboxID)
+        #expect(withoutKey?.attachmentsKnown == false)
     }
 
     @Test func accountsAndMailboxesReorderAndCollapse() throws {
@@ -1413,6 +1417,13 @@ struct MailTests {
 
         let decodedOld = try JSONDecoder().decode([String: MailIndexEntry].self, from: Data(contentsOf: url))
         #expect(decodedOld[item.id]?.rfcID == nil)
+        // Старый индекс без новых ключей: неизвестно, а не false/ноль.
+        #expect(model.mailIndexEntries[item.id]?.read == nil)
+        #expect(model.mailIndexEntries[item.id]?.flagged == nil)
+        #expect(model.mailIndexEntries[item.id]?.attachmentCount == nil)
+        #expect(decodedOld[item.id]?.read == nil)
+        #expect(decodedOld[item.id]?.flagged == nil)
+        #expect(decodedOld[item.id]?.attachmentCount == nil)
         let newEntry = MailIndexEntry(
             subject: "Старое",
             sender: "old@b.c",
@@ -1420,13 +1431,68 @@ struct MailTests {
             mailboxID: box.id,
             messageID: "7",
             body: "Текст",
-            rfcID: "<new@host>"
+            rfcID: "<new@host>",
+            read: true,
+            flagged: true,
+            attachmentCount: 2
         )
         let decodedNew = try JSONDecoder().decode(
             [String: MailIndexEntry].self,
             from: JSONEncoder().encode([item.id: newEntry])
         )
         #expect(decodedNew[item.id]?.rfcID == "<new@host>")
+        #expect(decodedNew[item.id]?.read == true)
+        #expect(decodedNew[item.id]?.flagged == true)
+        #expect(decodedNew[item.id]?.attachmentCount == 2)
+    }
+
+    @Test func recordedLetterStoresFlagsAndKnownAttachmentCount() async throws {
+        let box = inbox()
+        let base = DeskLetter(
+            id: MailIdentity.letter(mailboxID: box.id, messageID: "8"),
+            mailboxID: box.id,
+            messageID: "8",
+            subject: "С флажком",
+            sender: "a@b.c",
+            received: Date(timeIntervalSince1970: 200),
+            read: true,
+            flagged: true
+        )
+        let url = temporaryIndexURL()
+        let (model, _) = openMail(mailboxes: [box], indexFile: url)
+
+        model.recordMailBody(letter: base, body: "Текст", attachments: 2)
+        #expect(model.mailIndexEntries[base.id]?.read == true)
+        #expect(model.mailIndexEntries[base.id]?.flagged == true)
+        #expect(model.mailIndexEntries[base.id]?.attachmentCount == 2)
+
+        // Без списка вложений прежнее число сохраняется, а не обнуляется.
+        model.recordMailBody(letter: base, body: "Текст", attachments: nil)
+        #expect(model.mailIndexEntries[base.id]?.attachmentCount == 2)
+
+        // Без пометки — известный false, а не nil.
+        let plain = DeskLetter(
+            id: base.id,
+            mailboxID: base.mailboxID,
+            messageID: base.messageID,
+            subject: base.subject,
+            sender: base.sender,
+            received: base.received,
+            read: true,
+            flagged: false
+        )
+        model.recordMailBody(letter: plain, body: "Текст", attachments: nil)
+        #expect(model.mailIndexEntries[base.id]?.flagged == false)
+    }
+
+    @Test func emptyAttachmentListFromLetterIsKnownZero() {
+        let box = inbox()
+        let letter = makeLetter(box: box, messageID: "9", subject: "Без вложений")
+        let body = DeskLetterBody(letter: letter, body: "Текст", attachmentsKnown: true)
+        #expect(body.attachmentsKnown)
+        #expect(body.attachments.isEmpty)
+        let unknown = DeskLetterBody(letter: letter, body: "Текст")
+        #expect(!unknown.attachmentsKnown)
     }
 
     @Test func repeatedRecordWithoutRFCIDKeepsStoredRFCID() async throws {
