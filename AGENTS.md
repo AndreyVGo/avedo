@@ -1,0 +1,104 @@
+# AGENTS.md
+
+Avedo is a local-first, native macOS work desk written in SwiftUI and AppKit. It keeps daily tasks and plans, projects and contracts, companies and contacts, notes, mail, calendar, reminders, semantic search, and Finder artifacts in one window. The app is local: user data lives in files on the Mac; there is no Avedo cloud, backend, or external database.
+
+This file is for coding agents working on this repository. Read it before changing code, data, UI, or behavior.
+
+## Product and usage
+
+Avedo is a desktop app for a single user on macOS 13 Ventura or later (Apple Silicon, arm64). Main sections live in the sidebar and in the “Section” menu:
+
+- **Today** — a daily summary of upcoming tasks, mail, and calendar events.
+- **Tasks** — board, matrix, and tree (“Depo”) with due dates, comments, links to mail/notes/artifacts, closed tasks, and undoable history.
+- **Projects** — a hierarchy of projects (contracts), supplementary agreements, appendices, epics, and work items; artifacts and project participants with roles.
+- **Companies / Contacts** — local directories linked to projects and Apple Contacts; contacts sync through the Apple “Contacts” app.
+- **Analytics** — rates, hours, and amounts for tasks. Empty rates or hours stay “not calculated”; never substitute zero.
+- **Calendar / Mail / Notes / Reminders** — system integrations with Calendar, Mail, Notes, and Reminders; Mail runs in the background without showing a window, and Calendar uses EventKit directly.
+- **Semantic search** — a hybrid index of notes, mail, and tasks. The index is built on user action and then refreshed in the background after initial setup.
+- **Artifacts** — references to files and folders in Finder; files are not copied into the app and their contents are not indexed.
+
+First use: choose the storage directory or accept the default, then grant Calendar, Reminders, Contacts, Automation, and folder permissions only when a section asks for them. If access is denied, Avedo shows the reason and a button to open the relevant System Settings page. The interface language is Russian or English (Settings).
+
+## Commands
+
+Run from the repository root unless noted.
+
+| Task | Command |
+| --- | --- |
+| Build the app target | `app/scripts/package-avedo.sh` |
+| Build and install into `/Applications` | `app/scripts/install-avedo.sh` |
+| Build and open without installing | `app/scripts/open-avedo.sh` |
+| Build a DMG in `../avedo-release` | `app/scripts/package-dmg.sh` |
+| Build only | `swift build --package-path app` |
+| Run all tests | `swift test --package-path app` |
+| Run one test target | `swift test --package-path app --filter CalendarTests` |
+| Validate OpenSpec | `openspec validate --all` |
+| Validate one change | `openspec validate <change-id> --strict --no-interactive` |
+
+Tests use Swift Testing and require Xcode 16+; building and running the app only requires Command Line Tools. If Xcode is installed but not selected, prefix test commands with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. CI in `.github/workflows/avedo.yml` runs tests, packages the app, checks that the bundle contains no `data/` directory, verifies a macOS 13.0 minimum, and builds a DMG.
+
+`app/scripts/package-avedo.sh` produces `app/.build/Avedo.app` with an ad-hoc signature by default. `AVEDO_SIGN_IDENTITY` and `AVEDO_SIGN_KEYCHAIN` select a real signing identity; ad-hoc signing can reset TCC permissions after reinstall. Release scripts read the version from `app/Support/Info.plist` and write the DMG to `AVEDO_RELEASE_DIR` (default `~/Projects/30-Tooling/avedo-release`).
+
+## Repository layout
+
+- `app/Sources/DeskCore/` — domain models, `DeskModel` state and actions, feature extensions (`DeskModel+*.swift`), embedding index, validation, and other testable logic.
+- `app/Sources/DeskData/` — file-backed storage (`FileDeskStore`), JSON/Markdown persistence, and data validation. This is the only layer that reads or writes the store directory.
+- `app/Sources/Desk/` — SwiftUI/AppKit views, app entry point, Apple integration stores (EventKit calendar/reminders, Contacts, Mail/Notes/Finder JXA), localization helpers, and packaging support.
+- `app/Support/Localization/{ru,en}.lproj/Localizable.strings` — user-facing strings in both languages.
+- `app/Tests/DeskCoreTests`, `DeskDataTests`, `DeskTests` — Swift Testing suites using fakes and temporary directories.
+- `openspec/specs/` — current behavior specifications; `openspec/changes/` — active change proposals. `openspec/changes/archive/` is local and ignored by git.
+- `app/scripts/` — packaging, installation, and launch scripts.
+
+Do not rely on a clean `.build` directory; SwiftPM incremental state can become stale. If a Swift Testing macro fails with “plugin for module 'TestingMacros' not found”, run `swift package clean --package-path app` and rebuild.
+
+## Data and privacy boundaries
+
+- Default store: `~/Library/Application Support/Avedo/Store`; override with `--store <path>` or `AVEDO_STORE_DIR`. Important files: `people.json`, `companies.json`, `contracts.json`, `settings.json`, `rates.json`, `tree.json`, `tasks/*.md`, `decisions/*.md`.
+- Local caches and service indexes (mail, notes, embeddings, contacts map, artifact map, reminders mapping) live beside the store in `~/Library/Application Support/Avedo`, outside the repository and outside the store directory.
+- The UI must not read or write store files directly. All persistence goes through `DeskModel` and `DeskData`/`FileDeskStore`; validate unique IDs and references when changing schemas.
+- Never commit user data, `data/`, `artifacts/`, `.env*`, keys, tokens, passwords, mail contents, or private notes. Do not read `.env` or credentials unless the user explicitly asks and the task requires it.
+- Do not add Avedo cloud services, external databases, telemetry, or network calls without explicit user instruction. Keep the app local-first.
+- Mail, Calendar, Reminders, Contacts, Notes, and Finder are accessed only through official Apple APIs: EventKit for Calendar/Reminders, Contacts framework for contacts, Apple Events/JXA for Mail/Notes/Finder. Do not read Mail’s SQLite database or request Full Disk Access.
+- Tests must use fakes, temporary directories, and stubbed runners. Do not touch live Notes/EventKit/Mail/Contacts/Finder/store data, do not call `osascript` against user apps, and do not write to the user’s real store.
+- Never bypass the contacts safety guard: when the Apple “Contacts” group `Avedo` is unexpectedly empty while mappings exist, sync must stop with an error instead of mass-recreating contacts.
+
+## Engineering conventions
+
+- Prefer native SwiftUI and AppKit controls. Use the system theme and system controls; do not add custom palettes, custom button skins, or decorative backgrounds.
+- Keep the interface minimal and self-explanatory. Do not add explanatory hint text or tooltip-like “helper” copy; make controls and states understandable from the UI itself. New user-facing strings belong in both `ru` and `en` localization files.
+- Views stay thin: state and actions in `DeskModel` (or `DeskModel+Feature` extensions), persistence in `DeskData`. Do not put file I/O or JSON parsing into views.
+- Preserve existing behavior unless the task changes it. Do not mix unrelated refactors with a feature or bug fix. Keep changes small and reviewable.
+- Keep the macOS 13 deployment target and arm64 build. Do not introduce dependencies or Xcode-only features that break `swift build` with Command Line Tools.
+- Use the existing error/status pattern for integrations: distinguish denied, not determined, no accounts/calendars, timeout, and failure with a concrete reason; preserve the last good display on failure where implemented. Do not collapse all failures into “not connected”.
+- Treat empty rate/hour values as “not calculated”; never silently default them to zero.
+
+## OpenSpec workflow
+
+Behavior, data, and UI changes require an OpenSpec change under `openspec/changes/<change-id>/`:
+
+1. Write `proposal.md`, `design.md`, `tasks.md`, and `specs/<capability>/spec.md`.
+2. OpenSpec artifacts are written in Russian; keep structural headings and `SHALL`/`MUST` keywords in English.
+3. Each task must include a concrete verification method. Do not edit code outside the change’s tasks.
+4. Run `openspec validate <change-id> --strict --no-interactive` and `openspec validate --all`.
+5. Archive only after every task is verified; archiving updates `openspec/specs/`. Do not archive while a task (including manual smoke) is open.
+
+The project-specific rules in `openspec/config.yaml` are authoritative for OpenSpec content and the data-layer boundary.
+
+## Git, review, and release rules
+
+- Do not run `git commit`, `git push`, install the app, or launch Avedo unless the user explicitly asks or approves that action. When asked to commit, stage and commit in separate commands; preserve unrelated working-tree changes.
+- Commit messages are written in Russian unless the user requests another language. Release notes are published in English and Russian; English first on GitHub.
+- Before finishing any code change: run the relevant tests, then the full `swift test --package-path app`, and `openspec validate --all` when OpenSpec exists. Report changed files, exact checks, and remaining limitations honestly.
+- Versioning is SemVer. Update `CFBundleShortVersionString` and `CFBundleVersion` in `app/Support/Info.plist`, `CHANGELOG.md`, and the README version/DMG name together. Tags use `vX.Y.Z`.
+- Release sequence: tests and OpenSpec green → build/install → manual smoke if requested → commit/tag → push and GitHub Release/DMG only with explicit approval. Update `SHA256SUMS.txt` with the DMG checksum.
+- Never claim a task is done from an agent’s summary alone: verify the artifact by running tests/build or inspecting the changed files and real output. If a command is blocked or a permission is missing, stop and report it instead of working around it.
+
+## Done checklist
+
+- [ ] Behavior change has an OpenSpec change and validation passes.
+- [ ] New/updated tests cover the behavior; full test suite is green.
+- [ ] User-facing strings exist in Russian and English; no explanatory hints added.
+- [ ] UI still uses native SwiftUI/AppKit and the data layer boundary is respected.
+- [ ] No secrets, user data, store files, or private content were read or committed.
+- [ ] Build/package succeeds; app bundle contains no data; macOS 13.0 minimum is intact.
+- [ ] Report lists changed files, executed checks, and known limitations.
