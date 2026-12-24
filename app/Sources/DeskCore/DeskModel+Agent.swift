@@ -6,7 +6,7 @@ extension DeskModel {
             return PlacePackage(
                 place: "statistics",
                 title: deskLocalized("Статистика"),
-                onScreen: [deskLocalized("пока пусто")],
+                onScreen: [deskLocalized("отчёты")],
                 allowed: AgentCopy.statisticsAllowed
             )
         }

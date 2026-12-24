@@ -10,6 +10,8 @@ final class TestDeskStore: DeskStoring {
     var snapshot: DeskSnapshot
     private(set) var saves = 0
     private(set) var settingsSaves = 0
+    private(set) var analyticsSaves = 0
+    var analyticsFile: AnalyticsFile = .empty
     private let failing: Bool
     var agentWorkingDirectory: String? = nil
 
@@ -36,6 +38,16 @@ final class TestDeskStore: DeskStoring {
         saves += 1
         settingsSaves += 1
         snapshot.settings = settings
+    }
+
+    func loadAnalytics() -> AnalyticsFile {
+        analyticsFile
+    }
+
+    func saveAnalytics(_ file: AnalyticsFile) throws {
+        if failing { throw TestStoreFailure() }
+        analyticsSaves += 1
+        analyticsFile = file
     }
 }
 

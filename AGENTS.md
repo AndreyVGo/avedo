@@ -12,7 +12,7 @@ Avedo is a desktop app for a single user on macOS 13 Ventura or later (Apple Sil
 - **Tasks** — board, matrix, and tree (“Depo”) with branches, comments, links to mail/notes/artifacts, closed tasks, and undoable history.
 - **Projects** — a hierarchy of projects (contracts), supplementary agreements, appendices, epics, and work items; artifacts and project participants with roles.
 - **Companies / Contacts** — local directories linked to projects and Apple Contacts; contacts sync through the Apple “Contacts” app.
-- **Statistics** — currently an empty placeholder (“Nothing here.”); reports and dashboards are planned for the next stages.
+- **Statistics** — saved reports: a list, a report table with click sorting, and a report editor (source, conditions, columns, sorting). Reports live in `analytics.json`; charts and dashboards are planned for the next stages.
 - **Calendar / Mail / Notes / Reminders** — system integrations with Calendar, Mail, Notes, and Reminders; Mail runs in the background without showing a window, and Calendar uses EventKit directly.
 - **Semantic search** — a hybrid index of notes, mail, and tasks. The index is built on user action and then refreshed in the background after initial setup.
 - **Artifacts** — references to files and folders in Finder, stored by reference.
@@ -53,7 +53,7 @@ Do not rely on a clean `.build` directory; SwiftPM incremental state can become 
 
 ## Data and privacy boundaries
 
-- Default store: `~/Library/Application Support/Avedo/Store`; override with `--store <path>` or `AVEDO_STORE_DIR`. Important files: `people.json`, `companies.json`, `contracts.json`, `settings.json`, `tree.json`, `tasks/*.md`, `decisions/*.md`. A legacy `rates.json` is neither read nor written; leave it on disk untouched.
+- Default store: `~/Library/Application Support/Avedo/Store`; override with `--store <path>` or `AVEDO_STORE_DIR`. Important files: `people.json`, `companies.json`, `contracts.json`, `settings.json`, `analytics.json`, `tree.json`, `tasks/*.md`, `decisions/*.md`. A legacy `rates.json` is neither read nor written; leave it on disk untouched.
 - Local caches and service indexes (mail, notes, embeddings, contacts map, artifact map, reminders mapping) live beside the store in `~/Library/Application Support/Avedo`, outside the repository and outside the store directory.
 - The UI must not read or write store files directly. All persistence goes through `DeskModel` and `DeskData`/`FileDeskStore`; validate unique IDs and references when changing schemas.
 - Never commit user data, `data/`, `artifacts/`, `.env*`, keys, tokens, passwords, mail contents, or private notes. Do not read `.env` or credentials unless the user explicitly asks and the task requires it.

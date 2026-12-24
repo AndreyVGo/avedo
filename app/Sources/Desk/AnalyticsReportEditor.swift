@@ -1,0 +1,443 @@
+import DeskCore
+import SwiftUI
+
+/// Редактор отчёта: источник, условия, колонки и сортировка.
+struct AnalyticsReportEditor: View {
+    @ObservedObject var model: DeskModel
+    @Environment(\.dismiss) private var dismiss
+    @DeskState private var draft: AnalyticsReportDraft
+
+    init(model: DeskModel, report: AnalyticsReport) {
+        self.model = model
+        _draft = DeskState(initialValue: AnalyticsReportDraft(report: report))
+    }
+
+    private var fields: [AnalyticsFieldDescriptor] {
+        model.analyticsFields(for: draft.source)
+    }
+
+    private var fieldMap: [String: AnalyticsFieldDescriptor] {
+        model.analyticsFieldMap(for: draft.source)
+    }
+
+    private var rowCount: Int {
+        model.analyticsTable(for: draft.report(fields: fieldMap)).totalRows
+    }
+
+    private var canSave: Bool {
+        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TextField("Название", text: $draft.title)
+                .textFieldStyle(.roundedBorder)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    dataBlock
+                    conditionsBlock
+                    columnsBlock
+                    sortBlock
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+            }
+            Divider()
+            HStack(spacing: 8) {
+                Text(String(format: deskLocalized("Строк: %d"), rowCount))
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("analytics-editor-rows")
+                Spacer(minLength: 8)
+                Button("Закрыть") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Сохранить") { save() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canSave)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("analytics-editor-save")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .frame(width: 520, height: 600)
+        .accessibilityIdentifier("analytics-editor")
+    }
+
+    // MARK: - Данные
+
+    private var dataBlock: some View {
+        PanelBox(title: "Данные") {
+            Picker("Источник", selection: sourceBinding) {
+                ForEach(model.analyticsSources) { source in
+                    Text(source.title).tag(source.id)
+                }
+                if !model.analyticsSources.contains(where: { $0.id == draft.source }) {
+                    Text(draft.source).tag(draft.source)
+                }
+            }
+            .labelsHidden()
+            .accessibilityLabel("Источник")
+            .accessibilityIdentifier("analytics-editor-source")
+        }
+    }
+
+    private var sourceBinding: Binding<String> {
+        Binding(
+            get: { draft.source },
+            set: { source in
+                draft.changeSource(source, fields: model.analyticsFields(for: source))
+            }
+        )
+    }
+
+    // MARK: - Условия
+
+    private var conditionsBlock: some View {
+        PanelBox(title: "Условия", count: draft.conditions.isEmpty ? nil : draft.conditions.count) {
+            VStack(alignment: .leading, spacing: 8) {
+                if draft.conditions.count > 1 {
+                    Picker("Условия", selection: $draft.combinator) {
+                        ForEach(AnalyticsCombinator.allCases, id: \.self) { combinator in
+                            Text(combinator.title).tag(combinator)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 120)
+                    .accessibilityLabel("Условия")
+                }
+                ForEach($draft.conditions) { $condition in
+                    conditionRow($condition)
+                    Divider()
+                }
+                Button("＋ Условие") { addCondition() }
+                    .accessibilityIdentifier("analytics-editor-add-condition")
+            }
+        }
+    }
+
+    private func conditionRow(_ condition: Binding<AnalyticsReportDraft.Condition>) -> some View {
+        let descriptor = fieldMap[condition.wrappedValue.field]
+        let invalid = descriptor != nil
+            && !draft.isValid(condition.wrappedValue, fields: fieldMap)
+        return HStack(spacing: 6) {
+            fieldPicker(condition)
+                .frame(width: 140)
+            operatorPicker(condition, descriptor: descriptor)
+                .frame(width: 118)
+            valueControls(condition, descriptor: descriptor)
+                .disabled(descriptor == nil)
+            if invalid {
+                Image(systemName: "exclamationmark.circle")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Нет значения.")
+            }
+            Button {
+                draft.conditions.removeAll { $0.id == condition.wrappedValue.id }
+            } label: {
+                Image(systemName: "minus.circle")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Удалить")
+        }
+    }
+
+    private func fieldPicker(_ condition: Binding<AnalyticsReportDraft.Condition>) -> some View {
+        Picker("Поле", selection: Binding(
+            get: { condition.wrappedValue.field },
+            set: { field in
+                condition.wrappedValue.field = field
+                let type = fieldMap[field]?.type
+                let operators = type?.operators ?? []
+                condition.wrappedValue.op = operators.first ?? condition.wrappedValue.op
+                condition.wrappedValue.values = []
+            }
+        )) {
+            ForEach(fields) { field in
+                Text(field.title).tag(field.id)
+            }
+            if fieldMap[condition.wrappedValue.field] == nil {
+                Text("Нет поля.").tag(condition.wrappedValue.field)
+            }
+        }
+        .labelsHidden()
+        .accessibilityLabel("Поле")
+    }
+
+    private func operatorPicker(
+        _ condition: Binding<AnalyticsReportDraft.Condition>,
+        descriptor: AnalyticsFieldDescriptor?
+    ) -> some View {
+        let operators = descriptor?.type.operators ?? []
+        return Picker("Оператор", selection: Binding(
+            get: { condition.wrappedValue.op },
+            set: { op in
+                condition.wrappedValue.op = op
+                adjustValues(&condition.wrappedValue)
+            }
+        )) {
+            ForEach(operators, id: \.self) { op in
+                Text(op.title).tag(op)
+            }
+            if !operators.contains(condition.wrappedValue.op) {
+                Text(condition.wrappedValue.op.title).tag(condition.wrappedValue.op)
+            }
+        }
+        .labelsHidden()
+        .accessibilityLabel("Оператор")
+    }
+
+    @ViewBuilder
+    private func valueControls(
+        _ condition: Binding<AnalyticsReportDraft.Condition>,
+        descriptor: AnalyticsFieldDescriptor?
+    ) -> some View {
+        let op = condition.wrappedValue.op
+        if op.needsTwoValues {
+            HStack(spacing: 6) {
+                valueField(condition, index: 0, type: descriptor?.type ?? .text)
+                valueField(condition, index: 1, type: descriptor?.type ?? .text)
+            }
+        } else if op.needsValue {
+            if descriptor?.type == .choice,
+               op == .equals || op == .notEquals {
+                choicePicker(condition, options: descriptor?.options ?? [])
+            } else {
+                valueField(condition, index: 0, type: descriptor?.type ?? .text)
+            }
+        }
+    }
+
+    private func choicePicker(
+        _ condition: Binding<AnalyticsReportDraft.Condition>,
+        options: [AnalyticsChoiceOption]
+    ) -> some View {
+        Picker("Значение", selection: valueBinding(condition, index: 0)) {
+            Text("—").tag("")
+            ForEach(options) { option in
+                Text(option.title).tag(option.value)
+            }
+            let current = condition.wrappedValue.values.first ?? ""
+            if !current.isEmpty, !options.contains(where: { $0.value == current }) {
+                Text(current).tag(current)
+            }
+        }
+        .labelsHidden()
+        .accessibilityLabel("Значение")
+    }
+
+    private func valueField(
+        _ condition: Binding<AnalyticsReportDraft.Condition>,
+        index: Int,
+        type: AnalyticsFieldType
+    ) -> some View {
+        TextField(placeholder(type), text: valueBinding(condition, index: index))
+            .textFieldStyle(.roundedBorder)
+            .accessibilityLabel("Значение")
+    }
+
+    private func placeholder(_ type: AnalyticsFieldType) -> String {
+        switch type {
+        case .date:
+            "ГГГГ-ММ-ДД"
+        case .number, .money:
+            "0"
+        default:
+            ""
+        }
+    }
+
+    private func valueBinding(
+        _ condition: Binding<AnalyticsReportDraft.Condition>,
+        index: Int
+    ) -> Binding<String> {
+        Binding(
+            get: {
+                index < condition.wrappedValue.values.count ? condition.wrappedValue.values[index] : ""
+            },
+            set: { text in
+                while condition.wrappedValue.values.count <= index {
+                    condition.wrappedValue.values.append("")
+                }
+                condition.wrappedValue.values[index] = text
+            }
+        )
+    }
+
+    private func adjustValues(_ condition: inout AnalyticsReportDraft.Condition) {
+        if condition.op.needsTwoValues {
+            while condition.values.count < 2 {
+                condition.values.append("")
+            }
+            if condition.values.count > 2 {
+                condition.values = Array(condition.values.prefix(2))
+            }
+        } else if condition.op.needsValue {
+            if condition.values.isEmpty {
+                condition.values = [""]
+            } else if condition.values.count > 1 {
+                condition.values = [condition.values[0]]
+            }
+        } else {
+            condition.values = []
+        }
+    }
+
+    private func addCondition() {
+        guard let field = fields.first else { return }
+        let op = field.type.operators.first ?? .equals
+        var condition = AnalyticsReportDraft.Condition(field: field.id, op: op)
+        adjustValues(&condition)
+        draft.conditions.append(condition)
+    }
+
+    // MARK: - Колонки
+
+    private var columnsBlock: some View {
+        PanelBox(title: "Колонки", count: draft.columns.isEmpty ? nil : draft.columns.count) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(fields) { field in
+                    columnRow(field)
+                }
+                ForEach(unknownColumns, id: \.self) { fieldID in
+                    HStack(spacing: 6) {
+                        Text("Нет поля.")
+                        Text(fieldID)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Button {
+                            draft.columns.removeAll { $0 == fieldID }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Удалить")
+                    }
+                }
+            }
+        }
+    }
+
+    private var unknownColumns: [String] {
+        draft.columns.filter { fieldMap[$0] == nil }
+    }
+
+    private func columnRow(_ field: AnalyticsFieldDescriptor) -> some View {
+        let selected = draft.columns.contains(field.id)
+        return HStack(spacing: 6) {
+            Toggle(field.title, isOn: Binding(
+                get: { draft.columns.contains(field.id) },
+                set: { on in
+                    if on {
+                        if !draft.columns.contains(field.id) { draft.columns.append(field.id) }
+                    } else {
+                        draft.columns.removeAll { $0 == field.id }
+                    }
+                }
+            ))
+            .toggleStyle(.checkbox)
+            Spacer(minLength: 4)
+            if selected {
+                Button {
+                    moveColumn(field.id, by: -1)
+                } label: {
+                    Image(systemName: "arrow.up")
+                }
+                .buttonStyle(.borderless)
+                .disabled(draft.columns.first == field.id)
+                .accessibilityLabel("Выше")
+                Button {
+                    moveColumn(field.id, by: 1)
+                } label: {
+                    Image(systemName: "arrow.down")
+                }
+                .buttonStyle(.borderless)
+                .disabled(draft.columns.last == field.id)
+                .accessibilityLabel("Ниже")
+            }
+        }
+        .accessibilityIdentifier("analytics-editor-column-\(field.id)")
+    }
+
+    private func moveColumn(_ id: String, by offset: Int) {
+        guard let index = draft.columns.firstIndex(of: id) else { return }
+        let next = index + offset
+        guard draft.columns.indices.contains(next) else { return }
+        draft.columns.swapAt(index, next)
+    }
+
+    // MARK: - Сортировка
+
+    private var sortBlock: some View {
+        PanelBox(title: "Сортировка", count: draft.sort.isEmpty ? nil : draft.sort.count) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(draft.sort.enumerated()), id: \.offset) { index, _ in
+                    sortRow(index)
+                }
+                Button("＋ Сортировка") { addSort() }
+                    .disabled(fields.isEmpty)
+                    .accessibilityIdentifier("analytics-editor-add-sort")
+            }
+        }
+    }
+
+    private func sortRow(_ index: Int) -> some View {
+        HStack(spacing: 6) {
+            Picker("Поле", selection: Binding(
+                get: { draft.sort[index].field },
+                set: { draft.sort[index].field = $0 }
+            )) {
+                ForEach(fields) { field in
+                    Text(field.title).tag(field.id)
+                }
+                if fieldMap[draft.sort[index].field] == nil {
+                    Text("Нет поля.").tag(draft.sort[index].field)
+                }
+            }
+            .labelsHidden()
+            .accessibilityLabel("Поле")
+            Picker("Направление", selection: Binding(
+                get: { draft.sort[index].direction },
+                set: { draft.sort[index].direction = $0 }
+            )) {
+                ForEach(AnalyticsSortDirection.allCases, id: \.self) { direction in
+                    Text(direction.symbol).tag(direction)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 64)
+            .accessibilityLabel("Направление")
+            Spacer(minLength: 4)
+            Button {
+                draft.sort.remove(at: index)
+            } label: {
+                Image(systemName: "minus.circle")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Удалить")
+        }
+    }
+
+    private func addSort() {
+        guard let field = fields.first else { return }
+        let fieldID = draft.columns.first { fieldMap[$0] != nil } ?? field.id
+        draft.sort.append(AnalyticsSort(field: fieldID))
+    }
+
+    // MARK: - Сохранение
+
+    private func save() {
+        let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        var report = draft.report(fields: fieldMap)
+        report.title = title
+        model.updateAnalyticsReport(report)
+        dismiss()
+    }
+}

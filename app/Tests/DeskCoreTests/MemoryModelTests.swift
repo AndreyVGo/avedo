@@ -87,7 +87,7 @@ struct MemoryModelTests {
         model.remember()
         let draft = try #require(memory.writes.first)
         #expect(draft.title == "Статистика")
-        #expect(draft.body.contains("пока пусто"))
+        #expect(draft.body.contains("отчёты"))
         #expect(!draft.body.contains("₽"))
         #expect(!draft.body.contains { $0.isNumber })
     }

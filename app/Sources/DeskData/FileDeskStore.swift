@@ -201,6 +201,18 @@ public final class FileDeskStore: DeskStoring {
         try removeStaleMarkdown(in: decisionsURL, keep: decisionNames)
     }
 
+    /// Конфигурация отчётов живёт в отдельном файле `analytics.json`.
+    /// Битый или отсутствующий файл даёт пустую конфигурацию.
+    public func loadAnalytics() -> AnalyticsFile {
+        AnalyticsStore(directory: directory).load()
+    }
+
+    /// Пишет только `analytics.json`: карточки, решения, справочники и
+    /// настройки не пересобираются.
+    public func saveAnalytics(_ file: AnalyticsFile) throws {
+        try AnalyticsStore(directory: directory).save(file)
+    }
+
     /// Записывает только settings.json (навигация и переключатели вида).
     /// Остальные файлы не пересобираются и не трогаются.
     public func saveSettings(_ settings: DeskSettings) throws {

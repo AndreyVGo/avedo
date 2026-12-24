@@ -328,10 +328,7 @@ struct RootView: View {
             .padding(.top, 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .analytics:
-            DeskPlaceholder(title: "Пока пусто.")
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(DeskSpacing.page)
-                .accessibilityIdentifier("statistics-empty")
+            AnalyticsReportsView(model: model)
         case .contracts:
             ContractsView(model: model)
         case .companies:

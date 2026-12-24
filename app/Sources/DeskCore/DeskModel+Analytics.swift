@@ -652,4 +652,108 @@ extension DeskModel {
             now: now
         )
     }
+
+    // MARK: - Отчёты
+
+    public func analyticsReport(_ id: String?) -> AnalyticsReport? {
+        guard let id else { return nil }
+        return analyticsReports.first { $0.id == id }
+    }
+
+    /// Активный отчёт; `nil` — раздел показывает список.
+    public var analyticsSelectedReport: AnalyticsReport? {
+        analyticsReport(analyticsSelectedReportID)
+    }
+
+    public func analyticsFields(for source: String) -> [AnalyticsFieldDescriptor] {
+        AnalyticsCatalog.fields(for: source, taskFields: taskFields)
+    }
+
+    public func analyticsFieldMap(for source: String) -> [String: AnalyticsFieldDescriptor] {
+        AnalyticsCatalog.fieldMap(for: source, taskFields: taskFields)
+    }
+
+    /// Название источника; неизвестный источник показывается своим id.
+    public func analyticsSourceTitle(_ id: String) -> String {
+        analyticsSources.first { $0.id == id }?.title ?? id
+    }
+
+    public func analyticsDefaultColumns(for source: String) -> [String] {
+        AnalyticsReportDraft.defaultColumns(analyticsFields(for: source))
+    }
+
+    /// Новый отчёт с тремя колонками источника. Открывается сразу.
+    @discardableResult
+    public func createAnalyticsReport(
+        source: String = AnalyticsSourceID.tasks,
+        title: String? = nil
+    ) -> AnalyticsReport {
+        let report = AnalyticsReport(
+            id: nextID(prefix: "report", taken: Set(analyticsReports.map(\.id))),
+            title: title ?? deskLocalized("Новый отчёт"),
+            source: source,
+            columns: analyticsDefaultColumns(for: source)
+        )
+        var saved = report
+        saved.modified = Date().timeIntervalSince1970
+        analyticsReports.append(saved)
+        analyticsSelectedReportID = saved.id
+        persistAnalytics()
+        return saved
+    }
+
+    /// Изменение отчёта. Время изменения ставится моделью, не редактором.
+    public func updateAnalyticsReport(_ report: AnalyticsReport) {
+        guard let index = analyticsReports.firstIndex(where: { $0.id == report.id }) else { return }
+        var next = report
+        next.modified = Date().timeIntervalSince1970
+        analyticsReports[index] = next
+        persistAnalytics()
+    }
+
+    @discardableResult
+    public func duplicateAnalyticsReport(_ id: String) -> AnalyticsReport? {
+        guard var copy = analyticsReport(id) else { return nil }
+        copy.id = nextID(prefix: "report", taken: Set(analyticsReports.map(\.id)))
+        copy.title = String(format: deskLocalized("Копия: %@"), copy.title)
+        copy.modified = Date().timeIntervalSince1970
+        analyticsReports.append(copy)
+        analyticsSelectedReportID = copy.id
+        persistAnalytics()
+        return copy
+    }
+
+    public func deleteAnalyticsReport(_ id: String) {
+        guard analyticsReports.contains(where: { $0.id == id }) else { return }
+        analyticsReports.removeAll { $0.id == id }
+        if analyticsSelectedReportID == id {
+            analyticsSelectedReportID = nil
+        }
+        persistAnalytics()
+    }
+
+    /// Активный отчёт. Неизвестный id снимает выбор.
+    public func selectAnalyticsReport(_ id: String?) {
+        let next = analyticsReport(id)?.id
+        guard next != analyticsSelectedReportID else { return }
+        analyticsSelectedReportID = next
+        persistAnalytics()
+    }
+
+    /// Пишет только `analytics.json`; задачи, справочники и undo не затрагиваются.
+    func persistAnalytics() {
+        guard let store else { return }
+        let file = AnalyticsFile(
+            version: AnalyticsFile.currentVersion,
+            selectedReport: analyticsSelectedReportID,
+            reports: analyticsReports,
+            extras: analyticsExtras
+        )
+        do {
+            try store.saveAnalytics(file)
+            if storageNote != nil { storageNote = nil }
+        } catch {
+            storageNote = "Не записалось: \(error)"
+        }
+    }
 }

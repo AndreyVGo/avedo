@@ -1,0 +1,192 @@
+import Foundation
+import Testing
+@testable import DeskCore
+
+@MainActor
+struct AnalyticsDraftTests {
+    private var taskFields: [String: AnalyticsFieldDescriptor] {
+        AnalyticsCatalog.fieldMap(for: AnalyticsSourceID.tasks)
+    }
+
+    private func draft(_ conditions: [AnalyticsReportDraft.Condition]) -> AnalyticsReportDraft {
+        var draft = AnalyticsReportDraft(
+            report: AnalyticsReport(id: "report-1", title: "Проверка", source: AnalyticsSourceID.tasks)
+        )
+        draft.conditions = conditions
+        return draft
+    }
+
+    @Test func validConditionsBecomeTypedConditionValues() throws {
+        let draft = draft([
+            .init(field: "column", op: .notEquals, values: ["done"]),
+            .init(field: "comments", op: .greaterThan, values: ["2"]),
+            .init(field: "closed", op: .between, values: ["2026-01-01", "2026-01-31"]),
+            .init(field: "title", op: .contains, values: ["счёт"]),
+        ])
+
+        let report = draft.report(fields: taskFields)
+        let conditions = report.filter.conditions
+
+        #expect(conditions.count == 4)
+        #expect(conditions[0].values == [.reference(id: "done", title: "done")])
+        #expect(conditions[1].values == [.number(2)])
+        #expect(conditions[2].values.count == 2)
+        #expect(conditions[2].values.first?.dateValue?.iso == "2026-01-01")
+        #expect(conditions[3].values == [.text("счёт")])
+    }
+
+    @Test func invalidValuesAndOperatorsAreDropped() {
+        let conditions: [AnalyticsReportDraft.Condition] = [
+            .init(field: "comments", op: .greaterThan, values: ["много"]),
+            .init(field: "closed", op: .onDay, values: ["2026-13-01"]),
+            .init(field: "comments", op: .contains, values: ["1"]),
+            .init(field: "closed", op: .between, values: ["2026-01-01"]),
+            .init(field: "title", op: .isEmpty),
+        ]
+        let draft = draft(conditions)
+
+        #expect(!draft.isValid(conditions[0], fields: taskFields))
+        #expect(!draft.isValid(conditions[1], fields: taskFields))
+        #expect(!draft.isValid(conditions[2], fields: taskFields))
+        #expect(!draft.isValid(conditions[3], fields: taskFields))
+        #expect(draft.isValid(conditions[4], fields: taskFields))
+
+        let report = draft.report(fields: taskFields)
+        #expect(report.filter.conditions.count == 1)
+        #expect(report.filter.conditions.first?.op == .isEmpty)
+    }
+
+    @Test func emptyTextValueIsInvalidButEmptyOperatorNeedsNoValue() {
+        let emptyText = AnalyticsReportDraft.Condition(field: "title", op: .equals, values: ["   "])
+        let isEmpty = AnalyticsReportDraft.Condition(field: "title", op: .isEmpty)
+
+        #expect(!AnalyticsReportDraft(report: AnalyticsReport(id: "r", title: "t", source: "tasks"))
+            .isValid(emptyText, fields: taskFields))
+        #expect(AnalyticsReportDraft(report: AnalyticsReport(id: "r", title: "t", source: "tasks"))
+            .isValid(isEmpty, fields: taskFields))
+    }
+
+    @Test func choiceInListSplitsCommaSeparatedValues() {
+        let condition = AnalyticsReportDraft.Condition(
+            field: "column",
+            op: .inList,
+            values: ["new, work"]
+        )
+        let draft = draft([condition])
+
+        let report = draft.report(fields: taskFields)
+        let saved = report.filter.conditions.first
+        #expect(saved?.values.count == 2)
+        #expect(saved?.values[0].referenceValue?.id == "new")
+        #expect(saved?.values[1].referenceValue?.id == "work")
+    }
+
+    @Test func unknownFieldConditionIsPreservedWithOriginalValues() throws {
+        let original = AnalyticsCondition(field: "nope", op: .equals, value: .text("значение"))
+        let report = AnalyticsReport(
+            id: "report-1",
+            title: "Старый",
+            source: AnalyticsSourceID.tasks,
+            filter: .and([original])
+        )
+
+        let draft = AnalyticsReportDraft(report: report)
+        let condition = try #require(draft.conditions.first)
+        #expect(draft.isUnknownField(condition, fields: taskFields))
+        #expect(!draft.isValid(condition, fields: taskFields))
+
+        let saved = draft.report(fields: taskFields)
+        #expect(saved.filter.conditions == [original])
+    }
+
+    @Test func columnsKeepOrderAndUnknownColumns() {
+        var draft = AnalyticsReportDraft(
+            report: AnalyticsReport(
+                id: "report-1",
+                title: "Колонки",
+                source: AnalyticsSourceID.tasks,
+                columns: ["title", "who", "nope"]
+            )
+        )
+        draft.columns.removeAll { $0 == "title" }
+        draft.columns.append("title")
+
+        let report = draft.report(fields: taskFields)
+        #expect(report.columns == ["who", "nope", "title"])
+    }
+
+    @Test func sortIsPreservedInOrder() {
+        var draft = AnalyticsReportDraft(
+            report: AnalyticsReport(
+                id: "report-1",
+                title: "Сортировка",
+                source: AnalyticsSourceID.tasks
+            )
+        )
+        draft.sort = [
+            AnalyticsSort(field: "quadrant", direction: .descending),
+            AnalyticsSort(field: "title"),
+        ]
+
+        #expect(draft.report(fields: taskFields).sort == draft.sort)
+    }
+
+    @Test func defaultColumnsSkipIDAndTakeThreeFields() {
+        #expect(
+            AnalyticsReportDraft.defaultColumns(AnalyticsCatalog.fields(for: AnalyticsSourceID.tasks))
+                == ["title", "column", "quadrant"]
+        )
+        #expect(
+            AnalyticsReportDraft.defaultColumns(AnalyticsCatalog.fields(for: AnalyticsSourceID.reminders))
+                == ["title", "notes", "completed"]
+        )
+    }
+
+    @Test func changeSourceClearsOldConditionsAndPicksNewColumns() {
+        var draft = draft([.init(field: "title", op: .contains, values: ["a"])])
+        draft.sort = [AnalyticsSort(field: "title")]
+
+        draft.changeSource(AnalyticsSourceID.companies, fields: AnalyticsCatalog.fields(for: AnalyticsSourceID.companies))
+
+        #expect(draft.source == AnalyticsSourceID.companies)
+        #expect(draft.conditions.isEmpty)
+        #expect(draft.sort.isEmpty)
+        #expect(draft.columns == ["name", "kind", "email"])
+    }
+
+    @Test func emptySourceGivesEmptyTable() {
+        let model = DeskModel(snapshot: .sample(), store: nil)
+        var draft = AnalyticsReportDraft(
+            report: AnalyticsReport(
+                id: "report-calendar",
+                title: "Календарь",
+                source: AnalyticsSourceID.calendarEvents
+            )
+        )
+        draft.columns = ["title", "starts"]
+
+        let report = draft.report(fields: AnalyticsCatalog.fieldMap(for: AnalyticsSourceID.calendarEvents))
+        let table = model.analyticsTable(for: report)
+
+        #expect(table.rows.isEmpty)
+        #expect(table.totalRows == 0)
+        #expect(table.issues.isEmpty)
+    }
+
+    @Test func draftCountsRowsOfSampleDesk() {
+        let model = DeskModel(snapshot: .sample(), store: nil)
+        let draft = AnalyticsReportDraft(
+            report: AnalyticsReport(
+                id: "report-all",
+                title: "Все задачи",
+                source: AnalyticsSourceID.tasks,
+                columns: ["title"]
+            )
+        )
+        let report = draft.report(fields: model.analyticsFieldMap(for: AnalyticsSourceID.tasks))
+        let table = model.analyticsTable(for: report)
+
+        #expect(table.totalRows == model.analyticsFacts.tasks.count)
+        #expect(table.rows.count == table.totalRows)
+    }
+}

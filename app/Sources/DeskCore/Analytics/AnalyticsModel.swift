@@ -692,6 +692,75 @@ public struct AnalyticsSort: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Запас на будущее
+
+/// Произвольное значение JSON. Хранит ключи, которых нет в текущей модели,
+/// чтобы сохранение конфигурации не теряло данные будущих версий.
+public enum AnalyticsJSON: Codable, Equatable, Sendable {
+    case null
+    case bool(Bool)
+    case number(Double)
+    case string(String)
+    case array([AnalyticsJSON])
+    case object([String: AnalyticsJSON])
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let flag = try? container.decode(Bool.self) {
+            self = .bool(flag)
+        } else if let number = try? container.decode(Double.self) {
+            self = .number(number)
+        } else if let text = try? container.decode(String.self) {
+            self = .string(text)
+        } else if let items = try? container.decode([AnalyticsJSON].self) {
+            self = .array(items)
+        } else if let members = try? container.decode([String: AnalyticsJSON].self) {
+            self = .object(members)
+        } else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Неизвестное значение JSON"
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null:
+            try container.encodeNil()
+        case .bool(let flag):
+            try container.encode(flag)
+        case .number(let number):
+            try container.encode(number)
+        case .string(let text):
+            try container.encode(text)
+        case .array(let items):
+            try container.encode(items)
+        case .object(let members):
+            try container.encode(members)
+        }
+    }
+}
+
+struct AnalyticsAnyCodingKey: CodingKey {
+    var stringValue: String
+
+    init(_ string: String) {
+        stringValue = string
+    }
+
+    init?(stringValue: String) {
+        self.stringValue = stringValue
+    }
+
+    var intValue: Int? { nil }
+
+    init?(intValue: Int) { nil }
+}
+
 // MARK: - Отчёт
 
 /// Сохранённый отчёт: источник, условия, колонки, сортировка.
@@ -703,6 +772,10 @@ public struct AnalyticsReport: Codable, Equatable, Identifiable, Sendable {
     public var filter: AnalyticsFilterGroup
     public var columns: [String]
     public var sort: [AnalyticsSort]
+    /// Время последнего изменения в секундах от 1970 года; `nil` — не известно.
+    public var modified: Double?
+    /// Ключи, которые текущая модель не знает. Сохраняются без изменений.
+    public var extras: [String: AnalyticsJSON]
 
     public init(
         id: String,
@@ -710,7 +783,9 @@ public struct AnalyticsReport: Codable, Equatable, Identifiable, Sendable {
         source: String,
         filter: AnalyticsFilterGroup = .all,
         columns: [String] = [],
-        sort: [AnalyticsSort] = []
+        sort: [AnalyticsSort] = [],
+        modified: Double? = nil,
+        extras: [String: AnalyticsJSON] = [:]
     ) {
         self.id = id
         self.title = title
@@ -718,7 +793,11 @@ public struct AnalyticsReport: Codable, Equatable, Identifiable, Sendable {
         self.filter = filter
         self.columns = columns
         self.sort = sort
+        self.modified = modified
+        self.extras = extras
     }
+
+    static let codingKeys: Set<String> = ["id", "title", "source", "filter", "columns", "sort", "modified"]
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -727,6 +806,7 @@ public struct AnalyticsReport: Codable, Equatable, Identifiable, Sendable {
         case filter
         case columns
         case sort
+        case modified
     }
 
     public init(from decoder: Decoder) throws {
@@ -737,6 +817,93 @@ public struct AnalyticsReport: Codable, Equatable, Identifiable, Sendable {
         filter = try container.decodeIfPresent(AnalyticsFilterGroup.self, forKey: .filter) ?? .all
         columns = try container.decodeIfPresent([String].self, forKey: .columns) ?? []
         sort = try container.decodeIfPresent([AnalyticsSort].self, forKey: .sort) ?? []
+        modified = try container.decodeIfPresent(Double.self, forKey: .modified)
+
+        var extras: [String: AnalyticsJSON] = [:]
+        let anyContainer = try decoder.container(keyedBy: AnalyticsAnyCodingKey.self)
+        for key in anyContainer.allKeys where !Self.codingKeys.contains(key.stringValue) {
+            if let value = try? anyContainer.decode(AnalyticsJSON.self, forKey: key) {
+                extras[key.stringValue] = value
+            }
+        }
+        self.extras = extras
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: AnalyticsAnyCodingKey.self)
+        try container.encode(id, forKey: AnalyticsAnyCodingKey("id"))
+        try container.encode(title, forKey: AnalyticsAnyCodingKey("title"))
+        try container.encode(source, forKey: AnalyticsAnyCodingKey("source"))
+        try container.encode(filter, forKey: AnalyticsAnyCodingKey("filter"))
+        try container.encode(columns, forKey: AnalyticsAnyCodingKey("columns"))
+        try container.encode(sort, forKey: AnalyticsAnyCodingKey("sort"))
+        try container.encodeIfPresent(modified, forKey: AnalyticsAnyCodingKey("modified"))
+        for (key, value) in extras where !Self.codingKeys.contains(key) {
+            try container.encode(value, forKey: AnalyticsAnyCodingKey(key))
+        }
+    }
+}
+
+// MARK: - Файл конфигурации
+
+/// Содержимое `analytics.json`: версия, выбранный отчёт и сохранённые отчёты.
+/// Диаграммы и дашборды появятся позже; их ключи, если они уже есть в файле,
+/// сохраняются в `extras` без потерь.
+public struct AnalyticsFile: Codable, Equatable, Sendable {
+    public static let currentVersion = 1
+
+    public var version: Int
+    public var selectedReport: String?
+    public var reports: [AnalyticsReport]
+    /// Ключи, которые текущая модель не знает: `charts`, `dashboards` и другие.
+    public var extras: [String: AnalyticsJSON]
+
+    public init(
+        version: Int = AnalyticsFile.currentVersion,
+        selectedReport: String? = nil,
+        reports: [AnalyticsReport] = [],
+        extras: [String: AnalyticsJSON] = [:]
+    ) {
+        self.version = version
+        self.selectedReport = selectedReport
+        self.reports = reports
+        self.extras = extras
+    }
+
+    public static let empty = AnalyticsFile()
+
+    static let codingKeys: Set<String> = ["version", "selectedReport", "reports"]
+
+    private enum CodingKeys: String, CodingKey {
+        case version
+        case selectedReport
+        case reports
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
+        selectedReport = try container.decodeIfPresent(String.self, forKey: .selectedReport)
+        reports = try container.decodeIfPresent([AnalyticsReport].self, forKey: .reports) ?? []
+
+        var extras: [String: AnalyticsJSON] = [:]
+        let anyContainer = try decoder.container(keyedBy: AnalyticsAnyCodingKey.self)
+        for key in anyContainer.allKeys where !Self.codingKeys.contains(key.stringValue) {
+            if let value = try? anyContainer.decode(AnalyticsJSON.self, forKey: key) {
+                extras[key.stringValue] = value
+            }
+        }
+        self.extras = extras
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: AnalyticsAnyCodingKey.self)
+        try container.encode(version, forKey: AnalyticsAnyCodingKey("version"))
+        try container.encodeIfPresent(selectedReport, forKey: AnalyticsAnyCodingKey("selectedReport"))
+        try container.encode(reports, forKey: AnalyticsAnyCodingKey("reports"))
+        for (key, value) in extras where !Self.codingKeys.contains(key) {
+            try container.encode(value, forKey: AnalyticsAnyCodingKey(key))
+        }
     }
 }
 

@@ -615,10 +615,18 @@ public protocol DeskStoring: AnyObject {
     /// Сохраняет только настройки (settings.json), не трогая карточки,
     /// решения и справочники. Нужна для навигации и переключателей вида.
     func saveSettings(_ settings: DeskSettings) throws
+    /// Читает конфигурацию отчётов (analytics.json). Нет файла или он битый —
+    /// пустая конфигурация, а не ошибка.
+    func loadAnalytics() -> AnalyticsFile
+    /// Сохраняет только конфигурацию отчётов (analytics.json).
+    func saveAnalytics(_ file: AnalyticsFile) throws
     var agentWorkingDirectory: String? { get }
 }
 
 public extension DeskStoring {
     /// Заглушка для хранилищ, которым не нужна раздельная запись настроек.
     func saveSettings(_ settings: DeskSettings) throws {}
+    /// Заглушка для хранилищ без файла отчётов.
+    func loadAnalytics() -> AnalyticsFile { .empty }
+    func saveAnalytics(_ file: AnalyticsFile) throws {}
 }

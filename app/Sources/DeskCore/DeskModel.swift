@@ -383,6 +383,12 @@ public final class DeskModel: ObservableObject {
     var analyticsFactsCache: AnalyticsFactsCache?
     /// Сколько раз строились факты аналитики; нужен тестам кэша.
     var analyticsFactsBuilds = 0
+    /// Сохранённые отчёты из `analytics.json`. В undo-историю задач не попадают.
+    @Published public internal(set) var analyticsReports: [AnalyticsReport] = []
+    /// Активный отчёт раздела «Статистика»; `nil` — показан список.
+    @Published public internal(set) var analyticsSelectedReportID: String?
+    /// Ключи `analytics.json`, которых текущая модель не знает.
+    var analyticsExtras: [String: AnalyticsJSON] = [:]
     var remindersToken = 0
     /// Автосинхронизация по триггерам; ручной `syncReminders()` работает всегда.
     public var remindersAutoSyncEnabled = true
@@ -516,6 +522,10 @@ public final class DeskModel: ObservableObject {
         self.storageNote = nil
         self.store = store
         self.calendarDay = Calendar.current.startOfDay(for: Date())
+        let analytics = store?.loadAnalytics() ?? .empty
+        self.analyticsReports = analytics.reports
+        self.analyticsSelectedReportID = analytics.selectedReport
+        self.analyticsExtras = analytics.extras
         self.lastSaved = snapshot
         self.ready = true
     }

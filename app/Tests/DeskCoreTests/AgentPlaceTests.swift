@@ -66,7 +66,7 @@ struct AgentPlaceTests {
         #expect(package?.place == "statistics")
         #expect(package?.id == nil)
         #expect(package?.title == "Статистика")
-        #expect(package?.onScreen == ["пока пусто"])
+        #expect(package?.onScreen == ["отчёты"])
         #expect(package?.allowed == AgentCopy.statisticsAllowed)
         let json = package?.json ?? ""
         #expect(!json.contains("\"id\""))
