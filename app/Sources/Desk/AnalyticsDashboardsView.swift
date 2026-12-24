@@ -174,36 +174,48 @@ struct AnalyticsDashboardCanvas: View {
 
     private var grid: some View {
         ScrollView {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                ForEach(Array(current.widgets.enumerated()), id: \.element.id) { index, widget in
-                    AnalyticsWidgetCard(
-                        model: model,
-                        dashboardID: current.id,
-                        widget: widget,
-                        editing: editing,
-                        canMoveUp: index > 0,
-                        canMoveDown: index < current.widgets.count - 1,
-                        onEdit: {
-                            picker = AnalyticsWidgetPickerTarget(
-                                dashboardID: current.id,
-                                widgetID: widget.id,
-                                current: widget.source
-                            )
-                        },
-                        onMoveUp: {
-                            model.moveAnalyticsWidget(widget.id, inDashboard: current.id, by: -1)
-                        },
-                        onMoveDown: {
-                            model.moveAnalyticsWidget(widget.id, inDashboard: current.id, by: 1)
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(current.gridRows.enumerated()), id: \.offset) { _, row in
+                    if row.count == 1, row[0].span == .full {
+                        card(row[0])
+                    } else {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                            ForEach(row) { widget in
+                                card(widget)
+                            }
                         }
-                    )
-                    .gridCellColumns(widget.span == .full ? 2 : 1)
+                    }
                 }
             }
             .padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("analytics-dashboard-grid")
+    }
+
+    private func card(_ widget: AnalyticsWidget) -> some View {
+        let index = current.widgets.firstIndex(where: { $0.id == widget.id }) ?? 0
+        return AnalyticsWidgetCard(
+            model: model,
+            dashboardID: current.id,
+            widget: widget,
+            editing: editing,
+            canMoveUp: index > 0,
+            canMoveDown: index < current.widgets.count - 1,
+            onEdit: {
+                picker = AnalyticsWidgetPickerTarget(
+                    dashboardID: current.id,
+                    widgetID: widget.id,
+                    current: widget.source
+                )
+            },
+            onMoveUp: {
+                model.moveAnalyticsWidget(widget.id, inDashboard: current.id, by: -1)
+            },
+            onMoveDown: {
+                model.moveAnalyticsWidget(widget.id, inDashboard: current.id, by: 1)
+            }
+        )
     }
 
     private func pick(_ source: AnalyticsWidgetSource, target: AnalyticsWidgetPickerTarget) {

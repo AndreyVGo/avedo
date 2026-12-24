@@ -455,4 +455,20 @@ struct AnalyticsDashboardsTests {
         #expect(result.status.title == "Нет поля.")
         #expect(result.title == "Оплаты")
     }
+
+    @Test func fullWidthWidgetTakesItsOwnRowAndHalvesPairUp() {
+        let widgets = [
+            AnalyticsWidget(id: "a", source: .report("r1"), span: .half),
+            AnalyticsWidget(id: "b", source: .report("r2"), span: .full),
+            AnalyticsWidget(id: "c", source: .report("r3"), span: .half),
+            AnalyticsWidget(id: "d", source: .report("r4"), span: .half),
+            AnalyticsWidget(id: "e", source: .report("r5"), span: .half),
+            AnalyticsWidget(id: "f", source: .report("r6"), span: .full),
+        ]
+        let dashboard = AnalyticsDashboard(id: "d", title: "День", widgets: widgets)
+
+        let rows = dashboard.gridRows
+
+        #expect(rows.map { $0.map(\.id) } == [["a"], ["b"], ["c", "d"], ["e"], ["f"]])
+    }
 }

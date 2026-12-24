@@ -174,6 +174,32 @@ public struct AnalyticsDashboard: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+extension AnalyticsDashboard {
+    /// Строки сетки дашборда: виджет во всю ширину занимает отдельную строку,
+    /// половины идут парами; порядок виджетов сохраняется.
+    public var gridRows: [[AnalyticsWidget]] {
+        var rows: [[AnalyticsWidget]] = []
+        var halves: [AnalyticsWidget] = []
+        for widget in widgets {
+            if widget.span == .full {
+                if !halves.isEmpty {
+                    rows.append(halves)
+                    halves = []
+                }
+                rows.append([widget])
+            } else {
+                halves.append(widget)
+                if halves.count == 2 {
+                    rows.append(halves)
+                    halves = []
+                }
+            }
+        }
+        if !halves.isEmpty { rows.append(halves) }
+        return rows
+    }
+}
+
 // MARK: - Данные виджета
 
 /// Состояние виджета. Деградация короткая: удалённый отчёт или диаграмма,
