@@ -520,17 +520,12 @@ private final class PreviewNotes: NotesStoring {
 private final class PreviewContacts: ContactsStoring {
     private var nextContact = 1
 
-    func loadGroup(
-        named name: String,
-        identifier: String?,
-        update: @escaping @MainActor (ContactsLoadResult) -> Void
-    ) {
-        update(.loaded(ContactsGroupSnapshot(groupIdentifier: "preview-group", groupName: name, contacts: [])))
+    func loadContacts(update: @escaping @MainActor (ContactsLoadResult) -> Void) {
+        update(.loaded(ContactsSnapshot(contacts: [])))
     }
 
     func create(
         _ contact: DeskContact,
-        inGroup groupIdentifier: String,
         update: @escaping @MainActor (DeskContact?, String?) -> Void
     ) {
         var created = contact
@@ -545,7 +540,6 @@ private final class PreviewContacts: ContactsStoring {
 
     func remove(
         identifier: String,
-        fromGroup groupIdentifier: String,
         update: @escaping @MainActor (Bool, String?) -> Void
     ) {
         update(true, nil)

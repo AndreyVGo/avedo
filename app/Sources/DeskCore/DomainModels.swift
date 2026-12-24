@@ -31,24 +31,6 @@ public enum Section: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Короткая подсказка для строки раздела: показывается при наведении
-    /// и в настройках разделов, чтобы термин не оставался без объяснения.
-    public var hint: String {
-        switch self {
-        case .today: deskLocalized("Что требует внимания сегодня")
-        case .tasks: deskLocalized("Задачи, доска и дерево задач")
-        case .contracts: deskLocalized("Проекты, договоры и вложенные документы")
-        case .companies: deskLocalized("Организации, заказчики и подрядчики")
-        case .people: deskLocalized("Люди, контакты и сотрудники компаний")
-        case .analytics: deskLocalized("Отчёты по данным стола")
-        case .setup: deskLocalized("Разделы, интеграции, уведомления и данные")
-        case .calendar: deskLocalized("События из календаря macOS и подключённых аккаунтов")
-        case .mail: deskLocalized("Письма из почтовых аккаунтов")
-        case .notes: deskLocalized("Заметки и их привязка к проектам и задачам")
-        case .artifacts: deskLocalized("Файлы, привязанные к проектам и задачам")
-        }
-    }
-
     /// «Сегодня» и «Настройки» — основа приложения, их нельзя скрыть.
     public var canHide: Bool {
         self != .today && self != .setup

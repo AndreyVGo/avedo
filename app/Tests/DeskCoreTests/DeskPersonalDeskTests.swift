@@ -30,13 +30,10 @@ struct DeskPersonalDeskTests {
         #expect(model.place.section == .tasks)
     }
 
-    @Test func sectionTitlesAreUniversalAndHaveHints() {
+    @Test func sectionTitlesAreUniversal() {
         #expect(Section.analytics.title == "Статистика")
         #expect(Section.setup.title == "Настройки")
         #expect(TaskLayout.tree.title == "Дерево задач")
-        for section in Section.allCases {
-            #expect(!section.hint.isEmpty)
-        }
         #expect(!Section.today.canHide)
         #expect(!Section.setup.canHide)
         #expect(Section.tasks.canHide)

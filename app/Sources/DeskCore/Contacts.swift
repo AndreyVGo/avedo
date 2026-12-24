@@ -1,6 +1,6 @@
 import Foundation
 
-/// Контакт из группы «Avedo» в нативном приложении «Контакты» в объёме переноса.
+/// Контакт из адресной книги нативного приложения «Контакты» в объёме переноса.
 /// `identifier` — `CNContact.identifier`; для нового контакта пуст.
 public struct DeskContact: Equatable, Identifiable, Sendable {
     public var identifier: String
@@ -27,22 +27,18 @@ public struct DeskContact: Equatable, Identifiable, Sendable {
     public var id: String { identifier }
 }
 
-/// Снимок группы «Avedo» в «Контактах».
-public struct ContactsGroupSnapshot: Equatable, Sendable {
-    public var groupIdentifier: String
-    public var groupName: String
+/// Снимок адресной книги «Контактов».
+public struct ContactsSnapshot: Equatable, Sendable {
     public var contacts: [DeskContact]
 
-    public init(groupIdentifier: String, groupName: String, contacts: [DeskContact]) {
-        self.groupIdentifier = groupIdentifier
-        self.groupName = groupName
+    public init(contacts: [DeskContact]) {
         self.contacts = contacts
     }
 }
 
-/// Итог чтения группы: данные, отказ в доступе или ошибка.
+/// Итог чтения адресной книги: данные, отказ в доступе или ошибка.
 public enum ContactsLoadResult: Equatable, Sendable {
-    case loaded(ContactsGroupSnapshot)
+    case loaded(ContactsSnapshot)
     case denied
     case failed(String)
 }
@@ -103,40 +99,31 @@ public struct ContactsMappingEntry: Codable, Equatable, Sendable {
     }
 }
 
-/// Локальный маппинг людей Avedo на группу «Avedo» в «Контактах»
+/// Локальный маппинг людей Avedo на контакты адресной книги
 /// (Application Support/Avedo/contacts-map.json).
 public struct ContactsMapping: Codable, Equatable, Sendable {
     public static let currentVersion = 1
-    public static let defaultGroupName = "Avedo"
     public static let fileName = "contacts-map.json"
 
     public var version: Int
-    public var groupIdentifier: String
-    public var groupName: String
     public var entries: [String: ContactsMappingEntry]
 
     public init(
         version: Int = ContactsMapping.currentVersion,
-        groupIdentifier: String = "",
-        groupName: String = ContactsMapping.defaultGroupName,
         entries: [String: ContactsMappingEntry] = [:]
     ) {
         self.version = version
-        self.groupIdentifier = groupIdentifier
-        self.groupName = groupName
         self.entries = entries
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
-        groupIdentifier = try container.decodeIfPresent(String.self, forKey: .groupIdentifier) ?? ""
-        groupName = try container.decodeIfPresent(String.self, forKey: .groupName) ?? Self.defaultGroupName
         entries = try container.decodeIfPresent([String: ContactsMappingEntry].self, forKey: .entries) ?? [:]
     }
 
     public var isEmpty: Bool {
-        groupIdentifier.isEmpty && entries.isEmpty
+        entries.isEmpty
     }
 
     public func entry(forContact identifier: String) -> ContactsMappingEntry? {
@@ -156,9 +143,6 @@ public struct ContactsMapping: Codable, Equatable, Sendable {
     public func normalized() -> ContactsMapping {
         var result = self
         result.version = Self.currentVersion
-        if result.groupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            result.groupName = Self.defaultGroupName
-        }
         var seenContacts = Set<String>()
         var clean: [String: ContactsMappingEntry] = [:]
         for key in entries.keys.sorted() {
@@ -343,7 +327,7 @@ public struct ContactsSyncOutcome: Equatable, Sendable {
         if createdContacts > 0 { parts.append("создано контактов: \(createdContacts)") }
         if recreatedContacts > 0 { parts.append("восстановлено контактов: \(recreatedContacts)") }
         if updatedContacts > 0 { parts.append("обновлено контактов: \(updatedContacts)") }
-        if removedContacts > 0 { parts.append("убрано из группы: \(removedContacts)") }
+        if removedContacts > 0 { parts.append("удалено контактов: \(removedContacts)") }
         if createdPeople > 0 { parts.append("создано людей: \(createdPeople)") }
         if updatedPeople > 0 { parts.append("обновлено людей: \(updatedPeople)") }
         if createdCompanies > 0 { parts.append("создано компаний: \(createdCompanies)") }
@@ -367,8 +351,8 @@ public enum ContactsStatus: Equatable, Sendable {
     }
 }
 
-/// Чистый планировщик двусторонней синхронизации людей Avedo с группой «Avedo»
-/// в «Контактах».
+/// Чистый планировщик двусторонней синхронизации людей Avedo
+/// с адресной книгой «Контактов».
 public enum ContactsSync {
     private enum Decision: Equatable {
         case same
@@ -396,19 +380,18 @@ public enum ContactsSync {
     }
 
     /// Строит план операций и новый маппинг.
-    /// Avedo — канон существования: удалённый человек убирает контакт из группы;
-    /// пропавший контакт пересоздаётся; новый контакт в группе создаёт человека
-    /// с типом `.other`; конфликт решается в пользу Avedo.
+    /// Avedo — канон существования: удалённый человек удаляет связанный контакт;
+    /// пропавший контакт пересоздаётся; новый контакт в адресной книге создаёт
+    /// человека с типом `.other`; конфликт решается в пользу Avedo.
     public static func plan(
         people: [Person],
         companies: [Company],
         mapping: ContactsMapping,
-        group: ContactsGroupSnapshot,
+        snapshot: ContactsSnapshot,
         now: Date = Date(),
         newPersonID: (Set<String>) -> String
     ) -> ContactsSyncPlan {
         let stamp = now.timeIntervalSince1970
-        let groupIdentifier = group.groupIdentifier.isEmpty ? mapping.groupIdentifier : group.groupIdentifier
         var actions: [ContactsAction] = []
         var entries: [String: ContactsMappingEntry] = [:]
         var dropPersonIDs: Set<String> = []
@@ -420,7 +403,7 @@ public enum ContactsSync {
         }
 
         var contactByID: [String: DeskContact] = [:]
-        for contact in group.contacts where !contact.identifier.isEmpty {
+        for contact in snapshot.contacts where !contact.identifier.isEmpty {
             if contactByID[contact.identifier] == nil {
                 contactByID[contact.identifier] = contact
             }
@@ -544,7 +527,7 @@ public enum ContactsSync {
             )
         }
 
-        for contact in group.contacts.sorted(by: { $0.identifier < $1.identifier }) {
+        for contact in snapshot.contacts.sorted(by: { $0.identifier < $1.identifier }) {
             guard !contact.identifier.isEmpty, !claimedContactIDs.contains(contact.identifier) else { continue }
             let contactName = trimmed(contact.name)
             let contactEmail = trimmed(contact.email)
@@ -593,7 +576,6 @@ public enum ContactsSync {
             }
         }
 
-        _ = groupIdentifier
         return ContactsSyncPlan(
             actions: actions,
             entries: entries,
@@ -612,15 +594,10 @@ public protocol ContactsStoring: AnyObject {
 
     func requestAccess(_ update: @escaping @MainActor (Bool) -> Void)
 
-    func loadGroup(
-        named name: String,
-        identifier: String?,
-        update: @escaping @MainActor (ContactsLoadResult) -> Void
-    )
+    func loadContacts(update: @escaping @MainActor (ContactsLoadResult) -> Void)
 
     func create(
         _ contact: DeskContact,
-        inGroup groupIdentifier: String,
         update: @escaping @MainActor (DeskContact?, String?) -> Void
     )
 
@@ -628,7 +605,6 @@ public protocol ContactsStoring: AnyObject {
 
     func remove(
         identifier: String,
-        fromGroup groupIdentifier: String,
         update: @escaping @MainActor (Bool, String?) -> Void
     )
 

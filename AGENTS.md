@@ -60,7 +60,7 @@ Do not rely on a clean `.build` directory; SwiftPM incremental state can become 
 - Keep the app local-first: do not introduce network calls, telemetry, or external storage without explicit user instruction.
 - Mail, Calendar, Reminders, Contacts, Notes, and Finder are accessed only through official Apple APIs: EventKit for Calendar/Reminders, Contacts framework for contacts, Apple Events/JXA for Mail/Notes/Finder. Do not read Mail’s SQLite database or request Full Disk Access.
 - Tests must use fakes, temporary directories, and stubbed runners. Do not touch live Notes/EventKit/Mail/Contacts/Finder/store data, do not call `osascript` against user apps, and do not write to the user’s real store.
-- Never bypass the contacts safety guard: when the Apple “Contacts” group `Avedo` is unexpectedly empty while mappings exist, sync must stop with an error instead of mass-recreating contacts.
+- Never bypass the contacts safety guard: when the Apple “Contacts” address book is unexpectedly empty while mappings and people exist, sync must stop with an error instead of mass-recreating contacts.
 
 ## Engineering conventions
 

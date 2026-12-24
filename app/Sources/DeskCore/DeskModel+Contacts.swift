@@ -198,8 +198,8 @@ extension DeskModel {
 
     // MARK: - Ручная синхронизация (fallback / retry)
 
-    /// Явная двусторонняя синхронизация людей Avedo с группой «Avedo»
-    /// в «Контактах». Работает всегда, в том числе при выключенной
+    /// Явная двусторонняя синхронизация людей Avedo с адресной книгой
+    /// «Контактов». Работает всегда, в том числе при выключенной
     /// автосинхронизации, и может запросить доступ (ручной retry).
     public func syncContacts() {
         guard !contactsSyncing else { return }
@@ -318,11 +318,7 @@ extension DeskModel {
         contactsNotice = nil
         contactsToken += 1
         let token = contactsToken
-        let hint = mapping.groupIdentifier.isEmpty ? nil : mapping.groupIdentifier
-        store.loadGroup(
-            named: ContactsMapping.defaultGroupName,
-            identifier: hint
-        ) { [weak self] result in
+        store.loadContacts { [weak self] result in
             guard let self, self.contactsToken == token else { return }
             switch result {
             case .denied:
@@ -348,14 +344,14 @@ extension DeskModel {
 
     private func runContactsSync(
         store: any ContactsStoring,
-        snapshot: ContactsGroupSnapshot,
+        snapshot: ContactsSnapshot,
         initial: ContactsMapping,
         mapURL: URL?,
         token: Int
     ) {
         if snapshot.contacts.isEmpty, !initial.entries.isEmpty, !people.isEmpty {
             contactsSyncing = false
-            let message = "Группа «Avedo» пуста — синхронизация остановлена, чтобы не создать дубли."
+            let message = "Адресная книга пуста — синхронизация остановлена, чтобы не создать дубли."
             contactsStatus = .failed(message)
             contactsNotice = message
             drainContactsPendingSync()
@@ -367,7 +363,7 @@ extension DeskModel {
             people: people,
             companies: companies,
             mapping: initial,
-            group: snapshot,
+            snapshot: snapshot,
             now: now,
             newPersonID: { [weak model] taken in
                 guard let model else { return "person-\(UUID().uuidString.lowercased())" }
@@ -416,12 +412,6 @@ extension DeskModel {
 
             var mapping = initial
             mapping.version = ContactsMapping.currentVersion
-            if !snapshot.groupIdentifier.isEmpty {
-                mapping.groupIdentifier = snapshot.groupIdentifier
-            }
-            if !snapshot.groupName.isEmpty {
-                mapping.groupName = snapshot.groupName
-            }
             for (personID, var entry) in plan.entries where !failedPersonIDs.contains(personID) {
                 if entry.contactIdentifier.isEmpty {
                     guard let identifier = createdIdentifiers[personID], !identifier.isEmpty else { continue }
@@ -497,7 +487,7 @@ extension DeskModel {
                     run(index + 1)
                 }
             case .createContact(let personID, let contact, let isRecreate):
-                store.create(contact, inGroup: snapshot.groupIdentifier) { created, reason in
+                store.create(contact) { created, reason in
                     if let created, !created.identifier.isEmpty {
                         createdIdentifiers[personID] = created.identifier
                         if isRecreate {
@@ -513,7 +503,7 @@ extension DeskModel {
                     run(index + 1)
                 }
             case .removeContact(let personID, let identifier):
-                store.remove(identifier: identifier, fromGroup: snapshot.groupIdentifier) { ok, reason in
+                store.remove(identifier: identifier) { ok, reason in
                     if ok {
                         outcome.removedContacts += 1
                     } else {

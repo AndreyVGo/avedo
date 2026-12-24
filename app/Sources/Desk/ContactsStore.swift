@@ -90,14 +90,10 @@ final class ContactsStore: ContactsStoring {
         changeHandler = nil
     }
 
-    func loadGroup(
-        named name: String,
-        identifier: String?,
-        update: @escaping @MainActor (ContactsLoadResult) -> Void
-    ) {
+    func loadContacts(update: @escaping @MainActor (ContactsLoadResult) -> Void) {
         switch CNContactStore.authorizationStatus(for: .contacts) {
         case .authorized:
-            fetchGroup(name: name, identifier: identifier, update: update)
+            fetchContacts(update: update)
         case .notDetermined:
             guard !requesting else {
                 update(.failed("Запрос доступа к «Контактам» уже открыт."))
@@ -109,7 +105,7 @@ final class ContactsStore: ContactsStoring {
                     guard let self else { return }
                     self.requesting = false
                     if granted {
-                        self.fetchGroup(name: name, identifier: identifier, update: update)
+                        self.fetchContacts(update: update)
                     } else {
                         update(.denied)
                     }
@@ -120,14 +116,10 @@ final class ContactsStore: ContactsStoring {
         }
     }
 
-    private func fetchGroup(
-        name: String,
-        identifier: String?,
-        update: @escaping @MainActor (ContactsLoadResult) -> Void
-    ) {
+    private func fetchContacts(update: @escaping @MainActor (ContactsLoadResult) -> Void) {
         let box = StoreBox(store: contactStore())
         queue.async {
-            let result = Self.loadGroup(name: name, identifier: identifier, store: box.store)
+            let result = Self.loadContacts(store: box.store)
             Task { @MainActor in
                 update(result)
             }
@@ -136,7 +128,6 @@ final class ContactsStore: ContactsStoring {
 
     func create(
         _ contact: DeskContact,
-        inGroup groupIdentifier: String,
         update: @escaping @MainActor (DeskContact?, String?) -> Void
     ) {
         guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else {
@@ -145,7 +136,7 @@ final class ContactsStore: ContactsStoring {
         }
         let box = StoreBox(store: contactStore())
         queue.async {
-            let result = Self.create(contact, inGroup: groupIdentifier, store: box.store)
+            let result = Self.create(contact, store: box.store)
             Task { @MainActor in
                 update(result.0, result.1)
             }
@@ -168,7 +159,6 @@ final class ContactsStore: ContactsStoring {
 
     func remove(
         identifier: String,
-        fromGroup groupIdentifier: String,
         update: @escaping @MainActor (Bool, String?) -> Void
     ) {
         guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else {
@@ -177,7 +167,7 @@ final class ContactsStore: ContactsStoring {
         }
         let box = StoreBox(store: contactStore())
         queue.async {
-            let result = Self.remove(identifier: identifier, fromGroup: groupIdentifier, store: box.store)
+            let result = Self.remove(identifier: identifier, store: box.store)
             Task { @MainActor in
                 update(result.0, result.1)
             }
@@ -190,48 +180,9 @@ final class ContactsStore: ContactsStoring {
         value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private nonisolated static func findGroup(
-        identifier: String?,
-        name: String,
-        store: CNContactStore
-    ) -> CNGroup? {
-        if let identifier, !identifier.isEmpty,
-           let found = try? store.groups(matching: CNGroup.predicateForGroups(withIdentifiers: [identifier])).first {
-            return found
-        }
-        if let groups = try? store.groups(matching: nil),
-           let found = groups.first(where: { $0.name == name }) {
-            return found
-        }
-        return nil
-    }
-
-    private nonisolated static func ensureGroup(named name: String, store: CNContactStore) -> CNGroup? {
-        if let existing = findGroup(identifier: nil, name: name, store: store) {
-            return existing
-        }
-        let group = CNMutableGroup()
-        group.name = name
-        let request = CNSaveRequest()
-        request.add(group, toContainerWithIdentifier: nil)
-        do {
-            try store.execute(request)
-        } catch {
-            return nil
-        }
-        if !group.identifier.isEmpty {
-            return group
-        }
-        return findGroup(identifier: nil, name: name, store: store)
-    }
-
-    private nonisolated static func loadGroup(
-        name: String,
-        identifier: String?,
-        store: CNContactStore
-    ) -> ContactsLoadResult {
+    private nonisolated static func loadContacts(store: CNContactStore) -> ContactsLoadResult {
         // Синхронизируются все контакты адресной книги, как в «Календаре» и «Почте»:
-        // пользователь ожидает видеть в «Людях» свои существующие контакты.
+        // пользователь ожидает видеть в «Контактах» свои существующие контакты.
         let request = CNContactFetchRequest(keysToFetch: contactKeys)
         var contacts: [DeskContact] = []
         do {
@@ -241,9 +192,7 @@ final class ContactsStore: ContactsStoring {
         } catch {
             return .failed(error.localizedDescription)
         }
-        return .loaded(ContactsGroupSnapshot(
-            groupIdentifier: identifier ?? "",
-            groupName: name,
+        return .loaded(ContactsSnapshot(
             contacts: contacts.sorted { $0.identifier < $1.identifier }
         ))
     }
@@ -299,10 +248,8 @@ final class ContactsStore: ContactsStoring {
 
     private nonisolated static func create(
         _ contact: DeskContact,
-        inGroup groupIdentifier: String,
         store: CNContactStore
     ) -> (DeskContact?, String?) {
-        _ = groupIdentifier
         let mutable = CNMutableContact()
         apply(contact, to: mutable)
         let request = CNSaveRequest()
@@ -346,10 +293,8 @@ final class ContactsStore: ContactsStoring {
 
     private nonisolated static func remove(
         identifier: String,
-        fromGroup groupIdentifier: String,
         store: CNContactStore
     ) -> (Bool, String?) {
-        _ = groupIdentifier
         guard !identifier.isEmpty else { return (true, nil) }
         guard let existing = try? store.unifiedContact(
             withIdentifier: identifier,

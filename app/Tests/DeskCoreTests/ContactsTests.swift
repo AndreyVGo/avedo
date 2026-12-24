@@ -19,8 +19,6 @@ final class FakeContacts: ContactsStoring {
     var holdLoad = false
     var failureReason: String? = "тестовая ошибка записи"
 
-    var groupIdentifier = "group-1"
-    var groupName = ContactsMapping.defaultGroupName
     var contacts: [DeskContact] = []
 
     var requestCalls = 0
@@ -33,7 +31,7 @@ final class FakeContacts: ContactsStoring {
     var removedIdentifiers: [String] = []
     var changeHandler: (@MainActor () -> Void)?
     private var nextContact = 1
-    private var pendingLoad: (String, String?, @MainActor (ContactsLoadResult) -> Void)?
+    private var pendingLoad: (@MainActor (ContactsLoadResult) -> Void)?
 
     var accessState: ContactsAccessState {
         switch gate {
@@ -54,28 +52,22 @@ final class FakeContacts: ContactsStoring {
         update(true)
     }
 
-    func loadGroup(
-        named name: String,
-        identifier: String?,
-        update: @escaping @MainActor (ContactsLoadResult) -> Void
-    ) {
+    func loadContacts(update: @escaping @MainActor (ContactsLoadResult) -> Void) {
         loadCalls += 1
         if holdLoad {
-            pendingLoad = (name, identifier, update)
+            pendingLoad = update
             return
         }
-        completeLoad(name: name, identifier: identifier, update: update)
+        completeLoad(update: update)
     }
 
     func releaseLoad() {
         guard let pending = pendingLoad else { return }
         pendingLoad = nil
-        completeLoad(name: pending.0, identifier: pending.1, update: pending.2)
+        completeLoad(update: pending)
     }
 
     private func completeLoad(
-        name: String,
-        identifier: String?,
         update: @escaping @MainActor (ContactsLoadResult) -> Void
     ) {
         if failLoad {
@@ -89,27 +81,18 @@ final class FakeContacts: ContactsStoring {
         if gate == .notDetermined {
             requestAccess { granted in
                 if granted {
-                    update(.loaded(ContactsGroupSnapshot(
-                        groupIdentifier: self.groupIdentifier,
-                        groupName: self.groupName,
-                        contacts: self.contacts
-                    )))
+                    update(.loaded(ContactsSnapshot(contacts: self.contacts)))
                 } else {
                     update(.denied)
                 }
             }
             return
         }
-        update(.loaded(ContactsGroupSnapshot(
-            groupIdentifier: groupIdentifier,
-            groupName: groupName,
-            contacts: contacts
-        )))
+        update(.loaded(ContactsSnapshot(contacts: contacts)))
     }
 
     func create(
         _ contact: DeskContact,
-        inGroup groupIdentifier: String,
         update: @escaping @MainActor (DeskContact?, String?) -> Void
     ) {
         createCalls += 1
@@ -141,7 +124,6 @@ final class FakeContacts: ContactsStoring {
 
     func remove(
         identifier: String,
-        fromGroup groupIdentifier: String,
         update: @escaping @MainActor (Bool, String?) -> Void
     ) {
         removeCalls += 1
@@ -189,7 +171,7 @@ struct ContactsTests {
 
     @Test func mappingRoundTripAndBrokenFile() throws {
         let url = mappingURL()
-        var mapping = ContactsMapping(groupIdentifier: "g1")
+        var mapping = ContactsMapping()
         mapping.entries["p1"] = ContactsMappingEntry(
             personID: "p1",
             contactIdentifier: "c1",
@@ -205,6 +187,13 @@ struct ContactsTests {
         #expect(ContactsMapping.load(from: url) == ContactsMapping())
         #expect(ContactsMapping.load(from: nil) == ContactsMapping())
 
+        // Старый файл с полями группы читается: записи сохраняются, лишние ключи игнорируются.
+        let oldFormat = #"{"version":1,"groupIdentifier":"g1","groupName":"Avedo","entries":{"p1":{"personID":"p1","contactIdentifier":"c1","lastSyncedName":"Иван"}}}"#
+        try Data(oldFormat.utf8).write(to: url)
+        let loadedOld = ContactsMapping.load(from: url)
+        #expect(loadedOld.entries["p1"]?.contactIdentifier == "c1")
+        #expect(loadedOld.entries["p1"]?.lastSyncedName == "Иван")
+
         let duplicate = ContactsMapping(entries: [
             "a": ContactsMappingEntry(personID: "a", contactIdentifier: "same", lastSyncedName: "", lastSyncedEmail: "", lastSyncedPhone: "", lastSyncedAt: 0),
             "b": ContactsMappingEntry(personID: "b", contactIdentifier: "same", lastSyncedName: "", lastSyncedEmail: "", lastSyncedPhone: "", lastSyncedAt: 0),
@@ -215,7 +204,7 @@ struct ContactsTests {
         #expect(normalized.entries["a"] != nil)
     }
 
-    @Test func emptyGroupDoesNotRecreateMappedContacts() {
+    @Test func emptyAddressBookDoesNotRecreateMappedContacts() {
         let contacts = FakeContacts()
         contacts.contacts = []
         let person = Person(id: "p1", name: "Иван Петров", kind: .other, email: "ivan@example.ru", phone: "+7 900 1", note: nil, companyID: nil)
@@ -223,7 +212,7 @@ struct ContactsTests {
         snapshot.people = [person]
         let model = DeskModel(snapshot: snapshot, store: nil)
         let url = mappingURL()
-        var mapping = ContactsMapping(groupIdentifier: "group-1")
+        var mapping = ContactsMapping()
         mapping.entries["p1"] = ContactsMappingEntry(personID: "p1", contactIdentifier: "c1", lastSyncedName: "Иван Петров", lastSyncedEmail: "ivan@example.ru", lastSyncedPhone: "+7 900 1", lastSyncedAt: 1)
         mapping.save(to: url)
         model.contactsMapFileURL = url
@@ -236,11 +225,13 @@ struct ContactsTests {
         #expect(contacts.createCalls == 0)
         #expect(contacts.updateCalls == 0)
         #expect(contacts.removeCalls == 0)
+        let expected = "Адресная книга пуста — синхронизация остановлена, чтобы не создать дубли."
         if case .failed(let message) = model.contactsStatus {
-            #expect(message.contains("пуста"))
+            #expect(message == expected)
         } else {
             Issue.record("ожидался статус ошибки")
         }
+        #expect(model.contactsNotice == expected)
         #expect(model.people.count == 1)
     }
 
@@ -281,7 +272,7 @@ struct ContactsTests {
         snapshot.people = [person]
         let model = DeskModel(snapshot: snapshot, store: nil)
         let url = mappingURL()
-        var mapping = ContactsMapping(groupIdentifier: "group-1")
+        var mapping = ContactsMapping()
         mapping.entries["p1"] = ContactsMappingEntry(personID: "p1", contactIdentifier: "c1", lastSyncedName: "Иван Петров", lastSyncedEmail: "ivan@example.ru", lastSyncedPhone: "+7 900 1", lastSyncedAt: 1)
         mapping.save(to: url)
         model.contactsMapFileURL = url
@@ -307,7 +298,7 @@ struct ContactsTests {
         snapshot.people = [person]
         let model = DeskModel(snapshot: snapshot, store: nil)
         let url = mappingURL()
-        var mapping = ContactsMapping(groupIdentifier: "group-1")
+        var mapping = ContactsMapping()
         mapping.entries["p1"] = ContactsMappingEntry(personID: "p1", contactIdentifier: "c1", lastSyncedName: "Старое", lastSyncedEmail: "", lastSyncedPhone: "", lastSyncedAt: 1)
         mapping.save(to: url)
         model.contactsMapFileURL = url
@@ -321,7 +312,7 @@ struct ContactsTests {
         #expect(model.contactsOutcome?.conflicts == 1)
     }
 
-    @Test func newContactInGroupCreatesPerson() {
+    @Test func newContactInAddressBookCreatesPerson() {
         let contacts = FakeContacts()
         contacts.contacts = [DeskContact(identifier: "c9", name: "Новый Контакт", email: "new@example.ru", phone: "+7 900 9")]
         let (model, _, url) = makeModel(contacts: contacts)
@@ -337,14 +328,14 @@ struct ContactsTests {
         #expect(model.contactsOutcome?.createdPeople == 1)
     }
 
-    @Test func deletedPersonLeavesGroupButContactStays() {
+    @Test func deletedPersonRemovesContact() {
         let contacts = FakeContacts()
         contacts.contacts = [DeskContact(identifier: "c1", name: "Иван", email: "", phone: "")]
         var snapshot = DeskSnapshot.empty
         snapshot.people = [Person(id: "p1", name: "Иван", kind: .employee)]
         let model = DeskModel(snapshot: snapshot, store: nil)
         let url = mappingURL()
-        var mapping = ContactsMapping(groupIdentifier: "group-1")
+        var mapping = ContactsMapping()
         mapping.entries["p1"] = ContactsMappingEntry(personID: "p1", contactIdentifier: "c1", lastSyncedName: "Иван", lastSyncedEmail: "", lastSyncedPhone: "", lastSyncedAt: 1)
         mapping.save(to: url)
         model.contactsMapFileURL = url
@@ -398,7 +389,7 @@ struct ContactsTests {
         snapshot.people = [person]
         let model = DeskModel(snapshot: snapshot, store: nil)
         let url = mappingURL()
-        var mapping = ContactsMapping(groupIdentifier: "group-1")
+        var mapping = ContactsMapping()
         mapping.entries["p1"] = ContactsMappingEntry(personID: "p1", contactIdentifier: "c1", lastSyncedName: "Иван", lastSyncedEmail: "", lastSyncedPhone: "", lastSyncedAt: 1)
         mapping.save(to: url)
         contacts.contacts = [DeskContact(identifier: "c1", name: "Иван", email: "", phone: "")]
@@ -457,7 +448,7 @@ struct ContactsTests {
         ]
         let model = DeskModel(snapshot: snapshot, store: nil)
         let url = mappingURL()
-        var mapping = ContactsMapping(groupIdentifier: "group-1")
+        var mapping = ContactsMapping()
         mapping.entries["p1"] = ContactsMappingEntry(
             personID: "p1",
             contactIdentifier: "c1",
@@ -488,7 +479,7 @@ struct ContactsTests {
         snapshot.people = [Person(id: "p1", name: "Иван Петров", kind: .employee, companyID: "co-a")]
         let model = DeskModel(snapshot: snapshot, store: nil)
         let url = mappingURL()
-        var mapping = ContactsMapping(groupIdentifier: "group-1")
+        var mapping = ContactsMapping()
         mapping.entries["p1"] = ContactsMappingEntry(
             personID: "p1",
             contactIdentifier: "c1",
@@ -522,7 +513,7 @@ struct ContactsTests {
         snapshot.people = [Person(id: "p1", name: "Иван", kind: .employee, companyID: "co-a")]
         let model = DeskModel(snapshot: snapshot, store: nil)
         let url = mappingURL()
-        var mapping = ContactsMapping(groupIdentifier: "group-1")
+        var mapping = ContactsMapping()
         mapping.entries["p1"] = ContactsMappingEntry(
             personID: "p1",
             contactIdentifier: "c1",
@@ -553,7 +544,7 @@ struct ContactsTests {
         snapshot.people = [Person(id: "p1", name: "Иван", kind: .personal, companyID: "co-a")]
         let model = DeskModel(snapshot: snapshot, store: nil)
         let url = mappingURL()
-        var mapping = ContactsMapping(groupIdentifier: "group-1")
+        var mapping = ContactsMapping()
         mapping.entries["p1"] = ContactsMappingEntry(
             personID: "p1",
             contactIdentifier: "c1",

@@ -130,8 +130,6 @@
 "Вид документа" = "Document type";
 "Вид задач" = "Task view";
 "Вкладка настроек" = "Settings tab";
-"Включайте только те разделы, которыми пользуетесь. Скрытые разделы не показываются в левой панели и меню, но данные остаются на месте. «Сегодня» и «Настройки» всегда видны." = "Enable only the sections you use. Hidden sections don't appear in the sidebar or menu, but the data stays where it is. Today and Settings are always visible.";
-"Включаются и выключаются в Настройки → Разделы" = "Turned on and off in Settings → Sections";
 "Включите локальный сервер LM Studio. Адрес: http://127.0.0.1:1234/v1. Модель — как в LM Studio. Ключ нужен только если он включён." = "Start the local LM Studio server. URL: http://127.0.0.1:1234/v1. Model as in LM Studio. A key is only needed if one is enabled.";
 "Включите управленческие или проектные в настройке." = "Enable the management or project sections in Settings.";
 "Вложение \\(index + 1)" = "Attachment \\(index + 1)";
@@ -143,7 +141,6 @@
 "Впишите название компании" = "Enter a company name";
 "Впишите название папки." = "Enter a folder name.";
 "Впишите название проекта" = "Enter a project name";
-"Впишите название проекта и нажмите «+ Проект»." = "Enter a project name and click “+ Project”.";
 "Впишите название связи" = "Enter a link name";
 "Впишите название эпика" = "Enter an epic name";
 "Впишите номер или название документа" = "Enter a document number or name";
@@ -241,7 +238,6 @@
 "Задачи" = "Tasks";
 "Задачи не найдены" = "No tasks found";
 "Задачи, где ждём ответа." = "Tasks where we are waiting for a reply.";
-"Задачи, доска и дерево задач" = "Tasks, board and task tree";
 "Задачи, которые делаем мы. Перенесите сюда карточку." = "Tasks we do ourselves. Drag a card here.";
 "Задачи, почта, календарь, заметки, файлы, проекты и контакты — в одном месте. Не нужно быть менеджером или руководителем: включите только те разделы, которыми пользуетесь." = "Tasks, mail, calendar, notes, files, projects, and contacts in one place. You don't have to be a manager or a lead: enable only the sections you use.";
 "Задачи:" = "Tasks:";
@@ -262,7 +258,6 @@
 "Заметка не открыта" = "No note open";
 "Заметка уже связана с задачей" = "The note is already linked to a task";
 "Заметки" = "Notes";
-"Заметки и их привязка к проектам и задачам" = "Notes and their links to projects and tasks";
 "Заметки не подключены" = "Notes not connected";
 "Заметки не подключены." = "Notes is not connected.";
 "Заметки не прочитаны" = "Notes not read";
@@ -291,7 +286,6 @@
 "Идентификатор: \\(id)" = "Identifier: \\(id)";
 "Избранные" = "Favorites";
 "Изменений нет" = "No changes";
-"Изменения сохраняются автоматически." = "Changes are saved automatically.";
 "Изменено \\(changed)." = "Changed \\(changed).";
 "Изменено \\(changed). \\(details)" = "Changed \\(changed). \\(details)";
 "Измените запрос или фильтр типа." = "Change the query or the type filter.";
@@ -357,7 +351,6 @@
 "Людей компании пока нет." = "The company has no people yet.";
 "Люди" = "People";
 "Люди компании" = "Company people";
-"Люди, контакты и сотрудники компаний" = "People, contacts and company employees";
 "Матрица" = "Matrix";
 "Место" = "Location";
 "Место не выбрано." = "No location selected.";
@@ -368,7 +361,6 @@
 "На сегодня и в ближайшие дни задач и встреч нет." = "No tasks or meetings today or in the coming days.";
 "На экране: \\(package.onScreen.joined(separator: " = "On screen: \\(package.onScreen.joined(separator: ";
 "На этот день событий нет" = "No events on this day";
-"Наведите курсор на раздел в левой панели, чтобы увидеть его назначение" = "Hover over a section in the sidebar to see what it's for";
 "Нажмите «+ Компания», чтобы добавить." = "Click “+ Company” to add one.";
 "Нажмите «+ Человек», чтобы добавить." = "Click “+ Person” to add one.";
 "Название" = "Name";
@@ -420,7 +412,6 @@
 "Не удалось удалить заметку — попробуйте ещё раз." = "Could not delete the note — please try again.";
 "Не указана" = "Not specified";
 "Недавние" = "Recent";
-"Недавних артефактов нет. Впишите имя файла или выберите его в Finder." = "No recent artifacts. Enter a file name or choose one in Finder.";
 "Некорректный адрес сервиса: \\(value)" = "Invalid service address: \\(value)";
 "Некорректный ответ Finder" = "Invalid response from Finder";
 "Некоторые файлы не найдены и не добавлены" = "Some files were not found and were not added";
@@ -442,7 +433,6 @@
 "Ничего не изменено. \\(details)" = "Nothing changed. \\(details)";
 "Ничего не найдено" = "Nothing found";
 "Новая задача" = "New task";
-"Новая задача появится в корне или под выбранным узлом." = "The new task will appear at the root or under the selected node.";
 "Новая задача появится в корне." = "The new task will appear at the root.";
 "Новая заметка" = "New note";
 "Новая папка" = "New folder";
@@ -468,7 +458,6 @@
 "Ожидание ответа" = "Waiting for a reply";
 "Описание" = "Description";
 "Оранжевый" = "Orange";
-"Организации, заказчики и подрядчики" = "Organizations, clients and contractors";
 "Основное" = "Main";
 "Оставить" = "Keep";
 "Остановить индексацию" = "Stop indexing";
@@ -542,7 +531,6 @@
 "Переписка" = "Correspondence";
 "Переписки нет." = "No correspondence.";
 "Переслать" = "Forward";
-"Перетащите файл из Finder или нажмите «Добавить артефакт»." = "Drag a file from Finder or click “Add Artifact”.";
 "Перетащите, чтобы изменить порядок папок" = "Drag to reorder folders";
 "Перечитать заметки из «Заметок»" = "Reload notes from Notes";
 "Перечитать план дня" = "Reload day plan";
@@ -550,7 +538,6 @@
 "Письма" = "Messages";
 "Письма и чаты" = "Messages and Chats";
 "Письма и чаты не найдены." = "No messages or chats found.";
-"Письма из почтовых аккаунтов" = "Messages from mail accounts";
 "Письмо" = "Message";
 "Письмо без реального ящика — задачу не создать" = "Message has no real mailbox — can’t create a task";
 "Письмо без реального ящика — привязать нельзя" = "Message has no real mailbox — can’t link";
@@ -619,7 +606,6 @@
 "Почта не подтвердила пометку «прочитано» — попробуйте ещё раз." = "Mail did not confirm the read mark — please try again.";
 "Почта не подтвердила флажок — попробуйте ещё раз." = "Mail did not confirm the flag — please try again.";
 "Почта не удалила письмо — попробуйте ещё раз." = "Mail did not delete the message — please try again.";
-"Привяжите файл к задаче или проекту — он появится здесь." = "Link a file to a task or project and it will appear here.";
 "Привязать" = "Link";
 "Привязать артефакт" = "Link Artifact";
 "Привязать заметку к задаче" = "Link note to task";
@@ -644,7 +630,6 @@
 "Проектов с этой компанией пока нет." = "No projects with this company yet.";
 "Проекты" = "Projects";
 "Проекты без компании" = "Projects without a company";
-"Проекты, договоры и вложенные документы" = "Projects, contracts and nested documents";
 "Пропущено \\(count): \\(reason)." = "Skipped \\(count): \\(reason).";
 "Пустая заметка" = "Empty Note";
 "Пч" = "Ml";
@@ -656,7 +641,6 @@
 "Развернуть переписку" = "Expand thread";
 "Раздел" = "Section";
 "Разделы" = "Sections";
-"Разделы, интеграции, уведомления и данные" = "Sections, integrations, notifications and data";
 "Размер" = "Size";
 "Разработка · исполнитель" = "Development · assignee";
 "Разрешите Avedo управлять «Почтой»: Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Почта." = "Allow Avedo to control Mail: System Settings → Privacy & Security → Automation → Avedo → Mail.";
@@ -675,13 +659,11 @@
 "Свернуть переписку" = "Collapse thread";
 "Сводка" = "Summary";
 "Сводка на сегодня" = "Today’s Summary";
-"Своих полей пока нет. Добавьте поле с нужным типом — оно появится во всех задачах." = "No custom fields yet. Add a field of the type you need and it will appear on all tasks.";
 "Своя" = "Custom";
 "Связана" = "Linked";
 "Связанные с задачами" = "Linked to Tasks";
 "Связано" = "Linked";
 "Связано с задачей" = "Linked to a task";
-"Связей пока нет — привяжите задачу к заказчику, договору или проекту." = "No links yet — link the task to a customer, contract, or project.";
 "Связи" = "Links";
 "Сг" = "Td";
 "Сегодня" = "Today";
@@ -692,7 +674,6 @@
 "Серый" = "Gray";
 "Сессия не запускается" = "Session won’t start";
 "Синий" = "Blue";
-"Синхронизация с «Контактами» доступна из раздела «Контакты»." = "Sync with Contacts is available in the Contacts section.";
 "Синхронизация с Контактами" = "Sync with Contacts";
 "Синхронизация с Напоминаниями" = "Sync with Reminders";
 "Синхронизация: " = "Syncing: ";
@@ -720,7 +701,6 @@
 "Снять связь письма с задачей" = "Unlink message from task";
 "Снять связь; файл и запись реестра остаются" = "Unlink; the file and registry entry remain";
 "Снять флажок" = "Unflag";
-"События из календаря macOS и подключённых аккаунтов" = "Events from the macOS calendar and connected accounts";
 "События читаются из приложения «Календарь» macOS. Чтобы видеть события Google или Яндекса, добавьте аккаунт в системные Интернет-аккаунты — отдельного входа в Avedo не требуется." = "Events are read from the macOS Calendar app. To see Google or Yandex events, add the account in Internet Accounts — no separate sign-in in Avedo is needed.";
 "Совпадение слов: \\(shown)" = "Word matches: \\(shown)";
 "Совпадений нет" = "No matches";
@@ -744,7 +724,6 @@
 "Сохранить человека" = "Save Contact";
 "Специалист" = "Specialist";
 "Список вложений защищённой паролем заметки не показывается." = "The attachment list of a password-protected note isn’t shown.";
-"Список вложений появится после открытия заметки в «Заметках»." = "Attachments will appear after you open the note in Notes.";
 "Список команд пуст." = "No commands.";
 "Список пуст" = "The list is empty";
 "Справочник компаний пуст — добавьте компанию типа «Заказчик»" = "The company directory is empty — add a company of type “Customer”";
@@ -755,7 +734,6 @@
 "Ссылка" = "Link";
 "Ссылка должна начинаться с http:// или https://" = "The link must start with http:// or https://";
 "Статистика" = "Statistics";
-"Отчёты по данным стола" = "Reports over desk data";
 "Статус" = "Status";
 "Статус задачи" = "Task status";
 "Статус уведомлений неизвестен" = "Notification status unknown";
@@ -820,7 +798,6 @@
 "Файлы не найдены" = "Files not found";
 "Файлы по запросу не найдены." = "No files match the query.";
 "Файлы стола не прочитаны: \\(error). Числа не подставлены." = "Desk files were not read: \\(error). Numbers were not filled in.";
-"Файлы, привязанные к проектам и задачам" = "Files linked to projects and tasks";
 "Фильтр по типу" = "Filter by type";
 "Фильтр по типу файла" = "Filter by file type";
 "Фиолетовый" = "Purple";
@@ -840,7 +817,6 @@
 "Чтение заметки…" = "Reading note…";
 "Что делать" = "What to Do";
 "Что показывать на сегодня" = "What to show today";
-"Что требует внимания сегодня" = "What needs attention today";
 "Эпик" = "Epic";
 "Эпики" = "Epics";
 "Эпиков" = "Epics";
@@ -993,7 +969,6 @@
 "тот" = "that";
 "ты" = "you";
 "у" = "at";
-"убрано из группы: \\(removedContacts)" = "removed from group: \\(removedContacts)";
 "удаление контакта: \\(reason ?? " = "deleting contact: \\(reason ?? ";
 "удалено напоминаний: \\(removedReminders)" = "reminders deleted: \\(removedReminders)";
 "уже" = "already";
