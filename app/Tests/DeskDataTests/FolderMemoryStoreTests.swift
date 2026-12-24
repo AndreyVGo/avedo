@@ -157,11 +157,11 @@ struct FolderMemoryStoreTests {
         snapshot.settings.place.section = .today
         try desk.store.save(snapshot)
         let settingsURL = desk.folder.appendingPathComponent("settings.json")
-        let before = try Data(contentsOf: settingsURL)
         let model = DeskModel.opening(
             store: desk.store,
             memory: FolderMemoryStore(root: fixture.personal)
         )
+        let before = try Data(contentsOf: settingsURL)
         model.remember()
         let after = try Data(contentsOf: settingsURL)
         #expect(after == before)

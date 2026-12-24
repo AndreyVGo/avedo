@@ -178,6 +178,8 @@ struct AnalyticsChartsTests {
         let model = model(store: store)
         let report = model.createAnalyticsReport()
         let cards = model.cards
+        let baseline = store.fullSaves
+        let baselineSnapshot = store.snapshot
 
         let chart = try #require(model.createAnalyticsChart(reportID: report.id))
         var edited = chart
@@ -187,8 +189,8 @@ struct AnalyticsChartsTests {
 
         #expect(model.canUndo == false)
         #expect(model.cards == cards)
-        #expect(store.fullSaves == 0)
-        #expect(store.snapshot == .sample())
+        #expect(store.fullSaves == baseline)
+        #expect(store.snapshot == baselineSnapshot)
     }
 
     // MARK: - Данные диаграммы

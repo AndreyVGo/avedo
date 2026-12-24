@@ -206,14 +206,7 @@ struct DerivedCacheTests {
         #expect(model.decision("D-2")?.blocked == true)
         #expect(model.decisionIndexBuilds == 1)
         #expect(model.node("t")?.name == "Нужная задача")
-        #expect(model.treeIndexBuilds == 1)
         #expect(model.node("missing") == nil)
-        #expect(model.treeIndexBuilds == 1)
-        #expect(model.structuralParent(of: "t") == "e")
-        #expect(model.structuralParent(of: "u") == "e")
-        #expect(model.structuralParent(of: "p") == nil)
-        #expect(model.structuralParent(of: "missing") == nil)
-        #expect(model.treeIndexBuilds == 1)
 
         #expect(model.updateCard("T-2") { $0.title = "Новое имя" })
         #expect(model.card("T-2")?.title == "Новое имя")
@@ -228,23 +221,16 @@ struct DerivedCacheTests {
         #expect(model.decision("D-9")?.title == "Ещё?")
         #expect(model.decisionIndexBuilds == 2)
 
-        model.renameNode("t", to: "Новое имя узла")
-        #expect(model.node("t")?.name == "Новое имя узла")
-        #expect(model.structuralParent(of: "t") == "e")
-        #expect(model.treeIndexBuilds == 2)
+        #expect(model.setTreeParent("T-2", to: "T-1"))
+        #expect(model.card("T-2")?.parentID == "T-1")
+        #expect(model.cardIndexBuilds == 4)
         model.undo()
-        #expect(model.node("t")?.name == "Нужная задача")
-        #expect(model.treeIndexBuilds == 3)
-
-        model.tree = [TreeNode(id: "new-root", kind: .project, name: "Новый")]
-        #expect(model.node("t") == nil)
-        #expect(model.node("new-root")?.name == "Новый")
-        #expect(model.structuralParent(of: "new-root") == nil)
-        #expect(model.treeIndexBuilds == 4)
+        #expect(model.card("T-2")?.parentID == nil)
+        #expect(model.cardIndexBuilds == 5)
     }
 
-    @Test func treeRowsAreCachedAndInvalidatedByExpandedQueryAndTree() {
-        let model = DeskModel(snapshot: fixture(), store: nil)
+    @Test func treeRowsAreCachedAndInvalidatedByCardsExpandedAndQuery() {
+        let model = DeskModel(snapshot: treeSnapshot(), store: nil)
         #expect(model.treeRows().map(\.id) == ["p", "e"])
         #expect(model.treeRowsBuilds == 1)
         let first = model.treeRows()
@@ -270,7 +256,7 @@ struct DerivedCacheTests {
         _ = model.treeRows()
         #expect(model.treeRowsBuilds == 4)
 
-        model.renameNode("t", to: "Совсем другое")
+        #expect(model.updateCard("t") { $0.title = "Совсем другое" })
         #expect(model.treeRows().isEmpty)
         #expect(model.treeRowsBuilds == 5)
         model.undo()
@@ -281,11 +267,22 @@ struct DerivedCacheTests {
         #expect(model.treeRows().map(\.id) == ["p", "e"])
         #expect(model.treeRowsBuilds == 7)
 
-        model.tree = [
-            TreeNode(id: "solo", kind: .task, name: "Один"),
-        ]
-        #expect(model.treeRows().map(\.id) == ["solo"])
+        model.cards += [WorkCard(id: "solo", title: "Один", column: .new, quadrant: 4)]
+        #expect(model.treeRows().map(\.id) == ["p", "e", "solo"])
         #expect(model.treeRowsBuilds == 8)
+    }
+
+    private func treeSnapshot() -> DeskSnapshot {
+        var snapshot = DeskSnapshot.empty
+        snapshot.cards = [
+            WorkCard(id: "p", title: "Проект", column: .new, quadrant: 4),
+            WorkCard(id: "e", title: "Эпик", column: .new, quadrant: 4, parentID: "p"),
+            WorkCard(id: "t", title: "Нужная задача", column: .new, quadrant: 4, parentID: "e"),
+            WorkCard(id: "u", title: "Другая", column: .new, quadrant: 4, parentID: "e"),
+        ]
+        snapshot.settings.place = Place(section: .tasks, taskLayout: .tree, cardID: nil)
+        snapshot.settings.expanded = ["p"]
+        return snapshot
     }
 
     @Test func branchOptionsAndTreeDestinationsAreCachedAndInvalidated() {
@@ -312,32 +309,16 @@ struct DerivedCacheTests {
         #expect(model.branchOptionsBuilds == 4)
 
         let destinations = model.parentChoices()
-        #expect(destinations.map(\.id) == ["p", "e", "t", "u", "p2"])
-        #expect(destinations.first?.title == "проект · Проект")
-        #expect(model.treeDestinationsBuilds == 1)
-        _ = model.parentChoices()
-        #expect(model.treeDestinationsBuilds == 1)
+        #expect(destinations.map(\.id) == ["T-1", "T-2", "T-3", "T-4"])
+        #expect(destinations.first?.title == "Вернувшаяся")
 
-        let before = model.moveDestinations(for: "e")
-        #expect(before.map(\.id) == ["p", "p2"])
-        #expect(model.moveDestinationsBuilds == 1)
-        _ = model.moveDestinations(for: "e")
-        #expect(model.moveDestinationsBuilds == 1)
-        #expect(model.moveDestinations(for: "missing").isEmpty)
-        #expect(model.moveDestinationsBuilds == 2)
-        _ = model.moveDestinations(for: "missing")
-        #expect(model.moveDestinationsBuilds == 2)
+        let before = model.treeDestinations(for: "T-2")
+        #expect(before.map(\.id) == ["T-1", "T-3", "T-4"])
+        #expect(model.treeDestinations(for: "missing").isEmpty)
 
-        model.renameNode("e", to: "Новый эпик")
-        #expect(model.parentChoices().first { $0.id == "e" }?.title == "эпик · Новый эпик")
-        #expect(model.treeDestinationsBuilds == 2)
-        #expect(model.moveDestinations(for: "e").map(\.id) == ["p", "p2"])
-        #expect(model.moveDestinationsBuilds == 3)
-
-        #expect(model.moveNode("u", toParent: nil))
-        #expect(model.structuralParent(of: "u") == nil)
-        #expect(model.moveDestinations(for: "e").map(\.id) == ["p", "p2", "u"])
-        #expect(model.moveDestinationsBuilds == 4)
+        #expect(model.setTreeParent("T-2", to: "T-1"))
+        #expect(model.treeDestinations(for: "T-1").map(\.id) == ["T-3", "T-4"])
+        #expect(model.treeDestinations(for: "T-2").map(\.id) == ["T-1", "T-3", "T-4"])
     }
 
     @Test func directoryCachesInvalidateOnDirectoriesAndCards() {

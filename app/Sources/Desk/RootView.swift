@@ -140,11 +140,7 @@ struct RootView: View {
                         if searchText != model.query { searchText = model.query }
                     }
             }
-            SelectionBar(
-                model: model,
-                showsCards: model.place.section == .today || (model.place.section == .tasks && model.place.taskLayout != .tree),
-                showsNodes: model.place.section == .tasks && model.place.taskLayout == .tree
-            )
+            SelectionBar(model: model)
         }
         .padding(.horizontal, DeskSpacing.page)
         .padding(.vertical, DeskSpacing.row)
@@ -234,40 +230,26 @@ struct RootView: View {
         }
         .buttonStyle(.bordered)
         .disabled(newTaskName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        .help(newTaskHelp)
         .accessibilityIdentifier("tree-create")
         Menu("Родитель") {
-            if model.screenSelection.kind == .node, model.screenSelection.ids.count == 1, let id = model.screenSelection.ids.first {
+            if model.screenSelection.kind == .card, model.screenSelection.ids.count == 1 {
                 Button("Корень") {
                     model.moveSelection(toParent: nil)
                 }
-                ForEach(model.moveDestinations(for: id)) { destination in
+                ForEach(model.parentChoices()) { destination in
                     Button(destination.title) {
                         model.moveSelection(toParent: destination.id)
                     }
                 }
             } else {
-                Button("Выберите один узел") {}
+                Button("Выберите одну задачу") {}
                     .disabled(true)
             }
         }
             .fixedSize()
             .accessibilityIdentifier("menu-parent")
-            .help(model.screenSelection.kind == .node && model.screenSelection.ids.count == 1
-                ? "Перенести выбранный узел к другому родителю"
-                : "Сначала выберите ровно один узел в дереве")
             Spacer(minLength: 0)
         }
-    }
-
-    private var newTaskHelp: String {
-        guard !newTaskName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return deskLocalized("Впишите название задачи, чтобы её создать.")
-        }
-        if let id = model.selectedTreeNodeID, let node = model.node(id) {
-            return deskLocalized("Новая задача станет ребёнком «\(node.name)».")
-        }
-        return deskLocalized("Новая задача появится в корне.")
     }
 
     private var layout: Binding<TaskLayout> {

@@ -25,30 +25,11 @@ struct DecisionIndex {
     let byID: [String: Decision]
 }
 
-struct TreeIndex {
-    let version: Int
-    let byID: [String: TreeNode]
-    let parents: [String: String]
-    let searchText: [String: String]
-    let flat: [TreeNode]
-    let idSet: Set<String>
-}
-
 struct TreeRowsCacheEntry {
-    let treeVersion: Int
+    let cardsVersion: Int
     let expandedVersion: Int
     let query: String
     let rows: [TreeRow]
-}
-
-struct TreeDestinationsCacheEntry {
-    let treeVersion: Int
-    let destinations: [TreeDestination]
-}
-
-struct MoveDestinationsCache {
-    let treeVersion: Int
-    var byID: [String: [TreeDestination]]
 }
 
 struct WaitingCacheEntry {
@@ -242,83 +223,6 @@ extension DeskModel {
         return index
     }
 
-    func treeIndex() -> TreeIndex {
-        if let cached = treeIndexCache, cached.version == treeVersion {
-            return cached
-        }
-        treeIndexBuilds += 1
-        var byID: [String: TreeNode] = [:]
-        var parents: [String: String] = [:]
-        var searchText: [String: String] = [:]
-        var flat: [TreeNode] = []
-        var idSet: Set<String> = []
-        func walk(_ nodes: [TreeNode], parent: String?) {
-            for node in nodes {
-                flat.append(node)
-                idSet.insert(node.id)
-                if byID[node.id] == nil {
-                    byID[node.id] = node
-                    if let parent {
-                        parents[node.id] = parent
-                    }
-                    searchText[node.id] = (node.id + " " + node.name).lowercased()
-                }
-                walk(node.children, parent: node.id)
-            }
-        }
-        walk(tree, parent: nil)
-        let index = TreeIndex(
-            version: treeVersion,
-            byID: byID,
-            parents: parents,
-            searchText: searchText,
-            flat: flat,
-            idSet: idSet
-        )
-        treeIndexCache = index
-        return index
-    }
-
-    func treeDestinations() -> [TreeDestination] {
-        if let cached = treeDestinationsCache, cached.treeVersion == treeVersion {
-            return cached.destinations
-        }
-        treeDestinationsBuilds += 1
-        let destinations = treeIndex().flat.map { node in
-            TreeDestination(id: node.id, title: "\(node.kind.title) · \(node.name)")
-        }
-        treeDestinationsCache = TreeDestinationsCacheEntry(treeVersion: treeVersion, destinations: destinations)
-        return destinations
-    }
-
-    func moveDestinationsValue(for id: String) -> [TreeDestination] {
-        var cache = moveDestinationsCache.flatMap { $0.treeVersion == treeVersion ? $0 : nil }
-            ?? MoveDestinationsCache(treeVersion: treeVersion, byID: [:])
-        if let cached = cache.byID[id] {
-            moveDestinationsCache = cache
-            return cached
-        }
-        moveDestinationsBuilds += 1
-        let index = treeIndex()
-        guard let moving = index.byID[id] else {
-            cache.byID[id] = []
-            moveDestinationsCache = cache
-            return []
-        }
-        var blocked: Set<String> = []
-        func collect(_ node: TreeNode) {
-            blocked.insert(node.id)
-            for child in node.children {
-                collect(child)
-            }
-        }
-        collect(moving)
-        let destinations = treeDestinations().filter { !blocked.contains($0.id) }
-        cache.byID[id] = destinations
-        moveDestinationsCache = cache
-        return destinations
-    }
-
     func waitingItems() -> [WaitingItem] {
         if let cached = waitingCache,
            cached.cardsVersion == cardsVersion,
@@ -505,7 +409,7 @@ extension DeskModel {
         var options: [TaskBranchKind: [String]] = [:]
         options[.customer] = companies.filter { $0.kind == .customer }.map(\.name)
         options[.contract] = contracts.map(\.title)
-        options[.project] = treeIndex().flat.filter { $0.kind == .project }.map(\.name)
+        options[.project] = flatTreeNodes().filter { $0.kind == .project }.map(\.name)
         options[.custom] = []
         branchOptionsCache = BranchOptionsCacheEntry(
             companiesVersion: companiesVersion,

@@ -93,7 +93,7 @@ struct PeopleTests {
         ]
         snapshot.settings.expanded = ["p"]
         let model = DeskModel(snapshot: snapshot, store: nil)
-        let treeBefore = model.treeRows().map(\.id)
+        let treeBefore = model.tree
 
         #expect(model.createTask(named: "   ", column: .wait) == nil)
         let id = try #require(model.createTask(named: "  Сверка акта за июль  ", column: .wait))
@@ -103,7 +103,8 @@ struct PeopleTests {
         #expect(model.boardCards(in: .wait).contains { $0.id == id })
         #expect(model.place.section == .tasks)
         #expect(model.place.taskLayout == .board)
-        #expect(model.treeRows().map(\.id) == treeBefore)
+        #expect(model.card(id)?.parentID == nil)
+        #expect(model.tree == treeBefore)
     }
 
     @Test func customerPageListsOnlyThatCustomersTasks() {

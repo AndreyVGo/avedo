@@ -80,13 +80,11 @@ struct DeskModelTests {
 
     @Test func treeSearchRevealsTheMatchingTask() {
         var snapshot = DeskSnapshot.empty
-        snapshot.tree = [
-            TreeNode(id: "p", kind: .project, name: "Проект", children: [
-                TreeNode(id: "e", kind: .epic, name: "Эпик", children: [
-                    TreeNode(id: "t-hit", kind: .task, name: "Нужная задача"),
-                    TreeNode(id: "t-miss", kind: .task, name: "Другая задача"),
-                ]),
-            ]),
+        snapshot.cards = [
+            WorkCard(id: "p", title: "Проект", column: .new, quadrant: 4),
+            WorkCard(id: "e", title: "Эпик", column: .new, quadrant: 4, parentID: "p"),
+            WorkCard(id: "t-hit", title: "Нужная задача", column: .new, quadrant: 4, parentID: "e"),
+            WorkCard(id: "t-miss", title: "Другая задача", column: .new, quadrant: 4, parentID: "e"),
         ]
         snapshot.settings.place = Place(section: .tasks, taskLayout: .tree, cardID: nil)
         let model = DeskModel(snapshot: snapshot, store: nil)

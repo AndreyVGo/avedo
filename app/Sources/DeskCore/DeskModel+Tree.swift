@@ -1,110 +1,21 @@
 import Foundation
 
 extension DeskModel {
-    @discardableResult
-    public func createTask(named rawName: String) -> String? {
-        guard let name = trimmedNonEmpty(rawName) else { return nil }
-        let parentID = selectedTreeNodeID
-        let created = TreeNode(
-            id: nextLocalID(),
-            kind: .task,
-            name: name,
-            parent: parentID
-        )
-        if let parentID {
-            guard graft(created, under: parentID) else { return nil }
-            reveal(parentID)
-        } else {
-            tree.append(created)
-        }
-        treeNote = nil
-        openCreatedTask(created.id, layout: .tree)
-        return created.id
-    }
+    // MARK: - Дерево задач из карточек
 
-    public func renameNode(_ id: String, to rawName: String) {
-        guard let name = trimmedNonEmpty(rawName), var current = node(id), current.name != name else { return }
-        current.name = name
-        tree = replacing(id, with: current, in: tree)
-        persist()
-    }
-
-    @discardableResult
-    public func moveNode(_ id: String, toParent parentID: String?) -> Bool {
-        guard var moving = node(id) else { return false }
-        if let parentID {
-            guard node(parentID) != nil, parentID != id, !subtreeContains(parentID, moving) else { return false }
-        }
-        if structuralParent(of: id) == parentID { return true }
-        let saved = tree
-        tree = deleting(id, from: tree)
-        moving.parent = parentID
-        if let parentID {
-            guard graft(moving, under: parentID) else {
-                tree = saved
-                return false
-            }
-            reveal(parentID)
-        } else {
-            tree.append(moving)
-        }
-        treeNote = nil
-        persist()
-        return true
-    }
-
-    @discardableResult
-    public func deleteNode(_ id: String) -> Bool {
-        guard let target = node(id) else { return false }
-        guard target.children.isEmpty else {
-            treeNote = Self.childrenBeforeDelete
-            return false
-        }
-        tree = deleting(id, from: tree)
-        expanded.remove(id)
-        if place.cardID == id { place.cardID = nil }
-        treeNote = nil
-        persist()
-        return true
-    }
-
-    public func moveDestinations(for id: String) -> [TreeDestination] {
-        moveDestinationsValue(for: id)
-    }
-
-    public func structuralParent(of id: String) -> String? {
-        treeIndex().parents[id]
-    }
-
+    /// Строки дерева: настоящие карточки задач, собранные по `parentID`.
+    /// Доска, матрица и дерево читают один и тот же список `cards`.
     public func treeRows() -> [TreeRow] {
         if let cached = treeRowsCache,
-           cached.treeVersion == treeVersion,
+           cached.cardsVersion == cardsVersion,
            cached.expandedVersion == expandedVersion,
            cached.query == queryText {
             return cached.rows
         }
         treeRowsBuilds += 1
-        let index = treeIndex()
-        var rows: [TreeRow] = []
-        let searching = !queryText.isEmpty
-        var info: [String: (own: Bool, below: Bool)] = [:]
-        if searching {
-            func scan(_ nodes: [TreeNode]) -> Bool {
-                var any = false
-                for node in nodes {
-                    let text = index.searchText[node.id] ?? (node.id + " " + node.name).lowercased()
-                    let own = text.contains(queryText)
-                    let below = scan(node.children)
-                    info[node.id] = (own, below)
-                    if own || below { any = true }
-                }
-                return any
-            }
-            _ = scan(tree)
-        }
-        appendTree(tree, depth: 0, searching: searching, info: info, into: &rows)
+        let rows = TaskTree.rows(cards: cards, expanded: expanded, query: queryText)
         treeRowsCache = TreeRowsCacheEntry(
-            treeVersion: treeVersion,
+            cardsVersion: cardsVersion,
             expandedVersion: expandedVersion,
             query: queryText,
             rows: rows
@@ -112,30 +23,161 @@ extension DeskModel {
         return rows
     }
 
-    public func node(_ id: String) -> TreeNode? {
-        treeIndex().byID[id]
+    /// Задача, выбранная в дереве. Новая задача из дерева станет её подзадачей.
+    public var selectedTreeCardID: String? {
+        guard place.section == .tasks, place.taskLayout == .tree else { return nil }
+        if screenSelection.kind == .card, screenSelection.ids.count == 1,
+           let id = screenSelection.ids.first, card(id) != nil {
+            return id
+        }
+        guard screenSelection.isEmpty else { return nil }
+        guard let id = place.cardID, card(id) != nil else { return nil }
+        return id
     }
 
-    private func appendTree(
-        _ nodes: [TreeNode],
-        depth: Int,
-        searching: Bool,
-        info: [String: (own: Bool, below: Bool)],
-        into rows: inout [TreeRow]
-    ) {
-        for node in nodes {
-            let state = info[node.id]
-            let own = state?.own ?? false
-            let below = searching && (state?.below ?? false)
-            if searching && !own && !below {
-                continue
+    /// Создаёт задачу в дереве: корень, если ничего не выбрано, иначе подзадачу выбранной задачи.
+    @discardableResult
+    public func createTask(named rawName: String) -> String? {
+        guard let name = trimmedNonEmpty(rawName) else { return nil }
+        return insertTask(named: name, parentID: selectedTreeCardID, layout: .tree)
+    }
+
+    /// Создаёт подзадачу выбранной задачи дерева.
+    @discardableResult
+    public func createSubtask(of parentID: String, named rawName: String) -> String? {
+        guard let name = trimmedNonEmpty(rawName), card(parentID) != nil else { return nil }
+        return insertTask(named: name, parentID: parentID, layout: .tree)
+    }
+
+    /// Смена родителя задачи. Один родитель; `nil` — корень.
+    /// Запрещены родитель-сама задача и родитель-потомок: тогда ничего не меняется.
+    @discardableResult
+    public func setTreeParent(_ id: String, to parentID: String?) -> Bool {
+        guard let current = card(id) else { return false }
+        let target = trimmedOrNil(parentID)
+        if let target {
+            guard target != id, card(target) != nil else { return false }
+            guard !TaskTree.isDescendant(target, of: id, in: TaskTree.index(cards: cards)) else { return false }
+        }
+        guard current.parentID != target else { return true }
+        if let target {
+            revealTreeCard(target)
+            expandTreeCard(target)
+        }
+        updateCard(id) { $0.parentID = target }
+        return true
+    }
+
+    /// Удаляет задачу. Её дети не удаляются, а становятся корнями.
+    @discardableResult
+    public func deleteTask(_ id: String) -> Bool {
+        guard card(id) != nil else { return false }
+        var next = cards
+        next.removeAll { $0.id == id }
+        for index in next.indices where next[index].parentID == id {
+            next[index].parentID = nil
+        }
+        expanded.remove(id)
+        if place.cardID == id {
+            place.cardID = nil
+        }
+        if screenSelection.kind == .card, screenSelection.contains(id) {
+            var selection = screenSelection
+            selection.ids.removeAll { $0 == id }
+            if selection.ids.isEmpty {
+                selection = ScreenSelection()
+            } else if let anchor = selection.anchorID, !selection.ids.contains(anchor) {
+                selection.anchorID = selection.ids.last
             }
-            let open = expanded.contains(node.id) || below
-            rows.append(TreeRow(node: node, depth: depth, hasChildren: !node.children.isEmpty, isOpen: open))
-            if open {
-                appendTree(node.children, depth: depth + 1, searching: searching, info: info, into: &rows)
+            screenSelection = selection
+        }
+        cards = next
+        persist()
+        return true
+    }
+
+    public func treeParent(of id: String) -> String? {
+        guard let parent = card(id)?.parentID, card(parent) != nil else { return nil }
+        return parent
+    }
+
+    /// Куда можно перенести задачу: все задачи, кроме неё самой и её ветки.
+    public func treeDestinations(for id: String) -> [TreeDestination] {
+        guard card(id) != nil else { return [] }
+        let index = TaskTree.index(cards: cards)
+        let blocked = TaskTree.subtree(of: id, in: index)
+        return cards.compactMap { card in
+            guard !blocked.contains(card.id) else { return nil }
+            return TreeDestination(id: card.id, title: card.title)
+        }
+    }
+
+    /// Раскрывает задачу дерева, если у неё есть дети.
+    public func expandTreeCard(_ id: String) {
+        guard card(id) != nil, !expanded.contains(id) else { return }
+        expanded.insert(id)
+        persistPlace()
+    }
+
+    /// Раскрывает ветку до задачи, чтобы её было видно в дереве.
+    /// Цикл из руками правленных файлов не зацикливает обход.
+    public func revealTreeCard(_ id: String) {
+        let index = TaskTree.index(cards: cards)
+        var seen: Set<String> = []
+        var current = index.parents[id]
+        while let parent = current, seen.insert(parent).inserted {
+            expanded.insert(parent)
+            current = index.parents[parent]
+        }
+    }
+
+    // MARK: - Миграция старого tree.json
+
+    /// Первый запуск со старым `tree.json`: узлы становятся карточками задач.
+    /// Файл `tree.json` не удаляется и не перезаписывается; повторный запуск
+    /// не создаёт дублей — идентификаторы карточек выводятся из узлов,
+    /// а признак переноса хранится в `settings.json`.
+    func migrateLegacyTreeIfNeeded() {
+        guard let store, !legacyTreeMigrated else { return }
+        legacyTreeMigrated = true
+        let plan = LegacyTreeMigration.plan(tree: tree, cards: cards, expanded: expanded)
+        if !plan.cards.isEmpty {
+            cards += plan.cards
+        }
+        if !plan.idMap.isEmpty {
+            expanded = plan.expanded
+        }
+        // Пустое дерево переносить нечего и запоминать нечего: лишней записи нет.
+        guard !tree.isEmpty else { return }
+        let next = snapshot
+        guard next != lastSaved else { return }
+        do {
+            try store.save(next)
+            lastSaved = next
+            if storageNote != nil { storageNote = nil }
+        } catch {
+            storageNote = "Не записалось: \(error)"
+        }
+    }
+
+    // MARK: - Legacy TreeNode
+
+    /// Узлы старого `tree.json` в порядке обхода. Читаются только для старых файлов.
+    public func flatTreeNodes() -> [TreeNode] {
+        var flat: [TreeNode] = []
+        func walk(_ nodes: [TreeNode]) {
+            for node in nodes {
+                flat.append(node)
+                walk(node.children)
             }
         }
+        walk(tree)
+        return flat
+    }
+
+    /// Узел старого `tree.json`. Читается только для миграции и старых файлов.
+    public func node(_ id: String) -> TreeNode? {
+        findNode(id, in: tree)
     }
 
     private func findNode(_ id: String, in nodes: [TreeNode]) -> TreeNode? {
@@ -146,72 +188,16 @@ extension DeskModel {
         return nil
     }
 
-    private func nextLocalID() -> String {
-        nextID(prefix: "local", taken: treeIndex().idSet)
-    }
-
-    private func ids(in nodes: [TreeNode]) -> Set<String> {
-        var set: Set<String> = []
-        func walk(_ nodes: [TreeNode]) {
-            for node in nodes {
-                set.insert(node.id)
-                walk(node.children)
-            }
+    @discardableResult
+    func insertTask(named name: String, parentID: String?, layout: TaskLayout) -> String {
+        let id = nextID(prefix: "local", taken: Set(cards.map(\.id)))
+        let parent = parentID.flatMap { card($0) != nil ? $0 : nil }
+        cards.append(WorkCard(id: id, title: name, column: .new, quadrant: 4, parentID: parent))
+        if let parent {
+            revealTreeCard(parent)
+            expandTreeCard(parent)
         }
-        walk(nodes)
-        return set
-    }
-
-    private func subtreeContains(_ id: String, _ node: TreeNode) -> Bool {
-        node.children.contains { $0.id == id || subtreeContains(id, $0) }
-    }
-
-    private func reveal(_ id: String) {
-        var current: String? = id
-        while let next = current {
-            expanded.insert(next)
-            current = structuralParent(of: next)
-        }
-    }
-
-    private func graft(_ child: TreeNode, under parentID: String) -> Bool {
-        var planted = false
-        func walk(_ nodes: [TreeNode]) -> [TreeNode] {
-            nodes.map { node in
-                var copy = node
-                if node.id == parentID {
-                    copy.children.append(child)
-                    planted = true
-                } else {
-                    copy.children = walk(node.children)
-                }
-                return copy
-            }
-        }
-        let next = walk(tree)
-        if planted { tree = next }
-        return planted
-    }
-
-    private func replacing(_ id: String, with replacement: TreeNode, in nodes: [TreeNode]) -> [TreeNode] {
-        nodes.map { node in
-            if node.id == id {
-                var next = replacement
-                next.children = node.children
-                return next
-            }
-            var copy = node
-            copy.children = replacing(id, with: replacement, in: node.children)
-            return copy
-        }
-    }
-
-    private func deleting(_ id: String, from nodes: [TreeNode]) -> [TreeNode] {
-        nodes.compactMap { node in
-            if node.id == id { return nil }
-            var copy = node
-            copy.children = deleting(id, from: node.children)
-            return copy
-        }
+        openCreatedTask(id, layout: layout)
+        return id
     }
 }

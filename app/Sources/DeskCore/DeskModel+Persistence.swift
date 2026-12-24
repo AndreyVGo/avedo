@@ -52,7 +52,8 @@ extension DeskModel {
                 mailFavoriteMailboxes: mailFavoriteMailboxes,
                 mailBlockedSenders: mailBlockedSenders,
                 hiddenSections: hiddenSections,
-                taskFields: taskFields
+                taskFields: taskFields,
+                legacyTreeMigrated: legacyTreeMigrated
             ),
             people: people,
             companies: companies,

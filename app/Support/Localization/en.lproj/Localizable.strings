@@ -93,6 +93,7 @@
 "В дереве пусто" = "The tree is empty";
 "В избранном" = "In favorites";
 "В индексе ничего не найдено" = "Nothing found in the index";
+"В корень" = "To root";
 "В работе" = "In progress";
 "В работу" = "In progress";
 "В спам" = "Mark as spam";
@@ -137,7 +138,6 @@
 "Вложенные разделы" = "Nested sections";
 "Впишите заголовок заметки." = "Enter a note title.";
 "Впишите имя" = "Enter a name";
-"Впишите название задачи, чтобы её создать." = "Enter a task name to create it.";
 "Впишите название компании" = "Enter a company name";
 "Впишите название папки." = "Enter a folder name.";
 "Впишите название проекта" = "Enter a project name";
@@ -157,7 +157,7 @@
 "Выберите вариант из списка" = "Choose an option from the list";
 "Выберите другую область слева." = "Choose another area on the left.";
 "Выберите изображение для аватара" = "Choose an image for the avatar";
-"Выберите один узел" = "Select a single node";
+"Выберите одну задачу" = "Select a single task";
 "Выберите папку или сущность." = "Choose a folder or entity.";
 "Выберите письмо" = "Select a message";
 "Выберите сервис и укажите свои адрес и модель. Инструкция — по кнопке «?» рядом с провайдером." = "Choose a service and enter your own URL and model. For instructions, click the “?” button next to the provider.";
@@ -187,6 +187,7 @@
 "Длинный текст" = "Long text";
 "Для выбранного провайдера нужен ключ API" = "The selected provider requires an API key";
 "Для выбранного провайдера нужен ключ API." = "The selected provider requires an API key.";
+"Добавить подзадачу" = "Add subtask";
 "Добавить" = "Add";
 "Добавить Google, Яндекс или другой календарный аккаунт в macOS" = "Add a Google, Yandex, or other calendar account in macOS";
 "Добавить артефакт" = "Add artifact";
@@ -233,8 +234,10 @@
 "Задач" = "Tasks";
 "Задач нет" = "No tasks";
 "Задач пока нет" = "No tasks yet";
+"Задача исчезнет, её подзадачи останутся в дереве." = "The task will disappear; its subtasks will stay in the tree.";
 "Задача" = "Task";
 "Задача не найдена" = "Task not found";
+"Задачи исчезнут, их подзадачи останутся в дереве." = "The tasks will disappear; their subtasks will stay in the tree.";
 "Задачи" = "Tasks";
 "Задачи не найдены" = "No tasks found";
 "Задачи, где ждём ответа." = "Tasks where we are waiting for a reply.";
@@ -433,7 +436,6 @@
 "Ничего не изменено. \\(details)" = "Nothing changed. \\(details)";
 "Ничего не найдено" = "Nothing found";
 "Новая задача" = "New task";
-"Новая задача появится в корне." = "The new task will appear at the root.";
 "Новая заметка" = "New note";
 "Новая папка" = "New folder";
 "Новая папка…" = "New folder…";
@@ -525,7 +527,6 @@
 "Перенесите сюда карточку." = "Drag a card here.";
 "Перенести в колонку" = "Move to column";
 "Перенести выбранные задачи в колонку" = "Move selected tasks to a column";
-"Перенести выбранный узел к другому родителю" = "Move selected node to another parent";
 "Перенести задачу в «Закрыты»" = "Move task to Closed";
 "Перенос меняет доску и матрицу вместе и наружу не уходит." = "Moving updates the board and matrix together and never leaves the device.";
 "Переписка" = "Correspondence";
@@ -689,10 +690,8 @@
 "Служебное" = "Utilities";
 "Сменить статус задачи" = "Change task status";
 "Сначала выберите карточку на экране" = "Select a card on screen first";
-"Сначала выберите ровно один узел в дереве" = "Select exactly one node in the tree first";
 "Сначала новые" = "Newest first";
 "Сначала откройте или выберите карточку задачи" = "Open or select a task card first";
-"Сначала переместите или удалите детей." = "Move or delete the children first.";
 "Сначала старые" = "Oldest first";
 "Снять" = "Unlink";
 "Снять выбор" = "Clear selection";
@@ -775,7 +774,6 @@
 "Удалить поле?" = "Delete field?";
 "Удалить событие?" = "Delete event?";
 "Узел исчезнет из дерева." = "The node will disappear from the tree.";
-"Узлы без детей исчезнут из дерева. Узел с детьми останется." = "Nodes without children will disappear from the tree. A node with children will remain.";
 "Укажите адрес вида https://сервер/v1, имя модели и ключ, если сервис его требует." = "Enter an address like https://server/v1, a model name, and a key if the service requires one.";
 "Укажите адрес сервиса и имя модели" = "Enter the service address and model name";
 "Укажите адрес сервиса." = "Enter the service URL.";
@@ -830,6 +828,7 @@
 "без" = "without";
 "будет" = "will";
 "бы" = "would";
+"в свою ветку перенести нельзя" = "cannot move into its own branch";
 "в" = "in";
 "в индексе" = "indexed";
 "в своего потомка узел не переносится" = "a node cannot be moved into its own descendant";
@@ -944,6 +943,7 @@
 "про" = "about";
 "проект" = "project";
 "решено" = "resolved";
+"родитель не меняется" = "parent unchanged";
 "с" = "with";
 "сегодня" = "today";
 "скрыта на экране" = "hidden on screen";
@@ -974,7 +974,6 @@
 "уже" = "already";
 "узел" = "node";
 "узла" = "nodes";
-"узла нет" = "no node";
 "узлов" = "nodes";
 "фича" = "feature";
 "чем" = "than";

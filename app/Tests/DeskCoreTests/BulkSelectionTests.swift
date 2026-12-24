@@ -22,8 +22,8 @@ struct BulkSelectionTests {
         #expect(model.screenSelection.ids == ["T-158", "T-202", "T-200"])
 
         model.show(layout: .tree)
-        model.selectOnly("desk", kind: .node)
-        model.toggleScreen("PRJ-84", kind: .node)
+        model.selectOnly("T-200", kind: .card)
+        model.toggleScreen("T-202", kind: .card)
         model.selectOnly("T-203", kind: .card)
         #expect(model.screenSelection.kind == .card)
         #expect(model.screenSelection.ids == ["T-203"])
@@ -46,7 +46,7 @@ struct BulkSelectionTests {
         model.show(layout: .tree)
         model.expanded = []
         model.selectAllVisible()
-        #expect(model.screenSelection.ids == ["desk"])
+        #expect(model.screenSelection.ids == ["T-203", "T-158", "T-202", "T-200", "T-182"])
 
         let today = DeskModel(snapshot: fixtureSnapshot(), store: nil)
         today.show(section: .today)
@@ -132,79 +132,66 @@ struct BulkSelectionTests {
         #expect(package?.json.contains("T-182") == false)
     }
 
-    @Test func treeSetExpandsOnlyNodesWithChildren() {
-        let model = board()
+    @Test func treeSetExpandsOnlyCardsWithChildren() {
+        let model = treeModel()
         model.show(layout: .tree)
         model.expanded = []
-        model.selectOnly("desk", kind: .node)
-        model.toggleScreen("PRJ-84", kind: .node)
+        model.selectOnly("P-1", kind: .card)
+        model.toggleScreen("P-4", kind: .card)
         model.setSelectionExpanded(true)
-        #expect(model.expanded.contains("desk"))
-        #expect(!model.expanded.contains("PRJ-84"))
+        #expect(model.expanded.contains("P-1"))
+        #expect(!model.expanded.contains("P-4"))
         #expect(model.bulkNote == "Изменено 1. Пропущено 1: нет детей.")
         model.setSelectionExpanded(false)
-        #expect(!model.expanded.contains("desk"))
+        #expect(!model.expanded.contains("P-1"))
 
-        model.selectOnly("PRJ-84", kind: .node)
-        model.toggleScreen("PRJ-85", kind: .node)
+        model.selectOnly("P-3", kind: .card)
+        model.toggleScreen("P-4", kind: .card)
         let before = model.expanded
         model.setSelectionExpanded(false)
         #expect(model.expanded == before)
         #expect(model.bulkNote == "Ничего не изменено. Пропущено 2: нет детей.")
     }
 
-    @Test func onePassKeepsAParentEvenWhenItsChildrenAreSelected() {
-        let (model, store) = tree()
-        let before = model.tree
-        model.selectOnly("root-a", kind: .node)
-        model.toggleScreen("leaf-a", kind: .node)
-        model.toggleScreen("leaf-b", kind: .node)
+    @Test func treeDeletionKeepsChildrenAsRoots() {
+        let (model, store) = treeStore()
+        model.selectOnly("P-2", kind: .card)
         model.requestSelectionDelete()
-        #expect(model.pendingLeafDeletion == ["leaf-a", "leaf-b"])
-        #expect(model.tree == before)
+        #expect(model.pendingDeletion == ["P-2"])
+        #expect(model.card("P-2") != nil)
 
         model.cancelSelectionDelete()
-        #expect(model.pendingLeafDeletion.isEmpty)
-        #expect(model.node("leaf-a") != nil)
-        #expect(model.tree == before)
+        #expect(model.pendingDeletion.isEmpty)
+        #expect(model.card("P-2") != nil)
 
         model.requestSelectionDelete()
         model.confirmSelectionDelete()
-        #expect(model.node("leaf-a") == nil)
-        #expect(model.node("leaf-b") == nil)
-        #expect(model.node("root-a") != nil)
-        #expect(model.node("mid-a") != nil)
-        #expect(model.node("mid-b") != nil)
-        #expect(model.bulkNote == "Изменено 2. Пропущено 1: \(DeskModel.childrenBeforeDelete).")
-        #expect(store.snapshot.tree == model.tree)
-
-        let (parents, _) = tree()
-        parents.selectOnly("root-a", kind: .node)
-        parents.toggleScreen("mid-a", kind: .node)
-        let kept = parents.tree
-        parents.requestSelectionDelete()
-        #expect(parents.pendingLeafDeletion.isEmpty)
-        #expect(parents.tree == kept)
-        #expect(parents.bulkNote == "Ничего не изменено. Пропущено 2: \(DeskModel.childrenBeforeDelete).")
+        #expect(model.card("P-2") == nil)
+        #expect(model.card("P-3")?.parentID == nil)
+        #expect(model.card("P-1") != nil)
+        #expect(model.bulkNote == "Изменено 1.")
+        #expect(store.snapshot.cards.contains { $0.id == "P-2" } == false)
+        #expect(store.snapshot.cards.first { $0.id == "P-3" }?.parentID == nil)
     }
 
-    @Test func parentMoveSkipsANodeSentIntoItsDescendant() {
-        let (moved, _) = tree()
-        moved.selectOnly("mid-b", kind: .node)
-        moved.moveSelection(toParent: "root-b")
-        #expect(moved.structuralParent(of: "mid-b") == "root-b")
-        #expect(moved.structuralParent(of: "leaf-b") == "mid-b")
-        #expect(moved.bulkNote == "Изменено 1.")
+    @Test func treeSelectionMovesAParentAndRefusesItsOwnBranch() {
+        let (model, _) = treeStore()
+        model.selectOnly("P-2", kind: .card)
+        model.moveSelection(toParent: "P-4")
+        #expect(model.card("P-2")?.parentID == "P-4")
+        #expect(model.bulkNote == "Изменено 1.")
+        model.moveSelection(toParent: "P-3")
+        #expect(model.card("P-2")?.parentID == "P-4")
+        #expect(model.bulkNote == "Ничего не изменено. Пропущено 1: в свою ветку перенести нельзя.")
+        model.moveSelection(toParent: nil)
+        #expect(model.card("P-2")?.parentID == nil)
+        #expect(model.card("P-3")?.parentID == "P-2")
+    }
 
-        let (model, _) = tree()
-        model.selectOnly("root-a", kind: .node)
-        model.toggleScreen("root-b", kind: .node)
-        model.moveSelection(toParent: "leaf-b")
-        #expect(model.structuralParent(of: "root-a") == nil)
-        #expect(model.structuralParent(of: "root-b") == "leaf-b")
-        #expect(model.structuralParent(of: "mid-b") == "root-a")
-        #expect(model.structuralParent(of: "leaf-b") == "mid-b")
-        #expect(model.bulkNote == "Изменено 1. Пропущено 1: в своего потомка узел не переносится.")
+    @Test func parentChoicesSkipTheSelectedBranch() {
+        let (model, _) = treeStore()
+        model.selectOnly("P-2", kind: .card)
+        #expect(model.parentChoices().map(\.id) == ["P-1", "P-4"])
     }
 
     private func fixtureSnapshot() -> DeskSnapshot {
@@ -232,23 +219,28 @@ struct BulkSelectionTests {
         return model
     }
 
-    private func tree() -> (DeskModel, TestDeskStore) {
+    private func treeStore() -> (DeskModel, TestDeskStore) {
         var snapshot = DeskSnapshot.empty
-        snapshot.tree = fixture()
+        snapshot.cards = treeCards()
         snapshot.settings.place = Place(section: .tasks, taskLayout: .tree, cardID: nil)
-        snapshot.settings.expanded = ["root-a", "mid-a", "mid-b"]
+        snapshot.settings.expanded = ["P-1", "P-2"]
         let store = TestDeskStore(snapshot)
         return (DeskModel.opening(store: store), store)
     }
 
-    private func fixture() -> [TreeNode] {
-        let leaf = TreeNode(id: "leaf-a", kind: .task, name: "Лист", parent: "mid-a")
-        let grandchild = TreeNode(id: "leaf-b", kind: .task, name: "Внук", parent: "mid-b")
-        let midB = TreeNode(id: "mid-b", kind: .feature, name: "С внуком", parent: "root-a", children: [grandchild])
-        let midA = TreeNode(id: "mid-a", kind: .feature, name: "С листом", parent: "root-a", children: [leaf])
-        return [
-            TreeNode(id: "root-a", kind: .project, name: "Первый", children: [midA, midB]),
-            TreeNode(id: "root-b", kind: .epic, name: "Второй"),
+    private func treeModel() -> DeskModel {
+        var snapshot = DeskSnapshot.empty
+        snapshot.cards = treeCards()
+        snapshot.settings.place = Place(section: .tasks, taskLayout: .tree, cardID: nil)
+        return DeskModel(snapshot: snapshot, store: nil)
+    }
+
+    private func treeCards() -> [WorkCard] {
+        [
+            WorkCard(id: "P-1", title: "Первый", column: .new, quadrant: 4),
+            WorkCard(id: "P-2", title: "С внуком", column: .new, quadrant: 4, parentID: "P-1"),
+            WorkCard(id: "P-3", title: "Внук", column: .new, quadrant: 4, parentID: "P-2"),
+            WorkCard(id: "P-4", title: "Второй", column: .new, quadrant: 4),
         ]
     }
 }

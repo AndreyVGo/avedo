@@ -52,9 +52,9 @@ struct UndoTests {
         let model = DeskModel.opening(store: store)
 
         let id = try #require(model.createTask(named: "Новая"))
-        #expect(model.node(id) != nil)
+        #expect(model.card(id) != nil)
         model.undo()
-        #expect(model.node(id) == nil)
+        #expect(model.card(id) == nil)
 
         let cardID = try #require(model.createTask(named: "Карточка", column: .work))
         #expect(model.card(cardID) != nil)
@@ -68,23 +68,30 @@ struct UndoTests {
         #expect(store.snapshot.people.map(\.id) == ["p-1"])
     }
 
-    @Test func bulkDeleteOfSeveralNodesIsOneUndoStep() throws {
+    @Test func bulkDeleteOfSeveralTasksIsOneUndoStep() throws {
         let store = TestDeskStore(fixture())
         let model = DeskModel.opening(store: store)
         model.show(layout: .tree)
-        model.selectOnly("leaf-1", kind: .node)
-        model.toggleScreen("leaf-2", kind: .node)
+        model.selectOnly("T-1", kind: .card)
+        model.toggleScreen("T-2", kind: .card)
         model.requestSelectionDelete()
         model.confirmSelectionDelete()
-        #expect(model.node("leaf-1") == nil)
-        #expect(model.node("leaf-2") == nil)
-        #expect(model.node("root")?.children.isEmpty == true)
+        #expect(model.card("T-1") == nil)
+        #expect(model.card("T-2") == nil)
 
         model.undo()
-        #expect(model.node("leaf-1") != nil)
-        #expect(model.node("leaf-2") != nil)
-        #expect(model.node("root")?.children.count == 2)
+        #expect(model.card("T-1") != nil)
+        #expect(model.card("T-2") != nil)
         #expect(!model.canUndo)
+    }
+
+    @Test func parentChangeIsOneUndoStep() throws {
+        let store = TestDeskStore(fixture())
+        let model = DeskModel.opening(store: store)
+        #expect(model.setTreeParent("T-2", to: "T-1"))
+        #expect(model.card("T-2")?.parentID == "T-1")
+        model.undo()
+        #expect(model.card("T-2")?.parentID == nil)
     }
 
     @Test func selectionAndSettingsChangesDoNotFillUndo() {

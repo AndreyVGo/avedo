@@ -4,7 +4,7 @@ extension DeskModel {
     public func open(_ id: String) {
         var leftTheScreen = false
         if place.section == .today {
-            if id.hasPrefix("T-") {
+            if card(id) != nil {
                 place.section = .tasks
                 place.taskLayout = .board
                 leftTheScreen = true

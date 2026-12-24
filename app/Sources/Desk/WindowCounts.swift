@@ -35,7 +35,7 @@ enum WindowCounts {
             case .matrix:
                 return (1 ... 4).reduce(0) { $0 + model.matrixCards(in: $1).count }
             case .tree:
-                return model.treeRows().count
+                return model.cards.count
             }
         case .contracts, .companies, .people, .analytics, .setup:
             return sectionTotal(model, model.place.section)

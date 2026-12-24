@@ -176,10 +176,9 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var channelHits: [ChannelHit] = []
     @Published public internal(set) var channelText: ChannelText?
     @Published public internal(set) var channelStatus: String?
-    @Published public internal(set) var treeNote: String?
     @Published public internal(set) var screenSelection = ScreenSelection()
     @Published public internal(set) var bulkNote: String?
-    @Published public internal(set) var pendingLeafDeletion: [String] = []
+    @Published public internal(set) var pendingDeletion: [String] = []
     @Published public internal(set) var morningSources = MorningSources.disconnected
     @Published public internal(set) var taskWindowID: String?
     @Published public internal(set) var taskWindowToken = 0
@@ -229,6 +228,8 @@ public final class DeskModel: ObservableObject {
         didSet { UserDefaults.standard.set(mailAutoIndexEnabled, forKey: DeskModel.mailAutoIndexKey) }
     }
     public static let mailAutoIndexKey = "avedo.mail.autoIndex"
+    /// Старое `tree.json` уже перенесено в карточки; повторный перенос не нужен.
+    public internal(set) var legacyTreeMigrated: Bool
     @Published public var taskLetterNotice: String?
     @Published public var taskNoteNotice: String?
     var notesOpenTask: Task<Void, Never>?
@@ -336,7 +337,6 @@ public final class DeskModel: ObservableObject {
 
     public internal(set) var morningExternalReads = 0
 
-    public static let childrenBeforeDelete = "Сначала переместите или удалите детей."
     var morningSourceReader: (() -> MorningSources)?
     var morningDay: String?
     var store: DeskStoring?
@@ -362,10 +362,7 @@ public final class DeskModel: ObservableObject {
     var decisionsDerivedCache: DecisionsDerived?
     var cardIndexCache: CardIndex?
     var decisionIndexCache: DecisionIndex?
-    var treeIndexCache: TreeIndex?
     var treeRowsCache: TreeRowsCacheEntry?
-    var treeDestinationsCache: TreeDestinationsCacheEntry?
-    var moveDestinationsCache: MoveDestinationsCache?
     var waitingCache: WaitingCacheEntry?
     var cardsLookupCache: CardsLookup?
     var personCountsCache: PersonCountsCacheEntry?
@@ -384,10 +381,7 @@ public final class DeskModel: ObservableObject {
     var decisionsDerivedBuilds = 0
     var cardIndexBuilds = 0
     var decisionIndexBuilds = 0
-    var treeIndexBuilds = 0
     var treeRowsBuilds = 0
-    var treeDestinationsBuilds = 0
-    var moveDestinationsBuilds = 0
     var waitingBuilds = 0
     var cardsLookupBuilds = 0
     var personCountsBuilds = 0
@@ -550,6 +544,7 @@ public final class DeskModel: ObservableObject {
         self.showClosed = snapshot.settings.showClosed
         self.hiddenSections = snapshot.settings.hiddenSections
         self.taskFields = snapshot.settings.taskFields
+        self.legacyTreeMigrated = snapshot.settings.legacyTreeMigrated
         self.cards = snapshot.cards
         self.decisions = snapshot.decisions
         self.tree = snapshot.tree
@@ -582,6 +577,7 @@ public final class DeskModel: ObservableObject {
         self.analyticsExtras = analytics.extras
         self.lastSaved = snapshot
         self.ready = true
+        migrateLegacyTreeIfNeeded()
     }
 
     @discardableResult
@@ -760,12 +756,6 @@ public final class DeskModel: ObservableObject {
 
     func matches(_ decision: Decision) -> Bool {
         contains(decision.id + " " + decision.title)
-    }
-
-    func matches(_ node: TreeNode) -> Bool {
-        guard hasQuery else { return true }
-        let text = treeIndex().searchText[node.id] ?? (node.id + " " + node.name).lowercased()
-        return text.contains(queryText)
     }
 
     func contains(_ text: String) -> Bool {

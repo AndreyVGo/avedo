@@ -246,8 +246,8 @@ enum Plural {
         "\(count) " + word(count, one: "объект", few: "объекта", many: "объектов")
     }
 
-    static func nodes(_ count: Int) -> String {
-        "\(count) " + word(count, one: "узел", few: "узла", many: "узлов")
+    static func tasks(_ count: Int) -> String {
+        "\(count) " + word(count, one: "задача", few: "задачи", many: "задач")
     }
 }
 

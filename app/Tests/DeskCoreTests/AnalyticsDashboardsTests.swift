@@ -134,6 +134,8 @@ struct AnalyticsDashboardsTests {
         let store = TestDeskStore()
         let model = model(store: store)
         let cards = model.cards
+        let baseline = store.fullSaves
+        let baselineSnapshot = store.snapshot
         let report = model.createAnalyticsReport()
         let dashboard = model.createAnalyticsDashboard()
         _ = model.addAnalyticsWidget(.report(report.id), toDashboard: dashboard.id)
@@ -142,8 +144,8 @@ struct AnalyticsDashboardsTests {
 
         #expect(model.canUndo == false)
         #expect(model.cards == cards)
-        #expect(store.fullSaves == 0)
-        #expect(store.snapshot == .sample())
+        #expect(store.fullSaves == baseline)
+        #expect(store.snapshot == baselineSnapshot)
     }
 
     @Test func firstDashboardChangeReplacesRawDashboardsPlaceholder() throws {

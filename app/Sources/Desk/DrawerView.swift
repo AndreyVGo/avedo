@@ -15,12 +15,7 @@ struct DrawerView: View {
                     if let decision = model.decision(id) {
                         decisionBody(decision)
                     }
-                case .node(let id):
-                    if let node = model.node(id) {
-                        NodeEditor(model: model, node: node)
-                            .id(node.id)
-                    }
-                case .card, .none:
+                case .card, .node, .none:
                     dayPlan
                 }
             }
@@ -324,129 +319,6 @@ struct DrawerView: View {
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("answer-\(decision.id)")
-            }
-        }
-    }
-}
-
-private struct NodeEditor: View {
-    @ObservedObject var model: DeskModel
-    var node: TreeNode
-    @DeskState private var nameDraft: String
-    @DeskState private var confirmDelete = false
-
-    init(model: DeskModel, node: TreeNode) {
-        self.model = model
-        self.node = node
-        _nameDraft = DeskState(initialValue: node.name)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            NodeSummary(model: model, node: node)
-            nameEditor
-            parentPicker
-            deleteControl
-        }
-    }
-
-    private var nameEditor: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Название")
-                .font(.headline)
-            TextField("Название", text: $nameDraft)
-                .accessibilityIdentifier("tree-name")
-            Button("Сохранить название") {
-                model.renameNode(node.id, to: nameDraft)
-            }
-            .buttonStyle(.bordered)
-            .disabled(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityIdentifier("tree-rename")
-        }
-    }
-
-    private var parentPicker: some View {
-        Picker("Родитель", selection: parentSelection) {
-            Text("Корень").tag("")
-            ForEach(model.moveDestinations(for: node.id)) { destination in
-                Text(destination.title).tag(destination.id)
-            }
-        }
-        .accessibilityIdentifier("tree-parent")
-    }
-
-    private var parentSelection: Binding<String> {
-        Binding(
-            get: { model.structuralParent(of: node.id) ?? "" },
-            set: { newValue in
-                model.moveNode(node.id, toParent: newValue.isEmpty ? nil : newValue)
-            }
-        )
-    }
-
-    @ViewBuilder
-    private var deleteControl: some View {
-        if node.children.isEmpty {
-            deleteButton { confirmDelete = true }
-                .confirmationDialog(
-                    "Удалить «\(node.name)»?",
-                    isPresented: $confirmDelete,
-                    titleVisibility: .visible
-                ) {
-                    Button("Удалить", role: .destructive) {
-                        model.deleteNode(node.id)
-                    }
-                    Button("Оставить", role: .cancel) {}
-                        .keyboardShortcut(.cancelAction)
-                } message: {
-                    Text("Узел исчезнет из дерева.")
-                }
-        } else {
-            Text(DeskModel.childrenBeforeDelete)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("tree-children-block")
-            deleteButton { model.deleteNode(node.id) }
-        }
-    }
-
-    private func deleteButton(action: @escaping () -> Void) -> some View {
-        Button("Удалить", action: action)
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("tree-delete")
-    }
-}
-
-private struct NodeSummary: View {
-    @ObservedObject var model: DeskModel
-    var node: TreeNode
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            DrawerHeader(crumbs: "desk · \(node.parent ?? node.id)", title: node.name)
-            if node.flag == .block {
-                DrawerNotice(
-                    blocked: true,
-                    title: "Нет денег у провайдера",
-                    text: "У провайдера кончились деньги. Пока счёт пуст, возвращать эту карточку в очередь бессмысленно: следующая сессия упадёт так же."
-                )
-            } else if node.flag == .ask {
-                DrawerNotice(blocked: false, title: "Ждёт вашего ответа", text: nil)
-            } else {
-                Text("По этой ветке сейчас нет вопроса к вам.")
-                    .foregroundStyle(.secondary)
-            }
-            Text("Что делать")
-                .font(.headline)
-            if node.flag == .block {
-                Button("Решить по балансу") {
-                    model.open("PROV")
-                }
-                .buttonStyle(.borderedProminent)
-            } else {
-                Button("Сессия не запускается") {}
-                    .buttonStyle(.bordered)
-                    .disabled(true)
-                    .help("Агент сам карточку не снимет и сессию не откроет")
             }
         }
     }

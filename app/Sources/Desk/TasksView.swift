@@ -442,11 +442,14 @@ private struct QuadrantWell: View {
 
 struct TreeView: View {
     @ObservedObject var model: DeskModel
+    @DeskState private var addingParentID: String?
+    @DeskState private var newTitle = ""
+    @DeskState private var deleting: TreeDeleteTarget?
 
     var body: some View {
         let rows = model.treeRows()
         VStack(alignment: .leading, spacing: 0) {
-            if model.selectedTreeNodeID != nil {
+            if model.screenSelection.kind == .card, !model.screenSelection.isEmpty {
                 HStack {
                     Button("Снять выбор") {
                         model.clearTreeSelection()
@@ -475,11 +478,34 @@ struct TreeView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(rows) { row in
+                            if addingParentID == row.id {
+                                InlineTaskAdder(
+                                    text: $newTitle,
+                                    identifier: "tree-subtask-name-\(row.id)",
+                                    onSubmit: { submitSubtask(of: row.id) },
+                                    onCancel: {
+                                        addingParentID = nil
+                                        newTitle = ""
+                                    }
+                                )
+                                .padding(.leading, CGFloat(row.depth + 1) * 16 + 24)
+                                .padding(.vertical, 4)
+                            }
                             TreeLine(
+                                model: model,
                                 row: row,
-                                selected: model.screenShowsChosen(row.node.id, kind: .node),
+                                selected: model.screenShowsChosen(row.id, kind: .card),
                                 toggle: { model.toggleExpanded(row.id) },
-                                choose: { ScreenClick.choose(row.id, kind: .node, model: model) }
+                                choose: { ScreenClick.choose(row.id, kind: .card, model: model) },
+                                open: { model.open(row.id) },
+                                addSubtask: {
+                                    model.expandTreeCard(row.id)
+                                    addingParentID = row.id
+                                    newTitle = ""
+                                },
+                                askDelete: {
+                                    deleting = TreeDeleteTarget(id: row.id, title: row.card.title)
+                                }
                             )
                             Divider()
                         }
@@ -489,15 +515,41 @@ struct TreeView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .confirmationDialog(
+            deleting.map { "Удалить «\($0.title)»?" } ?? "",
+            isPresented: Binding(
+                get: { deleting != nil },
+                set: { if !$0 { deleting = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Удалить", role: .destructive) {
+                if let target = deleting {
+                    model.deleteTask(target.id)
+                }
+                deleting = nil
+            }
+            Button("Оставить", role: .cancel) {
+                deleting = nil
+            }
+            .keyboardShortcut(.cancelAction)
+        } message: {
+            Text("Задача исчезнет, её подзадачи останутся в дереве.")
+        }
+    }
+
+    private func submitSubtask(of parentID: String) {
+        guard model.createSubtask(of: parentID, named: newTitle) != nil else { return }
+        newTitle = ""
+        addingParentID = nil
     }
 
     private var treeHeader: some View {
         HStack(spacing: 8) {
-            Text("Проект · эпик · фича · задача")
+            Text("Задача")
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Состав").frame(width: 100, alignment: .leading)
-            Text("Ждут вас").frame(width: 160, alignment: .leading)
-            Text("Когда").frame(width: 48, alignment: .leading)
+            Text("Статус")
+                .frame(width: 140, alignment: .leading)
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -506,11 +558,20 @@ struct TreeView: View {
     }
 }
 
+private struct TreeDeleteTarget: Identifiable {
+    var id: String
+    var title: String
+}
+
 private struct TreeLine: View {
+    @ObservedObject var model: DeskModel
     var row: TreeRow
     var selected: Bool
     var toggle: () -> Void
     var choose: () -> Void
+    var open: () -> Void
+    var addSubtask: () -> Void
+    var askDelete: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -523,95 +584,72 @@ private struct TreeLine: View {
                             .frame(width: 16, height: 16)
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel(row.isOpen ? "Свернуть \(row.node.name)" : "Развернуть \(row.node.name)")
+                    .accessibilityLabel(row.isOpen ? "Свернуть \(row.card.title)" : "Развернуть \(row.card.title)")
                 } else {
-                    Image(systemName: symbol)
-                        .foregroundStyle(symbolColor)
+                    Image(systemName: row.card.column == .done ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(.secondary)
                         .frame(width: 16, height: 16)
                 }
-                Text(row.node.kind.title)
-                    .font(.caption)
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                if row.node.id != row.node.name {
-                    Text(row.node.id)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                        .lineLimit(1)
-                }
-                Text(row.node.name)
-                    .font(.body)
-                    .foregroundStyle(.primary)
+                Text(row.card.title)
                     .lineLimit(1)
-                    .help(row.node.name)
+                    .help(row.card.title)
+                if row.card.comments > 0 {
+                    Text("\(row.card.comments)")
+                        .font(.caption)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                }
             }
             .padding(.leading, CGFloat(row.depth) * 16)
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            composition
-                .frame(width: 100, alignment: .leading)
-            Text(row.node.wait ?? (row.node.total > 0 ? row.node.composition : "тихо"))
-                .font(.callout)
-                .foregroundStyle(row.node.flag == .block ? Color.red : Color.secondary)
-                .lineLimit(2)
-                .frame(width: 160, alignment: .leading)
-                .help(row.node.wait ?? (row.node.total > 0 ? row.node.composition : "тихо"))
-            Text(row.node.ago ?? "")
+            Text(row.card.column.title)
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .frame(width: 48, alignment: .leading)
+                .lineLimit(1)
+                .frame(width: 140, alignment: .leading)
         }
         .padding(.vertical, 2)
         .background(selected ? Color.accentColor.opacity(0.22) : Color.clear)
         .contentShape(Rectangle())
-        .onTapGesture { choose() }
+        .onTapGesture(count: 2) { open() }
+        .onTapGesture(count: 1) { choose() }
+        .contextMenu {
+            Button("Открыть задачу") { open() }
+            Divider()
+            Button("Добавить подзадачу") { addSubtask() }
+            Button("В корень") {
+                model.setTreeParent(row.id, to: nil)
+            }
+            .disabled(row.card.parentID == nil)
+            Menu("Родитель") {
+                ForEach(model.treeDestinations(for: row.id)) { destination in
+                    Button(destination.title) {
+                        model.setTreeParent(row.id, to: destination.id)
+                    }
+                }
+            }
+            Divider()
+            Button("Удалить") { askDelete() }
+        }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("tree-\(row.node.id)")
+        .accessibilityIdentifier("tree-\(row.id)")
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var symbol: String {
-        switch row.node.flag {
-        case .ask: "questionmark.circle.fill"
-        case .block: "exclamationmark.circle.fill"
-        case nil: "circle"
-        }
-    }
-
-    private var symbolColor: Color {
-        switch row.node.flag {
-        case .ask: .orange
-        case .block: .red
-        case nil: .secondary
-        }
-    }
-
-    @ViewBuilder
-    private var composition: some View {
-        if row.node.total > 0 {
-            ProgressView(value: Double(row.node.done), total: Double(row.node.total))
-                .progressViewStyle(.linear)
-                .tint(.green)
-                .accessibilityLabel("\(row.node.done) из \(row.node.total)")
-        }
     }
 }
 
 struct SelectionBar: View {
     @ObservedObject var model: DeskModel
-    var showsCards: Bool
-    var showsNodes: Bool
     @DeskState private var confirmDelete = false
 
     var body: some View {
-        let cards = showsCards && model.screenSelection.kind == .card && !model.screenSelection.isEmpty
-        let nodes = showsNodes && model.screenSelection.kind == .node && !model.screenSelection.isEmpty
-        if cards || nodes || model.bulkNote != nil {
+        let cards = model.screenSelection.kind == .card && !model.screenSelection.isEmpty
+        if cards || model.bulkNote != nil {
             VStack(alignment: .leading, spacing: 8) {
                 if cards {
                     cardButtons
-                }
-                if nodes {
-                    nodeButtons
+                    if model.isTreeScreen {
+                        treeButtons
+                    }
                 }
                 if let note = model.bulkNote {
                     Text(note)
@@ -654,7 +692,7 @@ struct SelectionBar: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private var nodeButtons: some View {
+    private var treeButtons: some View {
         HStack(spacing: 8) {
             Button("Развернуть") {
                 model.setSelectionExpanded(true)
@@ -668,12 +706,12 @@ struct SelectionBar: View {
             .accessibilityIdentifier("bulk-collapse")
             Button("Удалить") {
                 model.requestSelectionDelete()
-                confirmDelete = !model.pendingLeafDeletion.isEmpty
+                confirmDelete = !model.pendingDeletion.isEmpty
             }
             .buttonStyle(.bordered)
             .accessibilityIdentifier("bulk-delete")
             .confirmationDialog(
-                deletionTitle(model.pendingLeafDeletion.count),
+                deletionTitle(model.pendingDeletion.count),
                 isPresented: $confirmDelete,
                 titleVisibility: .visible
             ) {
@@ -685,7 +723,7 @@ struct SelectionBar: View {
                 }
                 .keyboardShortcut(.cancelAction)
             } message: {
-                Text("Узлы без детей исчезнут из дерева. Узел с детьми останется.")
+                Text("Задачи исчезнут, их подзадачи останутся в дереве.")
             }
             Menu("Родитель") {
                 Button("Корень") {
@@ -703,6 +741,6 @@ struct SelectionBar: View {
     }
 
     private func deletionTitle(_ count: Int) -> String {
-        "Удалить \(Plural.nodes(count))?"
+        "Удалить \(Plural.tasks(count))?"
     }
 }

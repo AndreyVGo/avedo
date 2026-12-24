@@ -452,6 +452,8 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
     public var title: String
     public var column: WorkColumn
     public var quadrant: Int
+    /// Родительская задача в дереве задач. `nil` — задача в корне.
+    public var parentID: String?
     public var who: String?
     public var comments: Int
     public var description: String
@@ -469,6 +471,7 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
         title: String,
         column: WorkColumn,
         quadrant: Int,
+        parentID: String? = nil,
         who: String? = nil,
         comments: Int = 0,
         description: String = "",
@@ -484,6 +487,7 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
         self.title = title
         self.column = column
         self.quadrant = quadrant
+        self.parentID = parentID
         self.who = who
         self.comments = comments
         self.description = description
@@ -620,13 +624,14 @@ public struct TreeNode: Equatable, Identifiable, Sendable {
     }
 }
 
+/// Строка дерева задач: настоящая карточка задачи, её глубина и состояние раскрытия.
 public struct TreeRow: Equatable, Identifiable, Sendable {
-    public var node: TreeNode
+    public var card: WorkCard
     public var depth: Int
     public var hasChildren: Bool
     public var isOpen: Bool
 
-    public var id: String { node.id }
+    public var id: String { card.id }
 }
 
 public struct TreeDestination: Equatable, Identifiable, Sendable {

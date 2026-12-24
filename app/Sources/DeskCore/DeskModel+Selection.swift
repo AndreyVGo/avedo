@@ -1,17 +1,10 @@
 import Foundation
 
 extension DeskModel {
-    public var selectedTreeNodeID: String? {
-        guard let id = place.cardID, node(id) != nil else { return nil }
-        return id
-    }
-
     public func clearTreeSelection() {
-        guard selectedTreeNodeID != nil else { return }
+        guard place.cardID != nil || !screenSelection.isEmpty else { return }
         place.cardID = nil
-        if screenSelection.kind == .node {
-            resetScreenSelection()
-        }
+        resetScreenSelection()
         persistPlace()
     }
 
@@ -21,10 +14,8 @@ extension DeskModel {
             return .card
         case .tasks:
             switch place.taskLayout {
-            case .board, .matrix:
+            case .board, .matrix, .tree:
                 return .card
-            case .tree:
-                return .node
             }
         case .analytics, .setup, .calendar, .mail, .notes, .artifacts, .people, .companies, .contracts:
             return nil
@@ -44,14 +35,14 @@ extension DeskModel {
                 case .matrix:
                     return (1 ... 4).flatMap { matrixCards(in: $0).map(\.id) }
                 case .tree:
-                    return []
+                    return treeRows().map(\.id)
                 }
             case .analytics, .setup, .calendar, .mail, .notes, .artifacts, .people, .companies, .contracts:
                 return []
             }
         case .node:
-            guard place.section == .tasks, place.taskLayout == .tree else { return [] }
-            return treeRows().map(\.id)
+            // Узлы старого tree.json больше не показываются на экране.
+            return []
         }
     }
 
@@ -60,7 +51,7 @@ extension DeskModel {
     }
 
     private func beginSelection() {
-        pendingLeafDeletion = []
+        pendingDeletion = []
         bulkNote = nil
     }
 
@@ -117,7 +108,7 @@ extension DeskModel {
     }
 
     public func selectAllVisible() {
-        pendingLeafDeletion = []
+        pendingDeletion = []
         bulkNote = nil
         guard let kind = screenSelection.kind ?? mainScreenKind else { return }
         let ids = visibleIDs(of: kind)
@@ -201,20 +192,21 @@ extension DeskModel {
     }
 
     public func setSelectionExpanded(_ open: Bool) {
-        guard screenSelection.kind == .node else {
+        guard isTreeScreen else {
             bulkNote = Self.bulkText(changed: 0, skips: [:])
             return
         }
+        let index = TaskTree.index(cards: cards)
         var next = expanded
         var changed = 0
         var leaves = 0
         var missing = 0
         for id in screenSelection.ids {
-            guard let current = node(id) else {
+            guard index.byID[id] != nil else {
                 missing += 1
                 continue
             }
-            guard !current.children.isEmpty else {
+            guard !(index.children[id] ?? []).isEmpty else {
                 leaves += 1
                 continue
             }
@@ -227,7 +219,7 @@ extension DeskModel {
         }
         bulkNote = Self.bulkText(changed: changed, skips: [
             "нет детей": leaves,
-            "узла нет": missing,
+            "карточки нет": missing,
         ])
         guard changed > 0 else { return }
         expanded = next
@@ -235,86 +227,57 @@ extension DeskModel {
     }
 
     public func requestSelectionDelete() {
-        guard screenSelection.kind == .node else {
-            pendingLeafDeletion = []
+        guard isTreeScreen else {
+            pendingDeletion = []
             bulkNote = Self.bulkText(changed: 0, skips: [:])
             return
         }
-        var leaves: [String] = []
-        var blocked = 0
-        var missing = 0
-        for id in screenSelection.ids {
-            guard let current = node(id) else {
-                missing += 1
-                continue
-            }
-            if current.children.isEmpty {
-                leaves.append(id)
-            } else {
-                blocked += 1
-            }
-        }
-        if leaves.isEmpty {
-            pendingLeafDeletion = []
+        let existing = Set(cards.map(\.id))
+        let offered = screenSelection.ids.filter { existing.contains($0) }
+        guard !offered.isEmpty else {
+            pendingDeletion = []
             bulkNote = Self.bulkText(changed: 0, skips: [
-                Self.childrenBeforeDelete: blocked,
-                "узла нет": missing,
+                "карточки нет": screenSelection.ids.count,
             ])
             return
         }
-        pendingLeafDeletion = leaves
+        pendingDeletion = offered
         bulkNote = nil
     }
 
     public func cancelSelectionDelete() {
-        pendingLeafDeletion = []
+        pendingDeletion = []
     }
 
     public func confirmSelectionDelete() {
-        let offered = pendingLeafDeletion
-        pendingLeafDeletion = []
+        let offered = pendingDeletion
+        pendingDeletion = []
         guard !offered.isEmpty else { return }
         undoGroup { confirmDelete(offered) }
     }
 
     private func confirmDelete(_ offered: [String]) {
-        var blocked = 0
-        for id in screenSelection.ids where !offered.contains(id) {
-            if node(id)?.children.isEmpty == false {
-                blocked += 1
-            }
-        }
         var changed = 0
+        var missing = 0
         persistSuppressed += 1
         for id in offered {
-            guard let current = node(id) else { continue }
-            guard current.children.isEmpty else {
-                blocked += 1
-                continue
-            }
-            if deleteNode(id) {
+            if deleteTask(id) {
                 changed += 1
+            } else {
+                missing += 1
             }
         }
         persistSuppressed -= 1
         if changed > 0 {
             persist()
         }
-        var selection = screenSelection
-        selection.ids.removeAll { offered.contains($0) && node($0) == nil }
-        if selection.ids.isEmpty {
-            selection = ScreenSelection()
-        } else if let anchor = selection.anchorID, !selection.ids.contains(anchor) {
-            selection.anchorID = selection.ids.last
-        }
-        screenSelection = selection
         bulkNote = Self.bulkText(changed: changed, skips: [
-            Self.childrenBeforeDelete: blocked,
+            "карточки нет": missing,
         ])
     }
 
     public func moveSelection(toParent parentID: String?) {
-        guard screenSelection.kind == .node else {
+        guard isTreeScreen else {
             bulkNote = Self.bulkText(changed: 0, skips: [:])
             return
         }
@@ -323,16 +286,21 @@ extension DeskModel {
 
     private func moveSelected(toParent parentID: String?) {
         var changed = 0
+        var unchanged = 0
         var refused = 0
         var missing = 0
         persistSuppressed += 1
         for id in screenSelection.ids {
-            if node(id) == nil {
+            guard let current = card(id) else {
                 missing += 1
                 continue
             }
-            if moveNode(id, toParent: parentID) {
-                changed += 1
+            if setTreeParent(id, to: parentID) {
+                if card(id)?.parentID == current.parentID {
+                    unchanged += 1
+                } else {
+                    changed += 1
+                }
             } else {
                 refused += 1
             }
@@ -342,24 +310,34 @@ extension DeskModel {
             persist()
         }
         bulkNote = Self.bulkText(changed: changed, skips: [
-            "в своего потомка узел не переносится": refused,
-            "узла нет": missing,
+            "родитель не меняется": unchanged,
+            "в свою ветку перенести нельзя": refused,
+            "карточки нет": missing,
         ])
     }
 
+    /// Задачи, к которым можно перенести выбранные в дереве.
     public func parentChoices() -> [TreeDestination] {
-        treeDestinations()
+        guard screenSelection.kind == .card, screenSelection.ids.count == 1,
+              let id = screenSelection.ids.first else {
+            return cards.map { TreeDestination(id: $0.id, title: $0.title) }
+        }
+        return treeDestinations(for: id)
+    }
+
+    /// Открыт вид «Дерево» раздела «Задачи».
+    public var isTreeScreen: Bool {
+        place.section == .tasks && place.taskLayout == .tree
     }
 
     public static func bulkText(changed: Int, skips: [String: Int]) -> String {
         let ordered = [
             "скрыта на экране",
             "нет детей",
-            childrenBeforeDelete,
-            "в своего потомка узел не переносится",
+            "родитель не меняется",
+            "в свою ветку перенести нельзя",
             "квадрант не подходит",
             "карточки нет",
-            "узла нет",
         ]
         var parts: [String] = []
         var seen = Set<String>()
@@ -392,7 +370,7 @@ extension DeskModel {
 
     func resetScreenSelection() {
         screenSelection = ScreenSelection()
-        pendingLeafDeletion = []
+        pendingDeletion = []
         bulkNote = nil
     }
 

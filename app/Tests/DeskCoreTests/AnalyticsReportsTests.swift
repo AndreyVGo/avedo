@@ -28,6 +28,8 @@ struct AnalyticsReportsTests {
         let store = TestDeskStore()
         let model = DeskModel(snapshot: .sample(), store: store)
         let cards = model.cards
+        let baseline = store.fullSaves
+        let baselineSnapshot = store.snapshot
 
         let report = model.createAnalyticsReport()
         var changed = report
@@ -38,8 +40,8 @@ struct AnalyticsReportsTests {
 
         #expect(model.canUndo == false)
         #expect(model.cards == cards)
-        #expect(store.fullSaves == 0)
-        #expect(store.snapshot == .sample())
+        #expect(store.fullSaves == baseline)
+        #expect(store.snapshot == baselineSnapshot)
     }
 
     @Test func updateReplacesReportKeepsExtrasAndStampsTime() throws {

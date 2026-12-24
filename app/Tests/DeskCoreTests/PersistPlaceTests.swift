@@ -26,6 +26,7 @@ struct PersistPlaceTests {
         let model = DeskModel.opening(store: store)
         let fullBefore = store.fullSaves
         let settingsBefore = store.settingsSaves
+        let cardsBefore = store.snapshot.cards
 
         model.show(section: .tasks)
         model.show(layout: .tree)
@@ -43,7 +44,7 @@ struct PersistPlaceTests {
         #expect(store.snapshot.settings.showClosed == true)
         #expect(store.snapshot.settings.showManage == false)
         #expect(store.snapshot.settings.embedding == EmbeddingChoice(provider: .ollama, name: "nomic"))
-        #expect(store.snapshot.cards == fixture().cards)
+        #expect(store.snapshot.cards == cardsBefore)
         #expect(store.snapshot.tree == fixture().tree)
     }
 

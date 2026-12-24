@@ -18,7 +18,7 @@ struct PlacePersistTests {
 
         model.show(section: .setup)
         model.show(layout: .tree)
-        model.toggleExpanded("PRJ-80")
+        model.toggleExpanded("tree-PRJ-80")
         model.open("PRJ-109")
         model.showClosed = true
         model.showManage = false
@@ -49,7 +49,7 @@ struct PlacePersistTests {
         #expect(again.place.taskLayout == .tree)
         #expect(again.place.cardID == "PRJ-109")
         #expect(again.expanded == model.expanded)
-        #expect(!again.expanded.contains("PRJ-80"))
+        #expect(!again.expanded.contains("tree-PRJ-80"))
         #expect(again.showClosed)
         #expect(again.showManage == false)
     }

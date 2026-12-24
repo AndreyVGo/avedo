@@ -14,6 +14,8 @@ public final class FileDeskStore: DeskStoring {
     public var agentWorkingDirectory: String? { directory.deletingLastPathComponent().path }
     private var decisionNotes: [String: String] = [:]
     private var writtenBytes: [String: Data] = [:]
+    /// Дерево, прочитанное из `tree.json`: неизменённый файл не перезаписывается.
+    private var loadedTree: [TreeNode]?
     /// Счётчик чтений файлов при load() — для проверки, что каталог не читается дважды.
     private(set) var fileReads = 0
 
@@ -136,6 +138,7 @@ public final class FileDeskStore: DeskStoring {
         fileReads = 0
         let settings = try readSettings()
         let tree = try readTree()
+        loadedTree = tree
         let cards = try readCards()
         let people = try readPeople()
         let companies = try readCompanies()
@@ -187,7 +190,9 @@ public final class FileDeskStore: DeskStoring {
             ))
         }
         writes.append(try plannedJSON(settingsFile(snapshot.settings), name: "settings.json"))
-        writes.append(try plannedJSON(TreeFile(nodes: snapshot.tree.map(treeFile)), name: "tree.json"))
+        if snapshot.tree != loadedTree {
+            writes.append(try plannedJSON(TreeFile(nodes: snapshot.tree.map(treeFile)), name: "tree.json"))
+        }
         writes.append(try plannedJSON(snapshot.people, name: "people.json"))
         writes.append(try plannedJSON(snapshot.companies, name: "companies.json"))
         writes.append(try plannedJSON(snapshot.contracts, name: "contracts.json"))
@@ -284,7 +289,8 @@ public final class FileDeskStore: DeskStoring {
             mailFavoriteMailboxes: file.mailFavoriteMailboxes ?? [],
             mailBlockedSenders: file.mailBlockedSenders ?? [],
             hiddenSections: Set((file.hiddenSections ?? []).compactMap(Section.init(rawValue:))),
-            taskFields: file.taskFields ?? []
+            taskFields: file.taskFields ?? [],
+            legacyTreeMigrated: file.legacyTreeMigrated ?? false
         )
     }
 
@@ -491,7 +497,7 @@ public final class FileDeskStore: DeskStoring {
     private func card(from parsed: DeskMarkdown.Document, file: String) throws -> WorkCard {
         try parsed.rejectUnknown(
             file: file,
-            allowed: ["id", "order", "column", "quadrant", "who", "comments", "closed", "branches", "mail", "letters", "notes", "artifacts", "fieldDefinitions", "customFields"]
+            allowed: ["id", "order", "column", "quadrant", "parent", "who", "comments", "closed", "branches", "mail", "letters", "notes", "artifacts", "fieldDefinitions", "customFields"]
         )
         let id = try parsed.require("id", file: file)
         try validateID(id, file: file)
@@ -507,6 +513,18 @@ public final class FileDeskStore: DeskStoring {
             comments = try parsed.integer("comments", file: file)
             guard comments >= 0 else { throw DeskDataError("\(file): comments меньше нуля") }
         }
+        var parentID: String?
+        if let rawParent = parsed.values["parent"] {
+            let value = rawParent.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty {
+                do {
+                    try validateID(value, file: file)
+                } catch {
+                    throw DeskDataError("\(file): parent не годится для идентификатора")
+                }
+                parentID = value
+            }
+        }
         let who = parsed.values["who"].flatMap { $0.isEmpty ? nil : $0 }
         let closed = try parsed.values["closed"].map { try closedDay($0, file: file) }
         let branches = try branches(from: parsed, file: file)
@@ -521,6 +539,7 @@ public final class FileDeskStore: DeskStoring {
             title: parsed.title,
             column: column,
             quadrant: quadrant,
+            parentID: parentID,
             who: who,
             comments: comments,
             description: description,
@@ -821,6 +840,9 @@ public final class FileDeskStore: DeskStoring {
             "column: \(card.column.rawValue)",
             "quadrant: \(card.quadrant)",
         ]
+        if let parentID = card.parentID {
+            lines.append("parent: \(DeskMarkdown.scalar(parentID))")
+        }
         if let who = card.who {
             lines.append("who: \(DeskMarkdown.scalar(who))")
         }
@@ -935,7 +957,8 @@ public final class FileDeskStore: DeskStoring {
             mailMailboxOrder: settings.mailMailboxOrder.isEmpty ? nil : settings.mailMailboxOrder,
             mailCollapsedAccounts: settings.mailCollapsedAccounts.isEmpty ? nil : settings.mailCollapsedAccounts,
             mailFavoriteMailboxes: settings.mailFavoriteMailboxes.isEmpty ? nil : settings.mailFavoriteMailboxes,
-            mailBlockedSenders: settings.mailBlockedSenders.isEmpty ? nil : settings.mailBlockedSenders
+            mailBlockedSenders: settings.mailBlockedSenders.isEmpty ? nil : settings.mailBlockedSenders,
+            legacyTreeMigrated: settings.legacyTreeMigrated ? true : nil
         )
     }
 
@@ -992,6 +1015,7 @@ private struct SettingsFile: Codable {
     var mailCollapsedAccounts: [String]?
     var mailFavoriteMailboxes: [String]?
     var mailBlockedSenders: [String]?
+    var legacyTreeMigrated: Bool?
 }
 
 private struct TreeFile: Codable {
