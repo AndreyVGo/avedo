@@ -8,6 +8,8 @@ struct AnalyticsFactsCache {
     let contractsVersion: Int
     let artifacts: ArtifactsMap
     let taskFields: [TaskFieldDefinition]
+    let calendarDays: [Date: CalendarDay]
+    let reminders: RemindersListSnapshot?
     let facts: AnalyticsFacts
 }
 
@@ -20,6 +22,8 @@ public enum AnalyticsFactsBuilder {
         people: [Person],
         artifacts: ArtifactsMap,
         taskFields: [TaskFieldDefinition],
+        calendarDays: [Date: CalendarDay] = [:],
+        reminders: RemindersListSnapshot? = nil,
         calendar: Calendar = .current
     ) -> AnalyticsFacts {
         AnalyticsFacts(
@@ -27,7 +31,9 @@ public enum AnalyticsFactsBuilder {
             projects: projectRecords(projects, companies: companies, people: people),
             companies: companyRecords(companies, people: people, contracts: projects),
             people: personRecords(people, companies: companies),
-            artifacts: artifactRecords(artifacts, calendar: calendar)
+            artifacts: artifactRecords(artifacts, calendar: calendar),
+            calendarEvents: calendarEventRecords(calendarDays, calendar: calendar),
+            reminders: reminderRecords(reminders)
         )
     }
 
@@ -302,6 +308,84 @@ public enum AnalyticsFactsBuilder {
             }
     }
 
+    // MARK: - Календарь
+
+    /// События уже загруженных дней календаря. Дни идут в порядке даты, повтор
+    /// одного события в разных днях схлопывается по `DeskEvent.id`.
+    /// Ничего не загружает: пустой кэш дней даёт пустой набор.
+    public static func calendarEventRecords(
+        _ days: [Date: CalendarDay],
+        calendar: Calendar = .current
+    ) -> [AnalyticsRecord] {
+        var seen = Set<String>()
+        var events: [DeskEvent] = []
+        for day in days.keys.sorted() {
+            for event in days[day]?.events ?? [] where seen.insert(event.id).inserted {
+                events.append(event)
+            }
+        }
+        return events.map { event in
+            var values: [String: AnalyticsValue] = [:]
+
+            values["id"] = .text(event.id)
+            putText(event.title, for: "title", into: &values)
+            let calendarID = event.calendarID.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !calendarID.isEmpty {
+                let calendarTitle = event.calendarTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                values["calendar"] = .reference(
+                    id: calendarID,
+                    title: calendarTitle.isEmpty ? calendarID : calendarTitle
+                )
+            }
+            values["starts"] = .date(AnalyticsDate(date: event.starts, calendar: calendar))
+            values["ends"] = .date(AnalyticsDate(date: event.ends, calendar: calendar))
+            values["allDay"] = .bool(event.allDay)
+            // Часы считаются только у встреч со временем: у события «весь день»
+            // длительность не отражает занятость, поэтому значение пустое.
+            if !event.allDay, let hours = eventHours(event) {
+                values["hours"] = .number(hours)
+            }
+
+            return AnalyticsRecord(id: event.id, values: values)
+        }
+    }
+
+    static func eventHours(_ event: DeskEvent) -> Double? {
+        let seconds = event.ends.timeIntervalSince(event.starts)
+        guard seconds.isFinite, seconds > 0 else { return nil }
+        return seconds / 3600
+    }
+
+    // MARK: - Напоминания
+
+    /// Напоминания из последнего прочитанного списка «Avedo».
+    /// Записей без идентификатора и повторов по идентификатору нет.
+    /// Сроков и дат в модели напоминания нет, поэтому полей срока здесь тоже нет.
+    public static func reminderRecords(_ snapshot: RemindersListSnapshot?) -> [AnalyticsRecord] {
+        guard let snapshot else { return [] }
+        var seen = Set<String>()
+        var records: [AnalyticsRecord] = []
+        records.reserveCapacity(snapshot.reminders.count)
+        for reminder in snapshot.reminders {
+            let identifier = reminder.identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !identifier.isEmpty, seen.insert(identifier).inserted else { continue }
+
+            var values: [String: AnalyticsValue] = [:]
+            values["id"] = .text(identifier)
+            putText(reminder.title, for: "title", into: &values)
+            putText(reminder.notes, for: "notes", into: &values)
+            values["completed"] = .bool(reminder.completed)
+            let priority = RemindersPriority.normalized(reminder.priority)
+            values["priority"] = .reference(
+                id: "\(priority)",
+                title: AnalyticsCatalog.reminderPriorityTitle(priority)
+            )
+
+            records.append(AnalyticsRecord(id: identifier, values: values))
+        }
+        return records
+    }
+
     private static func putText(
         _ raw: String?,
         for key: String,
@@ -318,7 +402,9 @@ public enum AnalyticsFactsBuilder {
 
 extension DeskModel {
     /// Факты по всем локальным источникам. Кэш обновляется по версиям данных:
-    /// карточки, контакты, компании, проекты, реестр артефактов и поля задач.
+    /// карточки, контакты, компании, проекты, реестр артефактов, поля задач,
+    /// уже загруженные дни календаря и снимок напоминаний.
+    /// Загрузок не запускает: календарь и напоминания берутся из уже прочитанных данных.
     public var analyticsFacts: AnalyticsFacts {
         if let cache = analyticsFactsCache,
            cache.cardsVersion == cardsVersion,
@@ -326,7 +412,9 @@ extension DeskModel {
            cache.companiesVersion == companiesVersion,
            cache.contractsVersion == contractsVersion,
            cache.artifacts == artifactsMap,
-           cache.taskFields == taskFields {
+           cache.taskFields == taskFields,
+           cache.calendarDays == calendarDays,
+           cache.reminders == remindersSnapshot {
             return cache.facts
         }
         let facts = AnalyticsFactsBuilder.build(
@@ -335,7 +423,9 @@ extension DeskModel {
             companies: companies,
             people: people,
             artifacts: artifactsMap,
-            taskFields: taskFields
+            taskFields: taskFields,
+            calendarDays: calendarDays,
+            reminders: remindersSnapshot
         )
         analyticsFactsBuilds += 1
         analyticsFactsCache = AnalyticsFactsCache(
@@ -345,6 +435,8 @@ extension DeskModel {
             contractsVersion: contractsVersion,
             artifacts: artifactsMap,
             taskFields: taskFields,
+            calendarDays: calendarDays,
+            reminders: remindersSnapshot,
             facts: facts
         )
         return facts

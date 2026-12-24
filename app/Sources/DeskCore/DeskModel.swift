@@ -186,6 +186,9 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var calendarLastLoaded: Date?
     /// Идёт проверка доступа и чтение: раздел показывает «Проверяю календарь…».
     @Published public internal(set) var calendarChecking = false
+    /// Уже прочитанные дни календаря: снимки из раздела «Календарь» и плана дня.
+    /// Статистика читает их как есть и ничего не загружает.
+    @Published public internal(set) var calendarDays: [Date: CalendarDay] = [:]
     @Published public internal(set) var planEvents: [DeskEvent] = [] { didSet { planEventsVersion += 1 } }
 
     public internal(set) var planDay: Date?
@@ -258,6 +261,9 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var semanticNotice: String?
     @Published public internal(set) var semanticMailIDs: Set<String> = []
     @Published public internal(set) var remindersStatus = RemindersStatus.idle
+    /// Последний прочитанный список «Avedo» из «Напоминаний»; `nil` — ещё не читался.
+    /// Статистика читает его как есть и не запрашивает доступ.
+    @Published public internal(set) var remindersSnapshot: RemindersListSnapshot?
     @Published public internal(set) var remindersNotice: String?
     @Published public internal(set) var remindersSyncing = false
     @Published public internal(set) var remindersOutcome: RemindersSyncOutcome?

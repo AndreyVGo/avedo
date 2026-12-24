@@ -853,19 +853,27 @@ public struct AnalyticsFacts: Equatable, Sendable {
     public var companies: [AnalyticsRecord]
     public var people: [AnalyticsRecord]
     public var artifacts: [AnalyticsRecord]
+    /// События из уже загруженных дней календаря.
+    public var calendarEvents: [AnalyticsRecord]
+    /// Снимок списка «Напоминаний», прочитанный синхронизацией.
+    public var reminders: [AnalyticsRecord]
 
     public init(
         tasks: [AnalyticsRecord] = [],
         projects: [AnalyticsRecord] = [],
         companies: [AnalyticsRecord] = [],
         people: [AnalyticsRecord] = [],
-        artifacts: [AnalyticsRecord] = []
+        artifacts: [AnalyticsRecord] = [],
+        calendarEvents: [AnalyticsRecord] = [],
+        reminders: [AnalyticsRecord] = []
     ) {
         self.tasks = tasks
         self.projects = projects
         self.companies = companies
         self.people = people
         self.artifacts = artifacts
+        self.calendarEvents = calendarEvents
+        self.reminders = reminders
     }
 
     public static let empty = AnalyticsFacts()
@@ -877,6 +885,8 @@ public struct AnalyticsFacts: Equatable, Sendable {
         case AnalyticsSourceID.companies: companies
         case AnalyticsSourceID.people: people
         case AnalyticsSourceID.artifacts: artifacts
+        case AnalyticsSourceID.calendarEvents: calendarEvents
+        case AnalyticsSourceID.reminders: reminders
         default: nil
         }
     }
@@ -888,6 +898,8 @@ public struct AnalyticsFacts: Equatable, Sendable {
             AnalyticsSourceID.companies,
             AnalyticsSourceID.people,
             AnalyticsSourceID.artifacts,
+            AnalyticsSourceID.calendarEvents,
+            AnalyticsSourceID.reminders,
         ]
     }
 }

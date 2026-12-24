@@ -39,6 +39,7 @@ extension DeskModel {
                 self.planEvents = []
                 return
             }
+            self.rememberCalendarDays(pictures)
             let todayEvents = pictures[today]?.events ?? []
             if !tasks.isEmpty || !todayEvents.isEmpty {
                 self.planDay = today
@@ -186,6 +187,7 @@ extension DeskModel {
     private func applyCalendarLoad(_ result: CalendarLoadResult, day: Date) {
         switch result {
         case .days(let pictures):
+            rememberCalendarDays(pictures)
             guard let picture = pictures[day] else {
                 calendarIssue = .failed("")
                 if case .connected = calendarLink {} else {
@@ -207,6 +209,24 @@ extension DeskModel {
                 calendarLink = .notConnected
                 return
             }
+        }
+    }
+
+    /// Запоминает уже прочитанные дни для статистики: снимок дня по его началу.
+    /// Сама по себе ничего не читает и приложение не запускает.
+    func rememberCalendarDays(_ pictures: [Date: CalendarDay]) {
+        guard !pictures.isEmpty else { return }
+        let calendar = Calendar.current
+        var next = calendarDays
+        var changed = false
+        for (day, picture) in pictures {
+            let key = calendar.startOfDay(for: day)
+            guard next[key] != picture else { continue }
+            next[key] = picture
+            changed = true
+        }
+        if changed {
+            calendarDays = next
         }
     }
 

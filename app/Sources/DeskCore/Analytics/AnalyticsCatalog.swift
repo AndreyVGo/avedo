@@ -8,6 +8,8 @@ public enum AnalyticsSourceID {
     public static let companies = "companies"
     public static let people = "people"
     public static let artifacts = "artifacts"
+    public static let calendarEvents = "calendarEvents"
+    public static let reminders = "reminders"
 }
 
 // MARK: - Дескрипторы каталога
@@ -114,7 +116,15 @@ public enum AnalyticsCatalog {
 
     /// Источники без пользовательских полей задач.
     public static var baseSources: [AnalyticsSourceDescriptor] {
-        [tasksSource, projectsSource, companiesSource, peopleSource, artifactsSource]
+        [
+            tasksSource,
+            projectsSource,
+            companiesSource,
+            peopleSource,
+            artifactsSource,
+            calendarEventsSource,
+            remindersSource,
+        ]
     }
 
     /// Полный реестр: встроенные источники и динамические поля задач.
@@ -342,6 +352,69 @@ public enum AnalyticsCatalog {
                 AnalyticsFieldDescriptor(id: "modified", title: deskLocalized("Изменён"), type: .date),
             ]
         )
+    }
+
+    private static var calendarEventsSource: AnalyticsSourceDescriptor {
+        AnalyticsSourceDescriptor(
+            id: AnalyticsSourceID.calendarEvents,
+            title: deskLocalized("Календарь"),
+            fields: [
+                AnalyticsFieldDescriptor(id: "id", title: deskLocalized("ID"), type: .text),
+                AnalyticsFieldDescriptor(id: "title", title: deskLocalized("Название"), type: .text),
+                AnalyticsFieldDescriptor(id: "calendar", title: deskLocalized("Календарь"), type: .reference),
+                AnalyticsFieldDescriptor(id: "starts", title: deskLocalized("Начало"), type: .date),
+                AnalyticsFieldDescriptor(id: "ends", title: deskLocalized("Конец"), type: .date),
+                AnalyticsFieldDescriptor(id: "allDay", title: deskLocalized("Весь день"), type: .bool),
+                AnalyticsFieldDescriptor(
+                    id: "hours",
+                    title: deskLocalized("Часы"),
+                    type: .number,
+                    unit: deskLocalized("ч")
+                ),
+            ]
+        )
+    }
+
+    private static var remindersSource: AnalyticsSourceDescriptor {
+        AnalyticsSourceDescriptor(
+            id: AnalyticsSourceID.reminders,
+            title: deskLocalized("Напоминания"),
+            fields: [
+                AnalyticsFieldDescriptor(id: "id", title: deskLocalized("ID"), type: .text),
+                AnalyticsFieldDescriptor(id: "title", title: deskLocalized("Название"), type: .text),
+                AnalyticsFieldDescriptor(id: "notes", title: deskLocalized("Заметки"), type: .text),
+                AnalyticsFieldDescriptor(id: "completed", title: deskLocalized("Выполнено"), type: .bool),
+                AnalyticsFieldDescriptor(
+                    id: "priority",
+                    title: deskLocalized("Приоритет"),
+                    type: .choice,
+                    options: reminderPriorityOptions
+                ),
+            ]
+        )
+    }
+
+    // MARK: - Приоритет напоминаний
+
+    /// Варианты приоритета напоминания в порядке срочности: высокий, средний, низкий, нет.
+    /// Значения совпадают с `RemindersPriority`.
+    public static var reminderPriorityOptions: [AnalyticsChoiceOption] {
+        [
+            AnalyticsChoiceOption(value: "\(RemindersPriority.high)", title: reminderPriorityTitle(RemindersPriority.high)),
+            AnalyticsChoiceOption(value: "\(RemindersPriority.medium)", title: reminderPriorityTitle(RemindersPriority.medium)),
+            AnalyticsChoiceOption(value: "\(RemindersPriority.low)", title: reminderPriorityTitle(RemindersPriority.low)),
+            AnalyticsChoiceOption(value: "\(RemindersPriority.none)", title: reminderPriorityTitle(RemindersPriority.none)),
+        ]
+    }
+
+    /// Подпись нормализованного приоритета напоминания.
+    public static func reminderPriorityTitle(_ priority: Int) -> String {
+        switch RemindersPriority.normalized(priority) {
+        case RemindersPriority.high: deskLocalized("Высокий")
+        case RemindersPriority.medium: deskLocalized("Средний")
+        case RemindersPriority.low: deskLocalized("Низкий")
+        default: deskLocalized("Нет")
+        }
     }
 
     // MARK: - Проверка каталога

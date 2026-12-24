@@ -306,6 +306,8 @@ extension DeskModel {
                 self.drainRemindersPendingSync()
             case .loaded(let snapshot):
                 self.remindersAccessRefused = false
+                // Снимок уже прочитан синхронизацией: статистика берёт его как есть.
+                self.remindersSnapshot = snapshot
                 self.runRemindersSync(
                     store: store,
                     snapshot: snapshot,

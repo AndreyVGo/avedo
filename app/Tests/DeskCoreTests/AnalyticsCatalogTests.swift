@@ -3,7 +3,7 @@ import Testing
 @testable import DeskCore
 
 struct AnalyticsCatalogTests {
-    @Test func catalogHasFiveSourcesWithUniqueFields() {
+    @Test func catalogHasSevenSourcesWithUniqueFields() {
         let sources = AnalyticsCatalog.sources()
         #expect(sources.map(\.id) == [
             AnalyticsSourceID.tasks,
@@ -11,6 +11,8 @@ struct AnalyticsCatalogTests {
             AnalyticsSourceID.companies,
             AnalyticsSourceID.people,
             AnalyticsSourceID.artifacts,
+            AnalyticsSourceID.calendarEvents,
+            AnalyticsSourceID.reminders,
         ])
         #expect(AnalyticsCatalog.validationProblems().isEmpty)
         for source in sources {
@@ -124,6 +126,40 @@ struct AnalyticsCatalogTests {
         ])
         #expect(problems.contains { $0.contains("Нет вариантов выбора") })
         #expect(problems.contains { $0.contains("Повтор пользовательского поля") })
+    }
+
+    @Test func calendarSourceDescribesLoadedEvents() {
+        let source = AnalyticsCatalog.source(AnalyticsSourceID.calendarEvents)
+        #expect(source?.title == "Календарь")
+        #expect(source?.fields.map(\.id) == ["id", "title", "calendar", "starts", "ends", "allDay", "hours"])
+        #expect(source?.field("title")?.type == .text)
+        #expect(source?.field("calendar")?.type == .reference)
+        #expect(source?.field("starts")?.type == .date)
+        #expect(source?.field("starts")?.operators.contains(.thisMonth) == true)
+        #expect(source?.field("ends")?.type == .date)
+        #expect(source?.field("allDay")?.type == .bool)
+        #expect(source?.field("allDay")?.operators == [.isTrue, .isFalse])
+        #expect(source?.field("hours")?.type == .number)
+        #expect(source?.field("hours")?.format == .number)
+        #expect(source?.field("hours")?.unit == "ч")
+        #expect(source?.field("hours")?.measures.contains(.sum) == true)
+        #expect(source?.field("hours")?.measures.contains(.average) == true)
+    }
+
+    @Test func remindersSourceDescribesMirrorWithoutDueDates() {
+        let source = AnalyticsCatalog.source(AnalyticsSourceID.reminders)
+        #expect(source?.title == "Напоминания")
+        #expect(source?.fields.map(\.id) == ["id", "title", "notes", "completed", "priority"])
+        #expect(source?.field("completed")?.type == .bool)
+        #expect(source?.field("completed")?.measures == [.count, .share])
+        #expect(source?.field("priority")?.type == .choice)
+        #expect(source?.field("priority")?.options.map(\.value) == ["1", "5", "9", "0"])
+        #expect(source?.field("priority")?.options.map(\.title) == ["Высокий", "Средний", "Низкий", "Нет"])
+        #expect(source?.field("priority")?.operators.contains(.inList) == true)
+        // Модель напоминания не хранит сроков: в каталоге их нет.
+        for id in ["due", "dueDate", "start", "remindAt", "list"] {
+            #expect(source?.field(id) == nil, "не должно быть поля \(id)")
+        }
     }
 
     @Test func unknownSourceAndFieldAreSafe() {

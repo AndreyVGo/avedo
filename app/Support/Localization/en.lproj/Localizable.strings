@@ -1041,3 +1041,13 @@
 "Нет данных для индексации." = "Nothing to index.";
 "Сервис вернул неверное число векторов" = "The service returned the wrong number of vectors";
 "Размерность вектора изменилась: %d → %d" = "Vector dimension changed: %d → %d";
+"Напоминания" = "Reminders";
+"Приоритет" = "Priority";
+"Выполнено" = "Completed";
+"Высокий" = "High";
+"Средний" = "Medium";
+"Низкий" = "Low";
+"Начало" = "Start";
+"Конец" = "End";
+"Часы" = "Hours";
+"ч" = "h";

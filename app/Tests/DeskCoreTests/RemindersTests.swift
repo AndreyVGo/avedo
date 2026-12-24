@@ -809,6 +809,10 @@ struct RemindersTests {
         #expect(try Data(contentsOf: mapURL) == mapData)
         #expect(model.remindersNotice == "Всё уже синхронизировано.")
         #expect(store.fullSaves == 0)
+
+        // Последний прочитанный список сохранён для статистики: это данные,
+        // которые синхронизация и так получила, без дополнительного чтения.
+        #expect(model.remindersSnapshot?.reminders.count == 2)
     }
 
     @Test func deskChangesAreWrittenToReminders() throws {
