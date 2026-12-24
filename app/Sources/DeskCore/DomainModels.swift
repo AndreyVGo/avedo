@@ -40,7 +40,7 @@ public enum Section: String, CaseIterable, Identifiable, Sendable {
         case .contracts: deskLocalized("Проекты, договоры и вложенные документы")
         case .companies: deskLocalized("Организации, заказчики и подрядчики")
         case .people: deskLocalized("Люди, контакты и сотрудники компаний")
-        case .analytics: deskLocalized("Статистика, ставки, часы и расчёты")
+        case .analytics: deskLocalized("Отчёты по данным стола")
         case .setup: deskLocalized("Разделы, интеграции, уведомления и данные")
         case .calendar: deskLocalized("События из календаря macOS и подключённых аккаунтов")
         case .mail: deskLocalized("Письма из почтовых аккаунтов")

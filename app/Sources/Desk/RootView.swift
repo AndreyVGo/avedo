@@ -294,8 +294,10 @@ struct RootView: View {
                 .font(.system(size: 34, weight: .bold))
                 .foregroundStyle(.primary)
                 .accessibilityIdentifier("section-title")
-            Text(WindowCounts.phrase(count))
-                .foregroundStyle(.secondary)
+            if section != .analytics {
+                Text(WindowCounts.phrase(count))
+                    .foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, DeskSpacing.page)
@@ -326,22 +328,10 @@ struct RootView: View {
             .padding(.top, 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .analytics:
-            ScrollView {
-                VStack(alignment: .leading, spacing: DeskSpacing.section) {
-                    SearchHits(model: model)
-                    HStack {
-                        Button("Пересчитать") {
-                            model.applyMoney()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("apply-money")
-                        Spacer()
-                    }
-                    AnalyticsView(model: model)
-                }
+            DeskPlaceholder(title: "Пока пусто.")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(DeskSpacing.page)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
+                .accessibilityIdentifier("statistics-empty")
         case .contracts:
             ContractsView(model: model)
         case .companies:

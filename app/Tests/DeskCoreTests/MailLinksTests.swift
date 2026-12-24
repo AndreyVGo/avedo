@@ -262,7 +262,7 @@ struct MailLinksTests {
 
     // MARK: - Задача из письма
 
-    @Test func createTaskFromMailBuildsCardWithoutTouchingRates() throws {
+    @Test func createTaskFromMailKeepsTheRestOfTheDesk() throws {
         let (model, _) = makeModel()
         let letter = makeLetter(box: inbox(), messageID: "1", subject: "  Договор\nна подпись  ", rfcID: "deal@host")
 
@@ -282,9 +282,6 @@ struct MailLinksTests {
         #expect(model.place.taskLayout == .board)
         #expect(model.place.cardID == id)
         #expect(model.taskWindowID == id)
-        #expect(model.hours.isEmpty)
-        #expect(model.clientRate.isEmpty)
-        #expect(model.internalRate.isEmpty)
     }
 
     @Test func createTaskFromMailRejectsEmptySubject() {

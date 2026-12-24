@@ -31,9 +31,10 @@ struct StoreBootstrapTests {
         #expect(resolved.standardizedFileURL.path == defaultStore.standardizedFileURL.path)
 
         let manager = FileManager.default
-        for name in ["settings.json", "rates.json", "tree.json", "people.json", "companies.json", "contracts.json"] {
+        for name in ["settings.json", "tree.json", "people.json", "companies.json", "contracts.json"] {
             #expect(manager.fileExists(atPath: defaultStore.appendingPathComponent(name).path))
         }
+        #expect(!manager.fileExists(atPath: defaultStore.appendingPathComponent("rates.json").path))
         var isDirectory: ObjCBool = false
         #expect(manager.fileExists(atPath: defaultStore.appendingPathComponent("tasks").path, isDirectory: &isDirectory))
         #expect(isDirectory.boolValue)
@@ -47,22 +48,18 @@ struct StoreBootstrapTests {
         #expect(loaded.people.isEmpty)
         #expect(loaded.companies.isEmpty)
         #expect(loaded.contracts.isEmpty)
-        #expect(loaded.rates == Rates(hours: "", client: "", internalRate: ""))
         #expect(loaded.settings.place.section == .today)
         #expect(loaded.settings.place.taskLayout == .board)
 
         let model = DeskModel.opening(store: FileDeskStore(directory: resolved))
         #expect(model.storageNote == nil)
         #expect(model.cards.isEmpty)
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
     }
 
     @Test func bootstrapDoesNotOverwriteExistingFiles() throws {
         let folder = try makeFolder("bootstrap-keep")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let settings = #"{"expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showMoney":true,"showProject":true,"taskLayout":"matrix"}"#
+        let settings = #"{"expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showProject":true,"taskLayout":"matrix"}"#
         try Data(settings.utf8).write(to: folder.appendingPathComponent("settings.json"))
         try FileManager.default.createDirectory(
             at: folder.appendingPathComponent("tasks"),
@@ -83,7 +80,7 @@ struct StoreBootstrapTests {
         #expect(created)
         let saved = try String(contentsOf: folder.appendingPathComponent("settings.json"), encoding: .utf8)
         #expect(saved == settings)
-        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("rates.json").path))
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("rates.json").path))
 
         let loaded = try FileDeskStore(directory: folder).load()
         #expect(loaded.settings.place.section == .tasks)

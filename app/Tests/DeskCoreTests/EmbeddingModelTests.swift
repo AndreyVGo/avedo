@@ -20,9 +20,6 @@ struct EmbeddingModelTests {
         #expect(model.embeddingProvider == .api)
         #expect(model.embeddingName == "")
         #expect(model.embeddingChoice.isDefault)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
 
         model.embeddingProvider = .ollama
         model.embeddingName = "nomic-embed-text"
@@ -47,8 +44,5 @@ struct EmbeddingModelTests {
         #expect(back.place.cardID == card)
         #expect(back.agentSession == nil)
         #expect(back.commands.map(\.id) == ["probe"])
-        #expect(back.costLine.value == Money.notCalculated)
-        #expect(back.hoursLine.value == Money.notCalculated)
-        #expect(back.marginLine.value == Money.notCalculated)
     }
 }

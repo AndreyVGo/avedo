@@ -24,8 +24,6 @@ struct TreeEditTests {
         #expect(again.node(child)?.name == "Новая")
         #expect(again.structuralParent(of: root) == nil)
         #expect(again.node(root)?.kind == .task)
-        #expect(again.costLine.value == Money.notCalculated)
-        #expect(again.hoursLine.value == Money.notCalculated)
     }
 
     @Test func blankNameDoesNotWriteTheTree() throws {

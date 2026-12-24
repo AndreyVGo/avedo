@@ -21,8 +21,6 @@ struct MailTaskTests {
         #expect(card.mail == [TaskMail(id: "D-9", title: "Тема письма")])
         #expect(model.boardCards(in: .new).contains { $0.id == id })
         #expect(model.taskWindowID == id)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
         try await waitUntil { model.channelText?.text == body }
         let file = try String(contentsOf: folder.appendingPathComponent("tasks/\(id).md"), encoding: .utf8)
         #expect(file.contains("Тема письма"))

@@ -77,39 +77,19 @@ struct MemoryModelTests {
         #expect(memory.writes[0] == memory.writes[1])
         #expect(model.memoryStatus == MemoryCopy.saved)
         #expect(model.cards == snapshot.cards)
-        #expect(model.costLine.value == Money.notCalculated)
     }
 
-    @Test func emptyAnalyticsRemembersThatItIsNotCalculated() throws {
+    @Test func emptyStatisticsRemembersOnlyTheState() throws {
         let memory = RecordingMemory()
         let model = DeskModel(snapshot: .empty, store: nil)
         model.use(memory)
         model.show(section: .analytics)
         model.remember()
         let draft = try #require(memory.writes.first)
-        #expect(draft.title == "Аналитика")
-        #expect(draft.body.contains("не рассчитано"))
+        #expect(draft.title == "Статистика")
+        #expect(draft.body.contains("пока пусто"))
         #expect(!draft.body.contains("₽"))
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
-    }
-
-    @Test func filledAnalyticsDoesNotCopyTheNumbers() {
-        let memory = RecordingMemory()
-        let model = DeskModel(snapshot: .empty, store: nil)
-        model.use(memory)
-        model.hoursDraft = "48"
-        model.clientDraft = "7500"
-        model.internalDraft = "3000"
-        model.applyMoney()
-        model.show(section: .analytics)
-        model.remember()
-        let body = memory.writes.first?.body ?? ""
-        #expect(!body.contains("48"))
-        #expect(!body.contains("7500"))
-        #expect(!body.contains("3000"))
-        #expect(body.contains("вписаны"))
+        #expect(!draft.body.contains { $0.isNumber })
     }
 
     @Test func aTreeNodeAndAnEmptyPlaceDoNotWrite() {

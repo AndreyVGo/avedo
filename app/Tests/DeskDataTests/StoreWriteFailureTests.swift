@@ -173,7 +173,7 @@ struct StoreWriteFailureTests {
         try Data(emptyRates.utf8).write(to: folder.appendingPathComponent("rates.json"))
         try Data(#"{"nodes":[]}"#.utf8).write(to: folder.appendingPathComponent("tree.json"))
         let minimal = """
-        {"expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showMoney":true,"showProject":true,"taskLayout":"board"}
+        {"expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showProject":true,"taskLayout":"board"}
         """
         try Data(minimal.utf8).write(to: folder.appendingPathComponent("settings.json"))
 
@@ -192,14 +192,13 @@ struct StoreWriteFailureTests {
         #expect(loaded.settings.mailBlockedSenders.isEmpty)
         #expect(loaded.settings.showClosed == false)
         #expect(loaded.settings.showManage == true)
-        #expect(loaded.settings.showMoney == true)
         #expect(loaded.settings.showProject == true)
 
         try store.save(loaded)
         let object = try jsonObject(folder.appendingPathComponent("settings.json"))
         #expect(Set(object.keys) == [
             "commands", "expanded", "section", "showClosed", "showManage",
-            "showMoney", "showProject", "taskLayout",
+            "showProject", "taskLayout",
         ])
         #expect(object["selectedCommand"] == nil)
         #expect(object["apiKey"] == nil)
@@ -217,31 +216,31 @@ struct StoreWriteFailureTests {
         let settingsURL = folder.appendingPathComponent("settings.json")
 
         try Data("""
-        {"cardID":"T-1","commands":[],"expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showMoney":true,"showProject":true}
+        {"cardID":"T-1","commands":[],"expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showProject":true}
         """.utf8).write(to: settingsURL)
         var error = try #require(try deskError { try FileDeskStore(directory: folder).load() })
         #expect(error.description == "settings.json: поля не сходятся")
 
         try Data("""
-        {"cardID":"T-1","expanded":[],"section":"nowhere","showClosed":false,"showManage":true,"showMoney":true,"showProject":true,"taskLayout":"board"}
+        {"cardID":"T-1","expanded":[],"section":"nowhere","showClosed":false,"showManage":true,"showProject":true,"taskLayout":"board"}
         """.utf8).write(to: settingsURL)
         error = try #require(try deskError { try FileDeskStore(directory: folder).load() })
         #expect(error.description == "settings.json: неизвестный раздел nowhere")
 
         try Data("""
-        {"cardID":"T-1","expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showMoney":true,"showProject":true,"taskLayout":"grid"}
+        {"cardID":"T-1","expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showProject":true,"taskLayout":"grid"}
         """.utf8).write(to: settingsURL)
         error = try #require(try deskError { try FileDeskStore(directory: folder).load() })
         #expect(error.description == "settings.json: неизвестный вид grid")
 
         try Data("""
-        {"cardID":"1bad","expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showMoney":true,"showProject":true,"taskLayout":"board"}
+        {"cardID":"1bad","expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showProject":true,"taskLayout":"board"}
         """.utf8).write(to: settingsURL)
         error = try #require(try deskError { try FileDeskStore(directory: folder).load() })
         #expect(error.description == "settings.json: id не годится для имени файла")
 
         try Data("""
-        {"embeddingProvider":"fastembed","expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showMoney":true,"showProject":true,"taskLayout":"board"}
+        {"embeddingProvider":"fastembed","expanded":[],"section":"tasks","showClosed":false,"showManage":true,"showProject":true,"taskLayout":"board"}
         """.utf8).write(to: settingsURL)
         error = try #require(try deskError { try FileDeskStore(directory: folder).load() })
         #expect(error.description == "settings.json: неизвестная модель эмбеддингов fastembed")
@@ -250,7 +249,6 @@ struct StoreWriteFailureTests {
     @Test func brokenJSONFilesReportTheirName() throws {
         let missing: [(String, String)] = [
             ("settings.json", "нет файла settings.json"),
-            ("rates.json", "нет файла rates.json"),
             ("tree.json", "нет файла tree.json"),
         ]
         for (name, message) in missing {
@@ -264,7 +262,6 @@ struct StoreWriteFailureTests {
 
         let corrupt: [(String, String)] = [
             ("settings.json", "settings.json: поля не сходятся"),
-            ("rates.json", "rates.json: поля не сходятся"),
             ("tree.json", "tree.json: поля не сходятся"),
             ("people.json", "people.json: поля не сходятся"),
             ("companies.json", "companies.json: поля не сходятся"),

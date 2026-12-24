@@ -11,12 +11,6 @@ enum DeskSpacing {
     static let card: CGFloat = 12
 }
 
-private func column<Content: View>(_ title: String, count: Int, @ViewBuilder content: () -> Content) -> some View {
-    PanelBox(title: title, count: count) {
-        content()
-    }
-}
-
 struct TodayView: View {
     @ObservedObject var model: DeskModel
 
@@ -80,11 +74,6 @@ struct TodayView: View {
                                 .buttonStyle(.bordered)
                                 .accessibilityIdentifier("morning-connect-calendar")
                         }
-                        if disconnected.contains(where: { ["budgets", "unpaid", "unissued"].contains($0.id) }) {
-                            Button("Открыть аналитику") { model.show(section: .analytics) }
-                                .buttonStyle(.bordered)
-                                .accessibilityIdentifier("morning-connect-analytics")
-                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -118,12 +107,12 @@ struct TodayView: View {
 
     @ViewBuilder
     private var queues: some View {
-        let shown = model.showManage || model.showProject || model.showMoneySection
+        let shown = model.showManage || model.showProject
         if !shown {
             DeskPlaceholder(
                 title: "Очереди «Сегодня» скрыты.",
                 systemImage: "eye.slash",
-                message: "Включите управленческие, проектные или финансовые в настройке.",
+                message: "Включите управленческие или проектные в настройке.",
                 actionTitle: "Открыть настройку"
             ) {
                 model.show(section: .setup)
@@ -145,13 +134,6 @@ struct TodayView: View {
             }
             if model.showProject {
                 projectQueue
-            }
-            if model.showMoneySection {
-                queue(
-                    title: "Финансовые",
-                    note: "",
-                    decisions: model.todayDecisions(in: .money)
-                )
             }
         }
     }
@@ -521,8 +503,6 @@ struct SetupView: View {
                 Toggle("Управленческие решения", isOn: $model.showManage)
                     .toggleStyle(.checkbox)
                 Toggle("Проектные: вернувшиеся и квадрант 1", isOn: $model.showProject)
-                    .toggleStyle(.checkbox)
-                Toggle("Финансовые: ставка и баланс провайдера", isOn: $model.showMoneySection)
                     .toggleStyle(.checkbox)
                 Toggle("Показывать колонку «Закрыты» на доске", isOn: $model.showClosed)
                     .toggleStyle(.checkbox)
@@ -936,80 +916,5 @@ struct SetupView: View {
         shownCommandID = commandID
         let lines = model.commands.first { $0.id == commandID }?.arguments ?? []
         argumentText = lines.joined(separator: "\n")
-    }
-}
-
-struct AnalyticsView: View {
-    @ObservedObject var model: DeskModel
-
-    var body: some View {
-        let hoursLine = model.hoursLine
-        let costLine = model.costLine
-        let marginLine = model.marginLine
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                column("Сводка", count: WindowCounts.analyticsSummaryRows) {
-                    metric("Проект", value: "—", detail: "номер не подключён")
-                    metric("Факт, часы", value: hoursLine.value, detail: hoursLine.detail)
-                    metric("По ставкам проекта", value: costLine.value, detail: costLine.detail)
-                    metric("Разница ставок", value: marginLine.value, detail: marginLine.detail)
-                }
-                column("Ставка и часы", count: WindowCounts.analyticsRateRows) {
-                    rateField("Ставка заказчика", text: $model.clientDraft, prompt: "Заказчик, ₽/ч")
-                    rateField("Внутренняя ставка", text: $model.internalDraft, prompt: "Внутренняя, ₽/ч")
-                    rateField("Часы за период", text: $model.hoursDraft, prompt: "Часы за период")
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "circle")
-                            .foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Специалист")
-                            Text("Разработка · исполнитель")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                column("Эпики", count: WindowCounts.analyticsEpicRows) {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "circle")
-                            .foregroundStyle(.secondary)
-                        Text(costLine.value == Money.notCalculated
-                            ? "Ставка не задана, поэтому сумма по эпикам не рассчитана."
-                            : "Часы по эпикам не подтянуты: синхронизации нет. Сейчас виден только вписанный итог.")
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-        }
-    }
-
-    private func metric(_ caption: String, value: String, detail: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: value == Money.notCalculated || value == "—" ? "circle" : "checkmark.circle.fill")
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(caption)
-                    .foregroundStyle(.secondary)
-                Text(value)
-                    .font(.title3)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(caption): \(value). \(detail)")
-    }
-
-    private func rateField(_ label: String, text: Binding<String>, prompt: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "circle" : "checkmark.circle.fill")
-                .foregroundStyle(.secondary)
-            TextField(prompt, text: text)
-                .accessibilityLabel(label)
-        }
     }
 }

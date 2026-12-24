@@ -69,8 +69,6 @@ struct MailChatSearchTests {
         #expect(channel.recordedChoices().allSatisfy {
             $0 == EmbeddingChoice(provider: .ollama, name: "nomic-embed-text")
         })
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
     }
 
     @Test func sameWordFindsTheCardTheLetterAndTheChatAndAFailureKeepsTheCard() async throws {
@@ -95,7 +93,6 @@ struct MailChatSearchTests {
         await waitUntil { model.channelStatus != nil && model.channelHits.isEmpty }
         #expect(model.boardCards(in: .back).contains { $0.id == "T-203" })
         #expect(model.memoryHits.map(\.title) == ["Уведомлений в заметке"])
-        #expect(model.costLine.value == Money.notCalculated)
     }
 
     @Test func openingALetterKeepsThePlaceThePackageAndTheSettings() async throws {
@@ -132,7 +129,6 @@ struct MailChatSearchTests {
         #expect(!inbox.contains(marker))
         #expect(model.agentSession?.isRunning == true)
         #expect(store.saves == saves)
-        #expect(model.costLine.value == Money.notCalculated)
     }
 
     @Test func repeatedQueryDoesNotAskTheChannelAgain() async throws {

@@ -9,10 +9,10 @@ This file is for coding agents working on this repository. Read it before changi
 Avedo is a desktop app for a single user on macOS 13 Ventura or later (Apple Silicon, arm64). Main sections live in the sidebar and in the “Section” menu:
 
 - **Today** — a daily summary of upcoming tasks, mail, and calendar events.
-- **Tasks** — board, matrix, and tree (“Depo”) with due dates, comments, links to mail/notes/artifacts, closed tasks, and undoable history.
+- **Tasks** — board, matrix, and tree (“Depo”) with branches, comments, links to mail/notes/artifacts, closed tasks, and undoable history.
 - **Projects** — a hierarchy of projects (contracts), supplementary agreements, appendices, epics, and work items; artifacts and project participants with roles.
 - **Companies / Contacts** — local directories linked to projects and Apple Contacts; contacts sync through the Apple “Contacts” app.
-- **Analytics** — the section for rates, hours, and task amounts; empty rates or hours stay “not calculated”, never zero.
+- **Statistics** — currently an empty placeholder (“Nothing here.”); reports and dashboards are planned for the next stages.
 - **Calendar / Mail / Notes / Reminders** — system integrations with Calendar, Mail, Notes, and Reminders; Mail runs in the background without showing a window, and Calendar uses EventKit directly.
 - **Semantic search** — a hybrid index of notes, mail, and tasks. The index is built on user action and then refreshed in the background after initial setup.
 - **Artifacts** — references to files and folders in Finder, stored by reference.
@@ -53,7 +53,7 @@ Do not rely on a clean `.build` directory; SwiftPM incremental state can become 
 
 ## Data and privacy boundaries
 
-- Default store: `~/Library/Application Support/Avedo/Store`; override with `--store <path>` or `AVEDO_STORE_DIR`. Important files: `people.json`, `companies.json`, `contracts.json`, `settings.json`, `rates.json`, `tree.json`, `tasks/*.md`, `decisions/*.md`.
+- Default store: `~/Library/Application Support/Avedo/Store`; override with `--store <path>` or `AVEDO_STORE_DIR`. Important files: `people.json`, `companies.json`, `contracts.json`, `settings.json`, `tree.json`, `tasks/*.md`, `decisions/*.md`. A legacy `rates.json` is neither read nor written; leave it on disk untouched.
 - Local caches and service indexes (mail, notes, embeddings, contacts map, artifact map, reminders mapping) live beside the store in `~/Library/Application Support/Avedo`, outside the repository and outside the store directory.
 - The UI must not read or write store files directly. All persistence goes through `DeskModel` and `DeskData`/`FileDeskStore`; validate unique IDs and references when changing schemas.
 - Never commit user data, `data/`, `artifacts/`, `.env*`, keys, tokens, passwords, mail contents, or private notes. Do not read `.env` or credentials unless the user explicitly asks and the task requires it.
@@ -70,7 +70,7 @@ Do not rely on a clean `.build` directory; SwiftPM incremental state can become 
 - Preserve existing behavior unless the task changes it. Do not mix unrelated refactors with a feature or bug fix. Keep changes small and reviewable.
 - Keep the macOS 13 deployment target and arm64 build. Do not introduce dependencies or Xcode-only features that break `swift build` with Command Line Tools.
 - Use the existing error/status pattern for integrations: distinguish denied, not determined, no accounts/calendars, timeout, and failure with a concrete reason; preserve the last good display on failure where implemented. Do not collapse all failures into “not connected”.
-- Treat empty rate/hour values as “not calculated”; never silently default them to zero.
+- Keep the Statistics section honest: no invented counts or money figures.
 
 ## OpenSpec workflow
 

@@ -115,7 +115,6 @@ public final class DeskModel: ObservableObject {
     }
     @Published public var showManage: Bool { didSet { persistPlace() } }
     @Published public var showProject: Bool { didSet { persistPlace() } }
-    @Published public var showMoneySection: Bool { didSet { persistPlace() } }
     @Published public var showClosed: Bool { didSet { persistPlace() } }
     @Published public var hiddenSections: Set<Section> { didSet { persistPlace() } }
     @Published public var taskFields: [TaskFieldDefinition] { didSet { persistPlace() } }
@@ -151,12 +150,6 @@ public final class DeskModel: ObservableObject {
     public internal(set) var expandedVersion = 0
     @Published public var expanded: Set<String> { didSet { expandedVersion += 1 } }
     @Published public var answers: [String: String] { didSet { answersVersion += 1 } }
-    @Published public var hoursDraft: String
-    @Published public var clientDraft: String
-    @Published public var internalDraft: String
-    @Published public internal(set) var hours: String
-    @Published public internal(set) var clientRate: String
-    @Published public internal(set) var internalRate: String
     @Published public var commands: [AgentCommand] { didSet { persistPlace() } }
     @Published public var editingCommandID: String?
     @Published public var agentChoice = false
@@ -352,7 +345,6 @@ public final class DeskModel: ObservableObject {
     var responsiblePeopleCache: PeopleSliceCacheEntry?
     var responsibleNamesCache: NamesCacheEntry?
     var dayPlanCache: DayPlanCacheEntry?
-    var moneyDerivedCache: MoneyDerived?
     var cardsDerivedBuilds = 0
     var decisionsDerivedBuilds = 0
     var cardIndexBuilds = 0
@@ -370,7 +362,6 @@ public final class DeskModel: ObservableObject {
     var branchOptionsBuilds = 0
     var customerOptionsBuilds = 0
     var dayPlanBuilds = 0
-    var moneyDerivedBuilds = 0
     var calendarStore: (any CalendarStoring)? = nil
     var mailStore: (any MailStoring)? = nil
     var notesStore: (any NotesStoring)? = nil
@@ -383,6 +374,9 @@ public final class DeskModel: ObservableObject {
     var artifactsMapLoaded = false
     var artifactsSearchGeneration = 0
     var artifactSpaceCache: ArtifactSpaceCache?
+    var analyticsFactsCache: AnalyticsFactsCache?
+    /// Сколько раз строились факты аналитики; нужен тестам кэша.
+    var analyticsFactsBuilds = 0
     var remindersToken = 0
     /// Автосинхронизация по триггерам; ручной `syncReminders()` работает всегда.
     public var remindersAutoSyncEnabled = true
@@ -490,7 +484,6 @@ public final class DeskModel: ObservableObject {
         self.queryTextCache = ""
         self.showManage = snapshot.settings.showManage
         self.showProject = snapshot.settings.showProject
-        self.showMoneySection = snapshot.settings.showMoney
         self.showClosed = snapshot.settings.showClosed
         self.hiddenSections = snapshot.settings.hiddenSections
         self.taskFields = snapshot.settings.taskFields
@@ -502,12 +495,6 @@ public final class DeskModel: ObservableObject {
         self.contracts = snapshot.contracts
         self.expanded = snapshot.settings.expanded
         self.answers = snapshot.answers
-        self.hoursDraft = snapshot.rates.hours
-        self.clientDraft = snapshot.rates.client
-        self.internalDraft = snapshot.rates.internalRate
-        self.hours = snapshot.rates.hours
-        self.clientRate = snapshot.rates.client
-        self.internalRate = snapshot.rates.internalRate
         self.commands = snapshot.settings.commands
         self.embeddingProvider = snapshot.settings.embedding.provider
         self.embeddingName = snapshot.settings.embedding.name

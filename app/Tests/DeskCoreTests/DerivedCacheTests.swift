@@ -34,7 +34,7 @@ struct DerivedCacheTests {
         ]
         snapshot.decisions = [
             Decision(id: "D-1", group: .manage, kind: "Ответить", title: "Вопрос?", options: ["Да"]),
-            Decision(id: "D-2", group: .money, kind: "Ставка", title: "Деньги?", options: ["Да"], blocked: true),
+            Decision(id: "D-2", group: .money, kind: "Деньги", title: "Деньги?", options: ["Да"], blocked: true),
         ]
         snapshot.tree = [
             TreeNode(id: "p", kind: .project, name: "Проект", children: [
@@ -187,7 +187,7 @@ struct DerivedCacheTests {
 
         model.decisions = [
             Decision(id: "D-1", group: .manage, kind: "Ответить", title: "Вопрос?", options: ["Да"]),
-            Decision(id: "D-2", group: .money, kind: "Ставка", title: "Деньги?", options: ["Да"], blocked: true),
+            Decision(id: "D-2", group: .money, kind: "Деньги", title: "Деньги?", options: ["Да"], blocked: true),
             Decision(id: "D-9", group: .manage, kind: "Ответить", title: "Ещё?", options: ["Да"]),
         ]
         #expect(model.waiting.map(\.id) == ["T-1", "D-2", "D-9"])
@@ -418,30 +418,8 @@ struct DerivedCacheTests {
         #expect(fresh.contractIndexBuilds == 4)
     }
 
-    @Test func moneyDayPlanAndTaskWindowCachesInvalidate() {
+    @Test func dayPlanAndTaskWindowCachesInvalidate() {
         let model = DeskModel(snapshot: fixture(), store: nil)
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
-        #expect(model.moneyDerivedBuilds == 1)
-        _ = model.hoursLine
-        _ = model.costLine
-        _ = model.marginLine
-        #expect(model.moneyDerivedBuilds == 1)
-
-        model.hoursDraft = "10"
-        model.clientDraft = "3 500"
-        model.internalDraft = "2 000"
-        model.applyMoney()
-        #expect(model.hoursLine.value == "10 ч")
-        #expect(model.costLine.value.filter(\.isNumber) == "35000")
-        #expect(model.marginLine.value.filter(\.isNumber) == "15000")
-        #expect(model.moneyDerivedBuilds == 2)
-        _ = model.costLine
-        #expect(model.moneyDerivedBuilds == 2)
-        model.undo()
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.moneyDerivedBuilds == 3)
 
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let plan = model.dayPlan(now: now)

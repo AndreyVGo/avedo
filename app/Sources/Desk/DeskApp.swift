@@ -126,7 +126,7 @@ struct DeskApp: App {
                 Button("Отменить") { model.undo() }
                     .keyboardShortcut("z", modifiers: .command)
                     .disabled(!model.canUndo)
-                    .help("Вернуть прошлое изменение задач, дерева, людей или расчёта")
+                    .help("Вернуть прошлое изменение задач, дерева, людей или решения")
             }
             CommandGroup(after: .textEditing) {
                 Button("Выделить все") { model.selectAllVisible() }

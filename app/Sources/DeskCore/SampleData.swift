@@ -7,11 +7,9 @@ extension DeskSnapshot {
             decisions: SampleData.decisions,
             answers: [:],
             tree: SampleData.tree,
-            rates: Rates(hours: "", client: "", internalRate: ""),
             settings: DeskSettings(
                 showManage: true,
                 showProject: true,
-                showMoney: true,
                 showClosed: false,
                 place: Place(section: .today, taskLayout: .board, cardID: "T-203"),
                 expanded: ["desk", "PRJ-80", "PRJ-877", "PRJ-876"],
@@ -73,7 +71,6 @@ enum SampleData {
     static let decisions: [Decision] = [
         Decision(id: "PRJ-109", group: .manage, kind: "Ответить", title: "Историю задачи хранить с релиза 1 или восстанавливать на дату?", options: ["С релиза 1", "Восстанавливать на дату", "Решить после выкладки"]),
         Decision(id: "PRJ-31", group: .manage, kind: "Ответить", title: "Двухфакторный вход и выгрузка данных остаются бесплатными всегда?", options: ["Да, всегда бесплатно", "Только на время релиза 1"]),
-        Decision(id: "PRJ-1232", group: .money, kind: "Одобрить", title: "Считать деньги по ставке договора на дату списания?", options: ["Считать так", "Пока только часы, без денег"]),
         Decision(id: "PRJ-1557", group: .manage, kind: "Одобрить", title: "Сливать в чистой копии основной ветки, не останавливая очередь?", options: ["Да", "Останавливать очередь при конфликте"]),
         Decision(id: "PROV", group: .money, kind: "Деньги", title: "У провайдера пустой баланс. Сборку не возвращать в очередь, пока счёт пуст.", options: ["Оставить стоянку", "Пополню и напишу"], blocked: true),
     ]

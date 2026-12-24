@@ -191,7 +191,7 @@ struct ArtifactsLinksTests {
             snapshot: DeskSnapshot(
                 cards: [WorkCard(id: "T-1", title: "Задача", column: .new, quadrant: 1)],
                 decisions: [], answers: [:], tree: [],
-                rates: snapshot.rates, settings: snapshot.settings
+                settings: snapshot.settings
             ),
             store: nil
         )

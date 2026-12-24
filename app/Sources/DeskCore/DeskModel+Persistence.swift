@@ -38,11 +38,9 @@ extension DeskModel {
             decisions: decisions,
             answers: answers,
             tree: tree,
-            rates: Rates(hours: hours, client: clientRate, internalRate: internalRate),
             settings: DeskSettings(
                 showManage: showManage,
                 showProject: showProject,
-                showMoney: showMoneySection,
                 showClosed: showClosed,
                 place: place,
                 expanded: expanded,
@@ -151,7 +149,6 @@ extension DeskModel {
             && lhs.companies == rhs.companies
             && lhs.contracts == rhs.contracts
             && lhs.answers == rhs.answers
-            && lhs.rates == rhs.rates
     }
 
     private func rememberUndo(previous: DeskSnapshot, next: DeskSnapshot) {
@@ -162,7 +159,6 @@ extension DeskModel {
             || previous.companies != next.companies
             || previous.contracts != next.contracts
             || previous.answers != next.answers
-            || previous.rates != next.rates
         else { return }
         if undoGroupDepth > 0 {
             guard !undoGroupRecorded else { return }
@@ -185,9 +181,6 @@ extension DeskModel {
         if companies != entry.companies { companies = entry.companies }
         if contracts != entry.contracts { contracts = entry.contracts }
         if answers != entry.answers { answers = entry.answers }
-        if hours != entry.rates.hours { hours = entry.rates.hours }
-        if clientRate != entry.rates.client { clientRate = entry.rates.client }
-        if internalRate != entry.rates.internalRate { internalRate = entry.rates.internalRate }
         persist()
         isUndoing = false
         canUndo = !undoStack.isEmpty

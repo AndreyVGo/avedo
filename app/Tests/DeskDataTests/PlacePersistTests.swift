@@ -30,7 +30,7 @@ struct PlacePersistTests {
         #expect(untouchedAfter.keys.sorted() == untouchedBefore.keys.sorted())
         for name in [
             "tasks/T-203.md", "decisions/PRJ-109.md", "people.json", "companies.json",
-            "contracts.json", "tree.json", "rates.json",
+            "contracts.json", "tree.json",
         ] {
             #expect(untouchedBefore.keys.contains(name))
         }
@@ -84,7 +84,6 @@ struct PlacePersistTests {
         #expect(after["people.json"] == before["people.json"])
         #expect(after["companies.json"] == before["companies.json"])
         #expect(after["contracts.json"] == before["contracts.json"])
-        #expect(after["rates.json"] == before["rates.json"])
 
         let reloaded = try FileDeskStore(directory: folder).load()
         #expect(reloaded.cards.first { $0.id == "T-203" }?.column == .work)

@@ -151,19 +151,6 @@ struct DayPlanCacheEntry {
     let plan: DayPlan
 }
 
-struct MoneyRatesKey: Equatable {
-    let hours: String
-    let client: String
-    let internalRate: String
-}
-
-struct MoneyDerived {
-    let key: MoneyRatesKey
-    let hoursLine: MoneyLine
-    let costLine: MoneyLine
-    let marginLine: MoneyLine
-}
-
 extension DeskModel {
     func cardsDerived() -> CardsDerived {
         if let cached = cardsDerivedCache, cached.cardsVersion == cardsVersion, cached.query == queryText {
@@ -577,24 +564,5 @@ extension DeskModel {
         let names = responsiblePeople.map(\.name).filter { !$0.isEmpty && seen.insert($0).inserted }
         responsibleNamesCache = NamesCacheEntry(version: peopleVersion, names: names)
         return names
-    }
-
-    func moneyDerived() -> MoneyDerived {
-        let key = MoneyRatesKey(hours: hours, client: clientRate, internalRate: internalRate)
-        if let cached = moneyDerivedCache, cached.key == key {
-            return cached
-        }
-        moneyDerivedBuilds += 1
-        let parsedHours = Money.parse(hours)
-        let parsedClient = Money.parse(clientRate)
-        let parsedInternal = Money.parse(internalRate)
-        let derived = MoneyDerived(
-            key: key,
-            hoursLine: Money.hoursLine(parsedHours),
-            costLine: Money.cost(client: parsedClient, hours: parsedHours),
-            marginLine: Money.margin(client: parsedClient, internalRate: parsedInternal, hours: parsedHours)
-        )
-        moneyDerivedCache = derived
-        return derived
     }
 }

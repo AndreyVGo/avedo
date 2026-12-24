@@ -15,13 +15,11 @@ public enum LocalDay {
 public struct MorningChannel: Equatable, Sendable {
     public var connected: Bool
     public var titles: [String]
-    public var missingFigure: Bool
     public var emptyText: String
 
-    public init(connected: Bool, titles: [String] = [], missingFigure: Bool = false, emptyText: String) {
+    public init(connected: Bool, titles: [String] = [], emptyText: String) {
         self.connected = connected
         self.titles = titles
-        self.missingFigure = missingFigure
         self.emptyText = emptyText
     }
 
@@ -33,46 +31,33 @@ public struct MorningChannel: Equatable, Sendable {
 public struct MorningSources: Equatable, Sendable {
     public var mail: MorningChannel
     public var meetings: MorningChannel
-    public var budgets: MorningChannel
-    public var unpaid: MorningChannel
-    public var unissued: MorningChannel
     public var otherTitles: [String]
     public var otherConnected: Bool
 
     public init(
         mail: MorningChannel,
         meetings: MorningChannel,
-        budgets: MorningChannel,
-        unpaid: MorningChannel,
-        unissued: MorningChannel,
         otherTitles: [String] = [],
         otherConnected: Bool = false
     ) {
         self.mail = mail
         self.meetings = meetings
-        self.budgets = budgets
-        self.unpaid = unpaid
-        self.unissued = unissued
         self.otherTitles = otherTitles
         self.otherConnected = otherConnected
     }
 
     public static let disconnected = MorningSources(
         mail: .disconnected(emptyText: "на сегодня нет"),
-        meetings: .disconnected(emptyText: "на сегодня нет"),
-        budgets: .disconnected(emptyText: "на сегодня нет"),
-        unpaid: .disconnected(emptyText: "на сегодня нет"),
-        unissued: .disconnected(emptyText: "на сегодня нет")
+        meetings: .disconnected(emptyText: "на сегодня нет")
     )
 
     public var connectsExternal: Bool {
-        mail.connected || meetings.connected || budgets.connected || unpaid.connected || unissued.connected || otherConnected
+        mail.connected || meetings.connected || otherConnected
     }
 }
 
 public enum MorningBlockState: Equatable, Sendable {
     case disconnected
-    case notCalculated
     case empty(String)
     case facts([String])
 }
@@ -86,8 +71,6 @@ public struct MorningBlock: Equatable, Identifiable, Sendable {
         switch state {
         case .disconnected:
             deskLocalized("источник не подключён")
-        case .notCalculated:
-            deskLocalized("не рассчитано")
         case .empty(let text):
             text
         case .facts:
@@ -106,12 +89,8 @@ public enum MorningFeed {
         cards: [WorkCard],
         now: Date,
         calendar: Calendar,
-        sources: MorningSources = .disconnected,
-        ratesHours: String = "",
-        ratesClient: String = ""
+        sources: MorningSources = .disconnected
     ) -> [MorningBlock] {
-        _ = ratesHours
-        _ = ratesClient
         let yesterday = LocalDay.yesterday(of: now, calendar: calendar)
         let closed = cards
             .filter { $0.column == .done && $0.closed == yesterday }
@@ -124,9 +103,6 @@ public enum MorningFeed {
             channel("mail", "письма к ответу", sources.mail),
             channel("meetings", "встречи на сегодня", sources.meetings),
             block("priority", "приоритет на сегодня", priority.isEmpty ? .empty("на сегодня нет") : .facts(priority)),
-            channel("budgets", "бюджеты за отчётный период", sources.budgets),
-            channel("unpaid", "счета не оплачены", sources.unpaid),
-            channel("unissued", "счета не выставлены", sources.unissued),
         ]
         if sources.otherConnected {
             for (index, title) in sources.otherTitles.enumerated() where !title.isEmpty {
@@ -140,8 +116,6 @@ public enum MorningFeed {
         let state: MorningBlockState
         if !channel.connected {
             state = .disconnected
-        } else if channel.missingFigure {
-            state = .notCalculated
         } else if channel.titles.isEmpty {
             state = .empty(channel.emptyText)
         } else {

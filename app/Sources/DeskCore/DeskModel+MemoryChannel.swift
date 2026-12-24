@@ -152,22 +152,13 @@ extension DeskModel {
             if !package.onScreen.isEmpty {
                 lines.append("На экране: \(package.onScreen.joined(separator: ", "))")
             }
-            if package.place == "analytics",
-               hoursLine.value == Money.notCalculated
-                || costLine.value == Money.notCalculated
-                || marginLine.value == Money.notCalculated
-            {
-                lines.append("Сумма: \(Money.notCalculated)")
-            }
             let title: String
             if let packageTitle = package.title, !packageTitle.isEmpty {
                 title = packageTitle
-            } else if package.place == "analytics" {
-                title = "Аналитика"
             } else {
                 title = "Место"
             }
-            let slug = package.id ?? (package.place == "analytics" ? "analytics" : "mesto")
+            let slug = package.id ?? (package.place == "statistics" ? "statistics" : "mesto")
             return MemoryDraft(title: title, slug: slug, body: lines.joined(separator: "\n"))
         }
         return nil

@@ -60,7 +60,7 @@ enum JSONScalar {
 
 public enum AgentCopy {
     public static let taskAllowed = "только черновик"
-    public static let analyticsAllowed = "посчитать и показать, наружу не отправлять"
+    public static let statisticsAllowed = "показать состояние раздела, наружу не отправлять"
     public static let placeMissing = "Место не выбрано."
     public static let commandMissing = "Команда не выбрана."
     public static let launchFailed = "Не удалось запустить команду."

@@ -344,7 +344,7 @@ private final class PreviewMail: MailStoring {
 
     private let letters = [
         DeskLetter(id: MailIdentity.letter(mailboxID: inbox, messageID: "101"), mailboxID: inbox, messageID: "101", subject: "Про слово в договоре", sender: "ivan.petrov@example.com", received: Date(timeIntervalSince1970: 1_765_900_000), read: false, flagged: true),
-        DeskLetter(id: MailIdentity.letter(mailboxID: inbox, messageID: "102"), mailboxID: inbox, messageID: "102", subject: "Сверка часов за ноябрь", sender: "elena.smirnova@example.com", received: Date(timeIntervalSince1970: 1_765_800_000), read: true, flagged: false),
+        DeskLetter(id: MailIdentity.letter(mailboxID: inbox, messageID: "102"), mailboxID: inbox, messageID: "102", subject: "Сверка отчёта за ноябрь", sender: "elena.smirnova@example.com", received: Date(timeIntervalSince1970: 1_765_800_000), read: true, flagged: false),
         DeskLetter(id: MailIdentity.letter(mailboxID: inbox, messageID: "103"), mailboxID: inbox, messageID: "103", subject: "Re: Отчёт", sender: "office@client.example", received: Date(timeIntervalSince1970: 1_765_700_000), read: true, flagged: false),
     ]
 

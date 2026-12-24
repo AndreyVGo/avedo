@@ -71,33 +71,6 @@ struct DeskModelTests {
         #expect(model.place.cardID == "PRJ-109")
     }
 
-    @Test func emptyRateAndHoursStayUncalculated() {
-        let model = model()
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
-
-        model.hoursDraft = "10"
-        model.clientDraft = "3 500"
-        model.internalDraft = "2 000"
-        let card = model.place.cardID
-        model.applyMoney()
-
-        #expect(digits(model.costLine.value) == "35000")
-        #expect(digits(model.marginLine.value) == "15000")
-        #expect(model.hoursLine.value == "10 ч")
-        #expect(model.place.cardID == card)
-    }
-
-    @Test func partialMoneyDoesNotInventASum() {
-        let model = model()
-        model.hoursDraft = "8"
-        model.applyMoney()
-        #expect(model.hoursLine.value == "8 ч")
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
-    }
-
     @Test func searchFiltersTheBoardAndKeepsTheOpenCard() {
         let model = model()
         model.query = "T-200"
@@ -135,10 +108,6 @@ struct DeskModelTests {
         model.move("T-203", to: .work)
         model.setQuadrant("T-203", 2)
         model.answer("PRJ-109", "С релиза 1")
-        model.hoursDraft = "8"
-        model.clientDraft = ""
-        model.internalDraft = ""
-        model.applyMoney()
         model.show(section: .analytics)
         model.showClosed = true
 
@@ -147,9 +116,6 @@ struct DeskModelTests {
         #expect(again.card("T-203")?.quadrant == 2)
         #expect(again.answers["PRJ-109"] == "С релиза 1")
         #expect(!again.waiting.contains { $0.id == "PRJ-109" })
-        #expect(again.hoursLine.value == "8 ч")
-        #expect(again.costLine.value == Money.notCalculated)
-        #expect(again.marginLine.value == Money.notCalculated)
         #expect(again.place.section == .analytics)
         #expect(again.place.cardID == "PRJ-109")
         #expect(again.showClosed)
@@ -160,9 +126,6 @@ struct DeskModelTests {
         let model = DeskModel.opening(store: TestDeskStore(failing: true))
         #expect(model.cards.isEmpty)
         #expect(model.decisions.isEmpty)
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
         #expect(model.storageNote?.contains("не прочитаны") == true)
     }
 
@@ -186,9 +149,5 @@ struct DeskModelTests {
         ]
         snapshot.settings.place = Place(section: .today, taskLayout: .board, cardID: "T-203")
         return snapshot
-    }
-
-    private func digits(_ text: String) -> String {
-        String(text.filter(\.isNumber))
     }
 }

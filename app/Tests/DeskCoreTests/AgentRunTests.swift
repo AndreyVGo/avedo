@@ -87,7 +87,6 @@ struct AgentRunTests {
         #expect(model.answers == answers)
         #expect(store.saves == savesAfterShow)
         #expect(store.snapshot == saved)
-        #expect(model.costLine.value == Money.notCalculated)
     }
 
     @Test func secondPressDoesNotSpawnAgain() async throws {
@@ -129,9 +128,6 @@ struct AgentRunTests {
         #expect(model.agentSession == nil)
         #expect(model.agentNote?.contains(AgentCopy.launchFailed) == true)
         #expect(probe.markerText() == nil)
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
     }
 
     @Test func unselectedPlaceOrCommandDoesNotSpawn() async throws {
@@ -158,7 +154,6 @@ struct AgentRunTests {
         #expect(probe.markerText() == nil)
         #expect(model.agentNote == AgentCopy.commandMissing)
         #expect(model.agentChoice == false)
-        #expect(model.costLine.value == Money.notCalculated)
 
         model.commands = [probe.command()]
         model.askAgent()

@@ -168,7 +168,6 @@ struct FolderMemoryStoreTests {
         let loaded = try FileDeskStore(directory: desk.folder).load()
         #expect(loaded.settings.commands == snapshot.settings.commands)
         #expect(loaded.settings.place == snapshot.settings.place)
-        #expect(model.costLine.value == Money.notCalculated)
     }
 }
 

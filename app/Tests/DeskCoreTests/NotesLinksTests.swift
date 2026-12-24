@@ -236,7 +236,7 @@ struct NotesLinksTests {
 
     // MARK: - Задача из заметки
 
-    @Test func createTaskFromNoteUsesTitleOrFirstLineAndKeepsRates() throws {
+    @Test func createTaskFromNoteUsesTitleOrFirstLineAndKeepsTheDesk() throws {
         let (model, store) = makeModel()
         let titled = DeskNoteBody(id: "note/1", title: "  Договор на подпись  ", plaintext: "Текст заметки")
         let first = try #require(model.createTask(fromNote: titled))
@@ -251,9 +251,6 @@ struct NotesLinksTests {
         #expect(model.place.taskLayout == .board)
         #expect(model.place.cardID == first)
         #expect(model.taskWindowID == first)
-        #expect(model.hours.isEmpty)
-        #expect(model.clientRate.isEmpty)
-        #expect(model.internalRate.isEmpty)
         #expect(store.snapshot.cards.map(\.id) == [first])
 
         let untitled = DeskNoteBody(id: "note/2", title: "   ", plaintext: "\n\n  Первая строка  \nВторая строка")

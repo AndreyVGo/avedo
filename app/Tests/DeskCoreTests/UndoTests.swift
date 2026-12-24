@@ -99,17 +99,4 @@ struct UndoTests {
         #expect(model.place.section == .tasks)
         #expect(model.card("T-1")?.title == "Первая")
     }
-
-    @Test func undoRestoresRatesAndSavesThemBack() throws {
-        let store = TestDeskStore(fixture())
-        let model = DeskModel.opening(store: store)
-        model.hoursDraft = "8"
-        model.clientDraft = "5000"
-        model.applyMoney()
-        #expect(model.snapshot.rates.hours == "8")
-        model.undo()
-        #expect(model.snapshot.rates.hours == "")
-        #expect(model.snapshot.rates.client == "")
-        #expect(store.snapshot.rates.hours == "")
-    }
 }

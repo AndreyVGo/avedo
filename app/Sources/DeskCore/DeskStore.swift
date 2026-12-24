@@ -1,17 +1,5 @@
 import Foundation
 
-public struct Rates: Equatable, Sendable {
-    public var hours: String
-    public var client: String
-    public var internalRate: String
-
-    public init(hours: String, client: String, internalRate: String) {
-        self.hours = hours
-        self.client = client
-        self.internalRate = internalRate
-    }
-}
-
 public enum EmbeddingProvider: String, Equatable, Hashable, Sendable, CaseIterable {
     case api
     case ollama
@@ -128,7 +116,6 @@ public struct AgentCommand: Equatable, Sendable, Identifiable {
 public struct DeskSettings: Equatable, Sendable {
     public var showManage: Bool
     public var showProject: Bool
-    public var showMoney: Bool
     public var showClosed: Bool
     public var place: Place
     public var expanded: Set<String>
@@ -147,7 +134,6 @@ public struct DeskSettings: Equatable, Sendable {
     public init(
         showManage: Bool,
         showProject: Bool,
-        showMoney: Bool,
         showClosed: Bool,
         place: Place,
         expanded: Set<String>,
@@ -163,7 +149,6 @@ public struct DeskSettings: Equatable, Sendable {
     ) {
         self.showManage = showManage
         self.showProject = showProject
-        self.showMoney = showMoney
         self.showClosed = showClosed
         self.place = place
         self.expanded = expanded
@@ -583,7 +568,6 @@ public struct DeskSnapshot: Equatable, Sendable {
     public var decisions: [Decision]
     public var answers: [String: String]
     public var tree: [TreeNode]
-    public var rates: Rates
     public var settings: DeskSettings
     public var people: [Person]
     public var companies: [Company]
@@ -594,7 +578,6 @@ public struct DeskSnapshot: Equatable, Sendable {
         decisions: [Decision],
         answers: [String: String],
         tree: [TreeNode],
-        rates: Rates,
         settings: DeskSettings,
         people: [Person] = [],
         companies: [Company] = [],
@@ -604,7 +587,6 @@ public struct DeskSnapshot: Equatable, Sendable {
         self.decisions = decisions
         self.answers = answers
         self.tree = tree
-        self.rates = rates
         self.settings = settings
         self.people = people
         self.companies = companies
@@ -616,11 +598,9 @@ public struct DeskSnapshot: Equatable, Sendable {
         decisions: [],
         answers: [:],
         tree: [],
-        rates: Rates(hours: "", client: "", internalRate: ""),
         settings: DeskSettings(
             showManage: true,
             showProject: true,
-            showMoney: true,
             showClosed: false,
             place: Place(section: .today, taskLayout: .board, cardID: nil),
             expanded: []

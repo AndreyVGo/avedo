@@ -3,17 +3,11 @@ import Foundation
 extension DeskModel {
     public func placePackage() -> PlacePackage? {
         if place.section == .analytics {
-            let hoursEmpty = Money.parse(hours) == nil
-            let rateEmpty = Money.parse(clientRate) == nil
-            let sumCalculated = costLine.value != Money.notCalculated
             return PlacePackage(
-                place: "analytics",
-                onScreen: [
-                    hoursEmpty ? "часы пустые" : "часы вписаны",
-                    rateEmpty ? "ставка пустая" : "ставка вписана",
-                    sumCalculated ? "сумма рассчитана" : "сумма не рассчитана",
-                ],
-                allowed: AgentCopy.analyticsAllowed
+                place: "statistics",
+                title: deskLocalized("Статистика"),
+                onScreen: [deskLocalized("пока пусто")],
+                allowed: AgentCopy.statisticsAllowed
             )
         }
         switch selection {

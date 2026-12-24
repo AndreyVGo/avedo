@@ -58,34 +58,20 @@ struct AgentPlaceTests {
         #expect(package?.onScreen == ["Деньги", "нет денег у провайдера"])
     }
 
-    @Test func emptyAnalyticsOmitsNumbersAndTheRememberedCard() {
+    @Test func emptyStatisticsOmitsNumbersAndTheRememberedCard() {
         let model = makeModel(cardID: "C-1")
         model.show(section: .analytics)
         let package = model.placePackage()
         #expect(model.place.cardID == "C-1")
-        #expect(package?.place == "analytics")
+        #expect(package?.place == "statistics")
         #expect(package?.id == nil)
-        #expect(package?.onScreen == ["часы пустые", "ставка пустая", "сумма не рассчитана"])
-        #expect(package?.allowed == AgentCopy.analyticsAllowed)
+        #expect(package?.title == "Статистика")
+        #expect(package?.onScreen == ["пока пусто"])
+        #expect(package?.allowed == AgentCopy.statisticsAllowed)
         let json = package?.json ?? ""
         #expect(!json.contains("\"id\""))
         #expect(!json.contains("C-1"))
-        #expect(model.costLine.value == Money.notCalculated)
-    }
-
-    @Test func calculatedAnalyticsDoesNotPutNumbersInThePackage() {
-        let model = makeModel(cardID: "C-1")
-        model.hoursDraft = "8"
-        model.clientDraft = "3500"
-        model.internalDraft = "1000"
-        model.applyMoney()
-        model.show(section: .analytics)
-        let package = model.placePackage()
-        #expect(package?.onScreen == ["часы вписаны", "ставка вписана", "сумма рассчитана"])
-        let json = package?.json ?? ""
-        let object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
-        #expect(Set(object.keys) == ["place", "onScreen", "allowed"])
-        #expect(model.costLine.value != Money.notCalculated)
+        #expect(!json.contains { $0.isNumber })
     }
 
     @Test func missingPlaceAndForeignNodeDoNotMakeAPackage() {
@@ -110,11 +96,9 @@ struct AgentPlaceTests {
             ],
             answers: [:],
             tree: [TreeNode(id: "N-1", kind: .project, name: "Проект")],
-            rates: Rates(hours: "", client: "", internalRate: ""),
             settings: DeskSettings(
                 showManage: true,
                 showProject: true,
-                showMoney: true,
                 showClosed: false,
                 place: Place(section: .tasks, taskLayout: .board, cardID: cardID),
                 expanded: []

@@ -28,7 +28,7 @@ func writeDesk(
     try Data(#"{"nodes":[]}"#.utf8).write(to: folder.appendingPathComponent("tree.json"))
     let card = cardID.map { "\"\($0)\"" } ?? "null"
     let settings = """
-    {"cardID":\(card),"expanded":[],"section":"\(section)","showClosed":false,"showManage":true,"showMoney":true,"showProject":true,"taskLayout":"board"}
+    {"cardID":\(card),"expanded":[],"section":"\(section)","showClosed":false,"showManage":true,"showProject":true,"taskLayout":"board"}
     """
     try Data(settings.utf8).write(to: folder.appendingPathComponent("settings.json"))
     guard let taskID else { return }

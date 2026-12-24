@@ -89,8 +89,6 @@ struct BulkSelectionTests {
         #expect(model.card("T-200")?.column == .work)
         #expect(model.card("T-203")?.column == .back)
         #expect(model.bulkNote == "Изменено 2.")
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.hoursLine.value == Money.notCalculated)
 
         model.query = "T-200"
         model.selectAllVisible()
@@ -179,7 +177,6 @@ struct BulkSelectionTests {
         #expect(model.node("mid-b") != nil)
         #expect(model.bulkNote == "Изменено 2. Пропущено 1: \(DeskModel.childrenBeforeDelete).")
         #expect(store.snapshot.tree == model.tree)
-        #expect(model.costLine.value == Money.notCalculated)
 
         let (parents, _) = tree()
         parents.selectOnly("root-a", kind: .node)

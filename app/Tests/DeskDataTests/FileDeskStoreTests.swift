@@ -16,7 +16,7 @@ struct FileDeskStoreTests {
         #expect(task.contains("column: back"))
         #expect(task.contains("Настройка рассылки уведомлений"))
         #expect(decision.contains("Историю задачи хранить"))
-        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("rates.json").path))
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("rates.json").path))
         #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("tree.json").path))
     }
 
@@ -112,30 +112,20 @@ struct FileDeskStoreTests {
         #expect(FileManager.default.fileExists(atPath: other.path))
     }
 
-    @Test func emptyRatesStayUncalculatedAfterRestart() throws {
+    @Test func legacyRatesFileIsIgnoredAndLeftAlone() throws {
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        try FileDeskStore(directory: folder).save(.sample())
-        let before = try String(contentsOf: folder.appendingPathComponent("rates.json"), encoding: .utf8)
-        let hasDigit = before.contains { $0.isNumber }
-        #expect(!hasDigit)
+        let store = FileDeskStore(directory: folder)
+        try store.save(.sample())
+        let rates = folder.appendingPathComponent("rates.json")
+        #expect(!FileManager.default.fileExists(atPath: rates.path))
 
-        let model = DeskModel.opening(store: FileDeskStore(directory: folder))
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
-        model.hoursDraft = "8"
-        model.clientDraft = ""
-        model.applyMoney()
-
-        let again = DeskModel.opening(store: FileDeskStore(directory: folder))
-        #expect(again.hours == "8")
-        #expect(again.hoursLine.value == "8 ч")
-        #expect(again.costLine.value == Money.notCalculated)
-        #expect(again.marginLine.value == Money.notCalculated)
-        let after = try String(contentsOf: folder.appendingPathComponent("rates.json"), encoding: .utf8)
-        #expect(after.contains("8"))
-        #expect(!after.contains("0"))
-        #expect(!after.contains("₽"))
+        let legacy = #"{"hours":"8","client":"5000","internal":"3000"}"#
+        try Data(legacy.utf8).write(to: rates)
+        let model = DeskModel.opening(store: store)
+        #expect(model.cards.contains { $0.id == "T-203" })
+        model.move("T-203", to: .work)
+        #expect(try String(contentsOf: rates, encoding: .utf8) == legacy)
     }
 
     @Test func moveAndAnswerLandInMarkdown() throws {
@@ -161,18 +151,15 @@ struct FileDeskStoreTests {
         #expect(loaded.settings.place.section == .setup)
     }
 
-    @Test func handWrittenFilesDoNotTurnEmptyMoneyIntoZero() throws {
+    @Test func legacyRatesFileDoesNotBreakLoading() throws {
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         try writeHandDesk(to: folder, rates: """
-        {"hours":"","client":"","internal":""}
+        {"hours":"8","client":"5000","internal":"3000"}
         """)
         let loaded = try FileDeskStore(directory: folder).load()
         let model = DeskModel(snapshot: loaded, store: nil)
         #expect(model.card("T-1")?.title == "Проверка файла")
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
     }
 
     @Test func aNoteUnderTheTitleSurvivesTheNextSave() throws {
@@ -192,20 +179,6 @@ struct FileDeskStoreTests {
         #expect(saved.contains("Проверка файла"))
         #expect(saved.contains("Заметка владельца не должна пропасть."))
         #expect(loaded.cards.first?.title == "Проверка файла")
-    }
-
-    @Test func numericZeroInRatesIsRejected() throws {
-        let folder = try makeFolder()
-        defer { try? FileManager.default.removeItem(at: folder) }
-        try writeHandDesk(to: folder, rates: """
-        {"hours":0,"client":"","internal":""}
-        """)
-        let model = DeskModel.opening(store: FileDeskStore(directory: folder))
-        #expect(model.cards.isEmpty)
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.storageNote?.contains("не прочитаны") == true)
-        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("tasks/T-203.md").path))
     }
 
     @Test func resolveFindsTheDataFolderOrTheArgument() throws {
@@ -257,9 +230,6 @@ struct FileDeskStoreTests {
         let before = try FileManager.default.subpathsOfDirectory(atPath: sandbox.path)
         #expect(model.storageNote?.contains("Папка файлов стола не найдена") == true)
         #expect(model.card("T-203") != nil)
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
         #expect(!before.contains { $0.hasSuffix(".md") || $0.hasSuffix(".json") })
 
         try Data("\n".utf8).write(to: pointer)
@@ -292,9 +262,6 @@ struct FileDeskStoreTests {
         #expect(opened.card("T-1")?.title == "Проверка файла")
         #expect(opened.card("T-203") == nil)
         #expect(opened.storageNote == nil)
-        #expect(opened.hoursLine.value == Money.notCalculated)
-        #expect(opened.costLine.value == Money.notCalculated)
-        #expect(opened.marginLine.value == Money.notCalculated)
 
         let other = sandbox.appendingPathComponent("other-store", isDirectory: true)
         let forced = FileDeskStore.resolve(
@@ -326,13 +293,9 @@ struct FileDeskStoreTests {
         """)
         let old = try FileDeskStore(directory: folder).load()
         #expect(old.settings.commands.isEmpty)
-        let model = DeskModel(snapshot: old, store: nil)
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
 
         let kept = """
-        {"cardID":"T-1","commands":[{"arguments":["-n"],"executable":"/bin/echo","id":"echo","title":"echo"},{"arguments":["exec"],"executable":"/usr/bin/true","id":"codex","title":"codex"}],"expanded":["desk"],"section":"tasks","selectedCommand":"echo","showClosed":true,"showManage":true,"showMoney":false,"showProject":true,"taskLayout":"matrix"}
+        {"cardID":"T-1","commands":[{"arguments":["-n"],"executable":"/bin/echo","id":"echo","title":"echo"},{"arguments":["exec"],"executable":"/usr/bin/true","id":"codex","title":"codex"}],"expanded":["desk"],"section":"tasks","selectedCommand":"echo","showClosed":true,"showManage":true,"showProject":true,"taskLayout":"matrix"}
         """
         try Data(kept.utf8).write(to: folder.appendingPathComponent("settings.json"))
         let opened = try FileDeskStore(directory: folder).load()
@@ -342,7 +305,6 @@ struct FileDeskStoreTests {
         #expect(opened.settings.place.section == .tasks)
         #expect(opened.settings.place.taskLayout == .matrix)
         #expect(opened.settings.showClosed == true)
-        #expect(opened.settings.showMoney == false)
         #expect(opened.settings.expanded == ["desk"])
         let editor = DeskModel(snapshot: opened, store: FileDeskStore(directory: folder))
         editor.editingCommandID = "echo"
@@ -356,7 +318,6 @@ struct FileDeskStoreTests {
         #expect(again.settings.place.section == .tasks)
         #expect(again.settings.place.taskLayout == .matrix)
         #expect(again.settings.showClosed == true)
-        #expect(again.settings.showMoney == false)
         #expect(again.settings.expanded == ["desk"])
     }
 
@@ -397,7 +358,6 @@ struct FileDeskStoreTests {
         #expect(decisionAfter == decisionBefore)
         #expect(inbox.contains("\"place\":\"task\""))
         #expect(model.agentSession?.isRunning == true)
-        #expect(model.costLine.value == Money.notCalculated)
         #expect(try String(contentsOf: marker, encoding: .utf8) == "x")
     }
 
@@ -408,7 +368,7 @@ struct FileDeskStoreTests {
         {"hours":"","client":"","internal":""}
         """)
         let fixture = """
-        {"cardID":"P-7","commands":[{"arguments":["--model","ds"],"executable":"/opt/bin/agent","id":"agent","oneShotFlags":["--model"],"title":"agent"}],"expanded":["A-1"],"section":"mail","selectedCommand":"agent","showClosed":false,"showManage":false,"showMoney":false,"showProject":false,"taskLayout":"tree"}
+        {"cardID":"P-7","commands":[{"arguments":["--model","ds"],"executable":"/opt/bin/agent","id":"agent","oneShotFlags":["--model"],"title":"agent"}],"expanded":["A-1"],"section":"mail","selectedCommand":"agent","showClosed":false,"showManage":false,"showProject":false,"taskLayout":"tree"}
         """
         try Data(fixture.utf8).write(to: folder.appendingPathComponent("settings.json"))
         let store = FileDeskStore(directory: folder)
@@ -418,7 +378,6 @@ struct FileDeskStoreTests {
         #expect(loaded.settings.place.taskLayout.rawValue == "tree")
         #expect(loaded.settings.showClosed == false)
         #expect(loaded.settings.showManage == false)
-        #expect(loaded.settings.showMoney == false)
         #expect(loaded.settings.showProject == false)
         #expect(loaded.settings.expanded == ["A-1"])
         #expect(loaded.settings.commands.map(\.id) == ["agent"])
@@ -437,11 +396,6 @@ struct FileDeskStoreTests {
         #expect(again.settings.commands.map(\.executable) == ["/opt/bin/agent"])
         #expect(again.settings.commands.map(\.arguments) == [["--model", "ds"]])
         #expect(again.settings.commands.map(\.oneShotFlags) == [["--model"]])
-
-        let model = DeskModel(snapshot: loaded, store: nil)
-        #expect(model.hoursLine.value == Money.notCalculated)
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
     }
 
     @Test func embeddingChoiceRoundTripsAndABadValueIsLeftAlone() throws {
@@ -494,24 +448,8 @@ struct FileDeskStoreTests {
         let opened = DeskModel.opening(store: FileDeskStore(directory: folder))
         #expect(opened.cards.isEmpty)
         #expect(opened.storageNote?.contains("не прочитаны") == true)
-        #expect(opened.hoursLine.value == Money.notCalculated)
-        #expect(opened.costLine.value == Money.notCalculated)
-        #expect(opened.marginLine.value == Money.notCalculated)
         let after = try Data(contentsOf: settingsURL)
         #expect(after == before)
-    }
-
-    @Test func partialRatesDoNotInventASum() throws {
-        let folder = try makeFolder()
-        defer { try? FileManager.default.removeItem(at: folder) }
-        try writeHandDesk(to: folder, rates: """
-        {"hours":"8","client":"","internal":"1000"}
-        """)
-        let loaded = try FileDeskStore(directory: folder).load()
-        let model = DeskModel(snapshot: loaded, store: nil)
-        #expect(model.hoursLine.value == "8 ч")
-        #expect(model.costLine.value == Money.notCalculated)
-        #expect(model.marginLine.value == Money.notCalculated)
     }
 
     @Test func channelSearchSeparatesMailAndTeamsAndReadsOnlyFound() async throws {

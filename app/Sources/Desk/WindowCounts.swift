@@ -3,10 +3,6 @@ import SwiftUI
 
 @MainActor
 enum WindowCounts {
-    static let analyticsSummaryRows = 4
-    static let analyticsRateRows = 4
-    static let analyticsEpicRows = 1
-    static let analyticsRows = analyticsSummaryRows + analyticsRateRows + analyticsEpicRows
     static let setupTodayRows = 4
 
     static func color(_ section: DeskCore.Section) -> Color {
@@ -31,7 +27,6 @@ enum WindowCounts {
             var count = 0
             if model.showManage { count += model.todayDecisions(in: .manage).count }
             if model.showProject { count += model.todayCards().count }
-            if model.showMoneySection { count += model.todayDecisions(in: .money).count }
             return count
         case .tasks:
             switch model.place.taskLayout {
@@ -73,7 +68,7 @@ enum WindowCounts {
         case .contracts: return model.contracts.count
         case .companies: return model.companies.count
         case .people: return model.people.count
-        case .analytics: return analyticsRows
+        case .analytics: return 0
         case .setup: return setupRows(model)
         default: return 0
         }

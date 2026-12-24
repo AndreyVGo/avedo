@@ -60,17 +60,8 @@ public final class FileDeskStore: DeskStoring {
           "section" : "today",
           "showClosed" : false,
           "showManage" : true,
-          "showMoney" : true,
           "showProject" : true,
           "taskLayout" : "board"
-        }
-
-        """
-        let emptyRates = """
-        {
-          "client" : "",
-          "hours" : "",
-          "internal" : ""
         }
 
         """
@@ -82,7 +73,6 @@ public final class FileDeskStore: DeskStoring {
         """
         let files: [(name: String, text: String)] = [
             ("settings.json", emptySettings),
-            ("rates.json", emptyRates),
             ("tree.json", emptyTree),
             ("people.json", "[]\n"),
             ("companies.json", "[]\n"),
@@ -145,7 +135,6 @@ public final class FileDeskStore: DeskStoring {
         decisionNotes = [:]
         fileReads = 0
         let settings = try readSettings()
-        let rates = try readRates()
         let tree = try readTree()
         let cards = try readCards()
         let people = try readPeople()
@@ -158,7 +147,6 @@ public final class FileDeskStore: DeskStoring {
             decisions: loadedDecisions.decisions,
             answers: loadedDecisions.answers,
             tree: tree,
-            rates: rates,
             settings: settings,
             people: people,
             companies: companies,
@@ -199,7 +187,6 @@ public final class FileDeskStore: DeskStoring {
             ))
         }
         writes.append(try plannedJSON(settingsFile(snapshot.settings), name: "settings.json"))
-        writes.append(try plannedJSON(ratesFile(snapshot.rates), name: "rates.json"))
         writes.append(try plannedJSON(TreeFile(nodes: snapshot.tree.map(treeFile)), name: "tree.json"))
         writes.append(try plannedJSON(snapshot.people, name: "people.json"))
         writes.append(try plannedJSON(snapshot.companies, name: "companies.json"))
@@ -266,7 +253,6 @@ public final class FileDeskStore: DeskStoring {
         return DeskSettings(
             showManage: file.showManage,
             showProject: file.showProject,
-            showMoney: file.showMoney,
             showClosed: file.showClosed,
             place: Place(section: section, taskLayout: layout, cardID: file.cardID),
             expanded: Set(file.expanded),
@@ -305,11 +291,6 @@ public final class FileDeskStore: DeskStoring {
             name: file.embeddingModel ?? "",
             baseURL: file.embeddingBaseURL ?? ""
         )
-    }
-
-    private func readRates() throws -> Rates {
-        let file: RatesFile = try readJSON("rates.json")
-        return Rates(hours: file.hours, client: file.client, internalRate: file.internal)
     }
 
     private func readTree() throws -> [TreeNode] {
@@ -934,7 +915,6 @@ public final class FileDeskStore: DeskStoring {
             section: settings.place.section.rawValue,
             showClosed: settings.showClosed,
             showManage: settings.showManage,
-            showMoney: settings.showMoney,
             showProject: settings.showProject,
             taskLayout: settings.place.taskLayout.rawValue,
             hiddenSections: settings.hiddenSections.isEmpty ? nil : settings.hiddenSections.map(\.rawValue).sorted(),
@@ -945,10 +925,6 @@ public final class FileDeskStore: DeskStoring {
             mailFavoriteMailboxes: settings.mailFavoriteMailboxes.isEmpty ? nil : settings.mailFavoriteMailboxes,
             mailBlockedSenders: settings.mailBlockedSenders.isEmpty ? nil : settings.mailBlockedSenders
         )
-    }
-
-    private func ratesFile(_ rates: Rates) -> RatesFile {
-        RatesFile(client: rates.client, hours: rates.hours, internal: rates.internalRate)
     }
 
     private func treeFile(_ node: TreeNode) -> TreeFileNode {
@@ -995,7 +971,6 @@ private struct SettingsFile: Codable {
     var section: String
     var showClosed: Bool
     var showManage: Bool
-    var showMoney: Bool
     var showProject: Bool
     var taskLayout: String
     var hiddenSections: [String]?
@@ -1005,12 +980,6 @@ private struct SettingsFile: Codable {
     var mailCollapsedAccounts: [String]?
     var mailFavoriteMailboxes: [String]?
     var mailBlockedSenders: [String]?
-}
-
-private struct RatesFile: Codable {
-    var client: String
-    var hours: String
-    var `internal`: String
 }
 
 private struct TreeFile: Codable {

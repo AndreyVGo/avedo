@@ -36,9 +36,6 @@ struct MorningFeedTests {
             "письма к ответу",
             "встречи на сегодня",
             "приоритет на сегодня",
-            "бюджеты за отчётный период",
-            "счета не оплачены",
-            "счета не выставлены",
         ])
     }
 
@@ -56,26 +53,17 @@ struct MorningFeedTests {
         #expect(blocks.first { $0.id == "closed" }?.statusText == "за вчера пусто")
     }
 
-    @Test func missingFigureStaysUncalculatedAndRatesStayOut() {
-        var sources = MorningSources.disconnected
-        sources.budgets.connected = true
-        sources.budgets.missingFigure = true
-        sources.budgets.titles = ["100"]
+    @Test func budgetChannelsAndUncalculatedStatesAreGone() {
         let blocks = MorningFeed.blocks(
-            cards: [card("Re: ответ", column: .new, quadrant: 3)],
+            cards: [],
             now: utcDate(year: 2026, month: 12, day: 4),
-            calendar: utcCalendar(),
-            sources: sources,
-            ratesHours: "8",
-            ratesClient: "5000"
+            calendar: utcCalendar()
         )
-        let budgets = blocks.first { $0.id == "budgets" }
-        #expect(budgets?.statusText == "не рассчитано")
-        #expect(budgets?.titles.isEmpty == true)
-        #expect(blocks.first { $0.id == "mail" }?.titles.isEmpty == true)
-        let figures = ["8", "5000", "100"]
-        let shown = blocks.flatMap { [$0.title, $0.statusText ?? ""] + $0.titles }
-        #expect(shown.allSatisfy { line in figures.allSatisfy { !line.contains($0) } })
+        #expect(!blocks.contains { ["budgets", "unpaid", "unissued"].contains($0.id) })
+        #expect(blocks.allSatisfy { $0.statusText != "не рассчитано" })
+        #expect(blocks.allSatisfy { block in
+            !block.title.contains("бюджет") && !block.title.contains("счёт") && !block.title.contains("счет")
+        })
     }
 
     @Test func priorityKeepsReturnedAndFirstQuadrantOrder() {
@@ -96,15 +84,15 @@ struct MorningFeedTests {
     @Test func extraFactAppearsOnlyFromAConnectedSource() {
         var sources = MorningSources.disconnected
         sources.otherConnected = true
-        sources.otherTitles = ["Освоенный бюджет"]
+        sources.otherTitles = ["Заметка за неделю"]
         let blocks = MorningFeed.blocks(
             cards: [],
             now: utcDate(year: 2026, month: 12, day: 4),
             calendar: utcCalendar(),
             sources: sources
         )
-        #expect(blocks.count == 8)
-        #expect(blocks.last?.titles == ["Освоенный бюджет"])
+        #expect(blocks.count == 5)
+        #expect(blocks.last?.titles == ["Заметка за неделю"])
     }
 
     @Test func openingWithoutAConnectedSourceCallsNobody() {
