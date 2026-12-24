@@ -1170,10 +1170,9 @@ struct NotesTests {
     @Test func notesScriptQueueRunsOperationsInOrder() async {
         let runner = RecordingNotesRunner()
         let queue = NotesScriptQueue(runner: runner)
-        async let first = queue.run(operation: "update", input: "{}", timeout: 1)
-        async let second = queue.run(operation: "delete", arguments: ["n1"], timeout: 1)
-        let values = await [first, second]
-        #expect(values == ["update-ok", "delete-ok"])
+        let first = await queue.run(operation: "update", input: "{}", timeout: 1)
+        let second = await queue.run(operation: "delete", arguments: ["n1"], timeout: 1)
+        #expect([first, second] == ["update-ok", "delete-ok"])
         #expect(runner.operations == ["update", "delete"])
     }
 }
