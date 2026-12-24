@@ -385,6 +385,8 @@ public final class DeskModel: ObservableObject {
     var analyticsFactsBuilds = 0
     /// Сохранённые отчёты из `analytics.json`. В undo-историю задач не попадают.
     @Published public internal(set) var analyticsReports: [AnalyticsReport] = []
+    /// Сохранённые диаграммы: представления над отчётами, без своих данных.
+    @Published public internal(set) var analyticsCharts: [AnalyticsChart] = []
     /// Активный отчёт раздела «Статистика»; `nil` — показан список.
     @Published public internal(set) var analyticsSelectedReportID: String?
     /// Ключи `analytics.json`, которых текущая модель не знает.
@@ -524,6 +526,7 @@ public final class DeskModel: ObservableObject {
         self.calendarDay = Calendar.current.startOfDay(for: Date())
         let analytics = store?.loadAnalytics() ?? .empty
         self.analyticsReports = analytics.reports
+        self.analyticsCharts = analytics.charts
         self.analyticsSelectedReportID = analytics.selectedReport
         self.analyticsExtras = analytics.extras
         self.lastSaved = snapshot

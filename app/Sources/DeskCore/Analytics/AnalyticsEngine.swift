@@ -103,23 +103,15 @@ public enum AnalyticsEngine {
         calendar: Calendar = .current,
         now: Date = Date()
     ) -> AnalyticsTable {
-        var issues: [AnalyticsIssue] = []
-        collectFilterIssues(report.filter, fields: fields, into: &issues)
+        let issues = reportIssues(report: report, fields: fields)
 
         var columns: [AnalyticsColumn] = []
         var seenColumns = Set<String>()
         for fieldID in report.columns where seenColumns.insert(fieldID).inserted {
-            guard let descriptor = fields[fieldID] else {
-                appendIssue(.unknownField(fieldID), to: &issues)
-                continue
-            }
+            guard let descriptor = fields[fieldID] else { continue }
             columns.append(
                 AnalyticsColumn(field: descriptor.id, title: descriptor.title, type: descriptor.type)
             )
-        }
-
-        for sort in report.sort where fields[sort.field] == nil {
-            appendIssue(.unknownField(sort.field), to: &issues)
         }
 
         let filtered = filter(records, by: report.filter, fields: fields, calendar: calendar, now: now)
@@ -145,6 +137,23 @@ public enum AnalyticsEngine {
             totalRows: sorted.count,
             issues: issues
         )
+    }
+
+    /// Проблемы отчёта без вычисления строк: неизвестные поля условий,
+    /// колонок и сортировки, недопустимые условия.
+    public static func reportIssues(
+        report: AnalyticsReport,
+        fields: [String: AnalyticsFieldDescriptor]
+    ) -> [AnalyticsIssue] {
+        var issues: [AnalyticsIssue] = []
+        collectFilterIssues(report.filter, fields: fields, into: &issues)
+        for fieldID in report.columns where fields[fieldID] == nil {
+            appendIssue(.unknownField(fieldID), to: &issues)
+        }
+        for sort in report.sort where fields[sort.field] == nil {
+            appendIssue(.unknownField(sort.field), to: &issues)
+        }
+        return issues
     }
 
     /// Вычисление отчёта по фактам стола. Неизвестный источник даёт пустую
@@ -452,21 +461,214 @@ public enum AnalyticsEngine {
         let head = Array(sorted.prefix(limit))
         let tail = Array(sorted.dropFirst(limit))
         guard !tail.isEmpty else { return head }
+        return head + [mergedGroup(tail, label: otherLabel)]
+    }
 
-        let kind = head.first?.measureKind ?? tail.first?.measureKind ?? .count
-        let count = tail.reduce(0) { $0 + $1.count }
-        let share = tail.reduce(0) { $0 + $1.share }
-        let measure = mergedMeasure(tail, kind: kind)
-        let other = AnalyticsGroupResult(
+    /// Группы диаграммы: топ-N по значению, отображение — по выбранной
+    /// сортировке. «Другое» всегда в конце.
+    public static func limitedGroups(
+        _ groups: [AnalyticsGroupResult],
+        limit: Int?,
+        sort: AnalyticsChartSort,
+        otherLabel: String = deskLocalized("Другое")
+    ) -> [AnalyticsGroupResult] {
+        var shown = groups
+        var other: AnalyticsGroupResult?
+        if let limit, limit > 0, groups.count > limit {
+            let byValue = sortedGroups(groups, by: .value, direction: .descending)
+            let tail = Array(byValue.dropFirst(limit))
+            shown = Array(byValue.prefix(limit))
+            if !tail.isEmpty { other = mergedGroup(tail, label: otherLabel) }
+        }
+        shown = sortedGroups(
+            shown,
+            by: sort == .label ? .label : .value,
+            direction: sort.direction
+        )
+        if let other { shown.append(other) }
+        return shown
+    }
+
+    /// Сводная группа «Другое»: количество, доля и значение складываются,
+    /// средние взвешиваются по количеству, минимум и максимум берут крайние.
+    private static func mergedGroup(
+        _ groups: [AnalyticsGroupResult],
+        label: String
+    ) -> AnalyticsGroupResult {
+        let kind = groups.first?.measureKind ?? .count
+        let count = groups.reduce(0) { $0 + $1.count }
+        let share = groups.reduce(0) { $0 + $1.share }
+        return AnalyticsGroupResult(
             key: "other",
-            label: otherLabel,
-            value: .text(otherLabel),
+            label: label,
+            value: .text(label),
             count: count,
-            measure: measure,
+            measure: mergedMeasure(groups, kind: kind),
             measureKind: kind,
             share: share
         )
-        return head + [other]
+    }
+
+    // MARK: - Диаграмма
+
+    /// Вычисление диаграммы по текущему отчёту и фактам. Отчёт читается
+    /// заново: изменился фильтр или колонки — изменились и данные диаграммы.
+    /// Удалённый отчёт даёт «Нет отчёта.», удалённое поле — «Нет поля.».
+    public static func chart(
+        _ chart: AnalyticsChart,
+        report: AnalyticsReport?,
+        records: [AnalyticsRecord],
+        fields: [String: AnalyticsFieldDescriptor],
+        calendar: Calendar = .current,
+        now: Date = Date()
+    ) -> AnalyticsChartResult {
+        guard let report else {
+            return AnalyticsChartResult(
+                id: chart.id,
+                title: chart.title,
+                kind: chart.kind,
+                status: .noReport,
+                measureTitle: chart.measure.title
+            )
+        }
+
+        let issues = reportIssues(report: report, fields: fields)
+
+        func failed(_ status: AnalyticsChartStatus, groupTitle: String? = nil) -> AnalyticsChartResult {
+            AnalyticsChartResult(
+                id: chart.id,
+                title: chart.title,
+                kind: chart.kind,
+                status: status,
+                groupTitle: groupTitle,
+                measureTitle: chart.measure.title,
+                issues: issues
+            )
+        }
+
+        // Группировка — только поле из колонок отчёта.
+        var groupField: String?
+        if let group = chart.groupBy {
+            guard fields[group] != nil, report.columns.contains(group) else {
+                return failed(.noField)
+            }
+            groupField = group
+        }
+        let groupTitle = groupField.flatMap { fields[$0]?.title }
+        if chart.kind.needsGroupBy, groupField == nil {
+            return failed(.noField, groupTitle: groupTitle)
+        }
+
+        var measure = chart.measure
+        var valueField: String?
+        if measure.needsField {
+            if let field = chart.measureField {
+                guard let descriptor = fields[field],
+                      measure == .distinct || descriptor.type.isNumeric else {
+                    return failed(.noField, groupTitle: groupTitle)
+                }
+                valueField = field
+            } else if let group = groupField,
+                      measure == .distinct || fields[group]?.type.isNumeric == true {
+                valueField = group
+            } else {
+                valueField = report.columns
+                    .compactMap { fields[$0] }
+                    .first { measure == .distinct || $0.type.isNumeric }?.id
+                if valueField == nil { measure = .count }
+            }
+        }
+
+        let measureTitle = chartMeasureTitle(
+            measure: measure,
+            field: valueField,
+            fields: fields
+        )
+        let filtered = filter(records, by: report.filter, fields: fields, calendar: calendar, now: now)
+
+        guard !filtered.isEmpty else {
+            return AnalyticsChartResult(
+                id: chart.id,
+                title: chart.title,
+                kind: chart.kind,
+                status: .noData,
+                groupTitle: groupTitle,
+                measureTitle: measureTitle,
+                totalRows: 0,
+                issues: issues
+            )
+        }
+
+        guard let groupField, chart.kind != .kpi else {
+            let total = measure == .share
+                ? AnalyticsValue.number(1)
+                : aggregate(filtered, measure: measure, field: valueField, fields: fields)
+            return AnalyticsChartResult(
+                id: chart.id,
+                title: chart.title,
+                kind: chart.kind,
+                status: .ready,
+                groupTitle: groupTitle,
+                measureTitle: measureTitle,
+                totalText: chartText(total, measure: measure),
+                totalRows: filtered.count,
+                issues: issues
+            )
+        }
+
+        let groups = group(
+            filtered,
+            by: groupField,
+            fields: fields,
+            measure: measure,
+            measureField: valueField,
+            calendar: calendar
+        )
+        let shown = limitedGroups(groups, limit: chart.limit, sort: chart.sort)
+        let points = shown.map { item in
+            AnalyticsChartPoint(
+                key: item.key,
+                label: item.label,
+                value: item.measure.numberValue ?? 0,
+                text: chartText(item.measure, measure: measure),
+                count: item.count,
+                share: item.share
+            )
+        }
+        let total = aggregate(filtered, measure: measure, field: valueField, fields: fields)
+        return AnalyticsChartResult(
+            id: chart.id,
+            title: chart.title,
+            kind: chart.kind,
+            status: .ready,
+            groupTitle: groupTitle,
+            measureTitle: measureTitle,
+            points: points,
+            totalText: chartText(total, measure: measure),
+            totalRows: filtered.count,
+            issues: issues
+        )
+    }
+
+    /// Подпись значения: «Количество» или «Сумма · Комментарии».
+    static func chartMeasureTitle(
+        measure: AnalyticsMeasure,
+        field: String?,
+        fields: [String: AnalyticsFieldDescriptor]
+    ) -> String {
+        guard measure.needsField, let field, let descriptor = fields[field] else {
+            return measure.title
+        }
+        return "\(measure.title) · \(descriptor.title)"
+    }
+
+    /// Значение в тексте диаграммы: доля в процентах, число или «—».
+    static func chartText(_ value: AnalyticsValue, measure: AnalyticsMeasure) -> String {
+        guard let number = value.numberValue else { return "—" }
+        if measure == .share {
+            return String(format: "%.0f%%", number * 100)
+        }
+        return AnalyticsNormalize.number(number)
     }
 
     // MARK: - Сравнение значений

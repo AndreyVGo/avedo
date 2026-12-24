@@ -740,14 +740,86 @@ extension DeskModel {
         persistAnalytics()
     }
 
+    // MARK: - Диаграммы
+
+    public func analyticsChart(_ id: String?) -> AnalyticsChart? {
+        guard let id else { return nil }
+        return analyticsCharts.first { $0.id == id }
+    }
+
+    /// Диаграммы отчёта в порядке сохранения.
+    public func analyticsCharts(forReport reportID: String) -> [AnalyticsChart] {
+        analyticsCharts.filter { $0.report == reportID }
+    }
+
+    /// Новая диаграмма отчёта: группировка — первая колонка отчёта,
+    /// значение — количество, лимит — по типу. В файл не пишется:
+    /// диаграмма сохраняется через `saveAnalyticsChart`.
+    public func createAnalyticsChart(
+        reportID: String,
+        kind: AnalyticsChartKind = .bars
+    ) -> AnalyticsChart? {
+        guard let report = analyticsReport(reportID) else { return nil }
+        let columns = analyticsFieldMap(for: report.source)
+        let groupBy = report.columns.first { columns[$0] != nil }
+        return AnalyticsChart(
+            id: nextID(prefix: "chart", taken: Set(analyticsCharts.map(\.id))),
+            title: deskLocalized("Новая диаграмма"),
+            report: reportID,
+            kind: kind,
+            groupBy: kind.needsGroupBy ? groupBy : nil,
+            measure: .count,
+            sort: .value,
+            limit: kind.defaultLimit
+        )
+    }
+
+    /// Сохраняет диаграмму: новую добавляет, существующую заменяет.
+    /// Отчёты и данные не меняются.
+    public func saveAnalyticsChart(_ chart: AnalyticsChart) {
+        if let index = analyticsCharts.firstIndex(where: { $0.id == chart.id }) {
+            analyticsCharts[index] = chart
+        } else {
+            analyticsCharts.append(chart)
+        }
+        persistAnalytics()
+    }
+
+    public func deleteAnalyticsChart(_ id: String) {
+        guard analyticsCharts.contains(where: { $0.id == id }) else { return }
+        analyticsCharts.removeAll { $0.id == id }
+        persistAnalytics()
+    }
+
+    /// Вычисленная диаграмма по текущему отчёту. Удалённый отчёт даёт
+    /// «Нет отчёта.», удалённое поле — «Нет поля.», пустая выборка — «Нет данных.».
+    public func analyticsChartResult(for chart: AnalyticsChart) -> AnalyticsChartResult {
+        let report = analyticsReport(chart.report)
+        let records = report.flatMap { analyticsFacts.records(for: $0.source) } ?? []
+        let fields = report.map { analyticsFieldMap(for: $0.source) } ?? [:]
+        return AnalyticsEngine.chart(
+            chart,
+            report: report,
+            records: records,
+            fields: fields
+        )
+    }
+
     /// Пишет только `analytics.json`; задачи, справочники и undo не затрагиваются.
     func persistAnalytics() {
         guard let store else { return }
+        var extras = analyticsExtras
+        // Диаграммы незнакомого формата сохраняются как есть, пока пользователь
+        // не изменил диаграммы: после первой правки источник истины — модель.
+        if !analyticsCharts.isEmpty {
+            extras["charts"] = nil
+        }
         let file = AnalyticsFile(
             version: AnalyticsFile.currentVersion,
             selectedReport: analyticsSelectedReportID,
             reports: analyticsReports,
-            extras: analyticsExtras
+            charts: analyticsCharts,
+            extras: extras
         )
         do {
             try store.saveAnalytics(file)

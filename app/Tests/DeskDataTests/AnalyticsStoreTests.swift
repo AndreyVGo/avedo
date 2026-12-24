@@ -24,6 +24,24 @@ struct AnalyticsStoreTests {
         )
     }
 
+    private func chart(
+        id: String = "chart-1",
+        extras: [String: AnalyticsJSON] = [:]
+    ) -> AnalyticsChart {
+        AnalyticsChart(
+            id: id,
+            title: "Нагрузка",
+            report: "report-1",
+            kind: .bars,
+            groupBy: "who",
+            measure: .distinct,
+            measureField: "title",
+            sort: .label,
+            limit: 8,
+            extras: extras
+        )
+    }
+
     @Test func roundTripKeepsReportsSelectionAndExtras() throws {
         let folder = try makeFolder("analytics")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -34,8 +52,8 @@ struct AnalyticsStoreTests {
                 report(extras: ["period": .string("quarter")]),
                 report(id: "report-2", title: "Закрытые"),
             ],
+            charts: [chart(extras: ["color": .string("blue")]), chart(id: "chart-2")],
             extras: [
-                "charts": .array([.object(["id": .string("chart-1")])]),
                 "dashboards": .array([]),
             ]
         )
@@ -50,7 +68,13 @@ struct AnalyticsStoreTests {
         #expect(loaded.reports.map(\.id) == ["report-1", "report-2"])
         #expect(loaded.reports[0].modified == 1_700_000_000)
         #expect(loaded.reports[0].extras["period"] == .string("quarter"))
-        #expect(loaded.extras["charts"] == .array([.object(["id": .string("chart-1")])]))
+        #expect(loaded.extras["dashboards"] == .array([]))
+        #expect(loaded.charts.map(\.id) == ["chart-1", "chart-2"])
+        #expect(loaded.charts[0].extras["color"] == .string("blue"))
+        #expect(loaded.charts[0].measure == .distinct)
+        #expect(loaded.charts[0].measureField == "title")
+        #expect(loaded.charts[0].sort == .label)
+        #expect(loaded.charts[0].limit == 8)
     }
 
     @Test func fileIsWrittenWithOwnerOnlyPermissions() throws {
@@ -100,7 +124,9 @@ struct AnalyticsStoreTests {
         #expect(loaded.reports[0].columns == ["amount", "nope"])
         #expect(loaded.reports[0].extras["period"] == .object(["kind": .string("quarter")]))
         #expect(loaded.reports[0].extras["chartColor"] == .string("blue"))
-        #expect(loaded.extras["charts"] != nil)
+        #expect(loaded.charts.map(\.id) == ["chart-1"])
+        #expect(loaded.charts[0].report == "report-legacy")
+        #expect(loaded.extras["charts"] == nil)
         #expect(loaded.extras["selectedDashboard"] == .string("dash-1"))
 
         try store.save(loaded)
@@ -113,6 +139,74 @@ struct AnalyticsStoreTests {
         #expect(savedRaw.contains("\"chartColor\""))
         let again = store.load()
         #expect(again == loaded)
+    }
+
+    @Test func chartWithUnknownKindAndKeysSurvives() throws {
+        let folder = try makeFolder("analytics-chart-future")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let raw = """
+        {
+          "version": 1,
+          "reports": [],
+          "charts": [
+            {
+              "id": "chart-9",
+              "title": "Новая",
+              "report": "report-1",
+              "kind": "waterfall",
+              "groupBy": "who",
+              "measure": "median",
+              "sort": "label",
+              "limit": 12,
+              "palette": "brand"
+            }
+          ]
+        }
+        """
+        try Data(raw.utf8).write(to: folder.appendingPathComponent(AnalyticsStore.fileName))
+        let store = AnalyticsStore(directory: folder)
+
+        let loaded = store.load()
+
+        #expect(loaded.charts.count == 1)
+        #expect(loaded.charts[0].id == "chart-9")
+        #expect(loaded.charts[0].kind == .table)
+        #expect(loaded.charts[0].measure == .count)
+        #expect(loaded.charts[0].sort == .label)
+        #expect(loaded.charts[0].limit == 12)
+        #expect(loaded.charts[0].extras["palette"] == .string("brand"))
+
+        try store.save(loaded)
+
+        let again = store.load()
+        #expect(again == loaded)
+        let savedRaw = try String(contentsOf: store.fileURL, encoding: .utf8)
+        #expect(savedRaw.contains("\"palette\""))
+    }
+
+    @Test func chartsOfUnknownFormatStayInExtras() throws {
+        let folder = try makeFolder("analytics-chart-raw")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let raw = """
+        {
+          "version": 1,
+          "reports": [],
+          "charts": [{"title": "Без id"}]
+        }
+        """
+        try Data(raw.utf8).write(to: folder.appendingPathComponent(AnalyticsStore.fileName))
+        let store = AnalyticsStore(directory: folder)
+
+        let loaded = store.load()
+
+        #expect(loaded.charts.isEmpty)
+        #expect(loaded.extras["charts"] == .array([.object(["title": .string("Без id")])]))
+
+        try store.save(loaded)
+
+        let savedRaw = try String(contentsOf: store.fileURL, encoding: .utf8)
+        #expect(savedRaw.contains("Без id"))
+        #expect(store.load().extras["charts"] == loaded.extras["charts"])
     }
 
     @Test func missingFileReadsAsEmptyConfig() throws {

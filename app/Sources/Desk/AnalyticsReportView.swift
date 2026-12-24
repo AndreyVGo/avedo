@@ -1,13 +1,15 @@
 import DeskCore
 import SwiftUI
 
-/// Отчёт: таблица по колонкам отчёта, сортировка кликом по заголовку.
+/// Отчёт: таблица по колонкам отчёта, сортировка кликом по заголовку
+/// и диаграммы этого отчёта под таблицей.
 struct AnalyticsReportView: View {
     @ObservedObject var model: DeskModel
     var report: AnalyticsReport
     @DeskState private var editing: Bool
     @DeskState private var sortField: String?
     @DeskState private var sortDirection: AnalyticsSortDirection
+    @DeskState private var editingChart: AnalyticsChart?
 
     init(model: DeskModel, report: AnalyticsReport, startsEditing: Bool = false) {
         self.model = model
@@ -22,7 +24,14 @@ struct AnalyticsReportView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             Divider()
-            content(table)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    content(table)
+                    chartsSection
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .accessibilityIdentifier("analytics-table")
         }
         .padding(.horizontal, DeskSpacing.page)
         .padding(.top, 4)
@@ -33,6 +42,10 @@ struct AnalyticsReportView: View {
                 model: model,
                 report: model.analyticsReport(report.id) ?? report
             )
+        }
+        .sheet(item: $editingChart) { chart in
+            AnalyticsChartEditor(model: model, chart: chart)
+                .id(chart.id)
         }
         .accessibilityIdentifier("analytics-report")
     }
@@ -71,40 +84,32 @@ struct AnalyticsReportView: View {
         }
     }
 
+    // MARK: - Таблица
+
     @ViewBuilder
     private func content(_ table: AnalyticsTable) -> some View {
         if table.issues.contains(where: isUnknownSource) {
             DeskPlaceholder(title: "Нет источника.")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 160)
         } else if table.columns.isEmpty, table.totalRows > 0 {
             DeskPlaceholder(title: "Нет поля.")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 160)
         } else if table.rows.isEmpty {
             DeskPlaceholder(title: "Нет данных.")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 160)
         } else {
-            tableContent(table)
+            headerRow(table.columns)
+            Divider()
+            ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
+                rowView(row, columns: table.columns)
+                Divider()
+            }
         }
     }
 
     private func isUnknownSource(_ issue: AnalyticsIssue) -> Bool {
         if case .unknownSource = issue { return true }
         return false
-    }
-
-    private func tableContent(_ table: AnalyticsTable) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                headerRow(table.columns)
-                Divider()
-                ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
-                    rowView(row, columns: table.columns)
-                    Divider()
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .accessibilityIdentifier("analytics-table")
     }
 
     private func headerRow(_ columns: [AnalyticsColumn]) -> some View {
@@ -192,5 +197,47 @@ struct AnalyticsReportView: View {
 
     private func alignment(_ column: AnalyticsColumn) -> Alignment {
         column.type.isNumeric ? .trailing : .leading
+    }
+
+    // MARK: - Диаграммы отчёта
+
+    private var chartsSection: some View {
+        let charts = model.analyticsCharts(forReport: report.id)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text("Диаграммы")
+                    .font(.headline)
+                Spacer(minLength: 4)
+                Button("＋ Диаграмма") {
+                    if let chart = model.createAnalyticsChart(reportID: report.id) {
+                        editingChart = chart
+                    }
+                }
+                .accessibilityIdentifier("analytics-add-chart")
+            }
+            if charts.isEmpty {
+                Text("Пока пусто.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 280, maximum: 420), spacing: 12)],
+                    alignment: .leading,
+                    spacing: 12
+                ) {
+                    ForEach(charts) { chart in
+                        AnalyticsChartCard(
+                            model: model,
+                            chart: chart,
+                            onEdit: { editingChart = chart },
+                            onDelete: { model.deleteAnalyticsChart(chart.id) }
+                        )
+                    }
+                }
+            }
+        }
+        .padding(.top, 20)
+        .padding(.bottom, 8)
+        .accessibilityIdentifier("analytics-charts")
     }
 }

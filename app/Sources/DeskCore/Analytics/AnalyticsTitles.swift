@@ -52,3 +52,67 @@ extension AnalyticsSortDirection {
         }
     }
 }
+
+extension AnalyticsMeasure {
+    /// Подпись агрегата в редакторе диаграммы.
+    public var title: String {
+        switch self {
+        case .count: deskLocalized("Количество")
+        case .distinct: deskLocalized("Уникальные")
+        case .sum: deskLocalized("Сумма")
+        case .average: deskLocalized("Среднее")
+        case .min: deskLocalized("Минимум")
+        case .max: deskLocalized("Максимум")
+        case .share: deskLocalized("Доля")
+        }
+    }
+
+    /// Нужно ли агрегату поле значения: `count` и `share` считаются без него.
+    public var needsField: Bool {
+        switch self {
+        case .count, .share: false
+        case .distinct, .sum, .average, .min, .max: true
+        }
+    }
+}
+
+extension AnalyticsChartKind {
+    /// Подпись типа диаграммы.
+    public var title: String {
+        switch self {
+        case .kpi: "KPI"
+        case .bars: deskLocalized("Полосы")
+        case .column: deskLocalized("Колонки")
+        case .line: deskLocalized("Линия")
+        case .pie: deskLocalized("Круг")
+        case .funnel: deskLocalized("Воронка")
+        case .table: deskLocalized("Таблица")
+        }
+    }
+
+    /// Лимит групп по умолчанию: топ-8, у таблицы — без лимита.
+    public var defaultLimit: Int? {
+        switch self {
+        case .kpi, .table: nil
+        case .bars, .column, .line, .pie, .funnel: 8
+        }
+    }
+}
+
+extension AnalyticsChartSort {
+    /// Подпись сортировки групп.
+    public var title: String {
+        switch self {
+        case .value: deskLocalized("По значению")
+        case .label: deskLocalized("По подписи")
+        }
+    }
+
+    /// Направление, с которым диаграмма показывает группы.
+    public var direction: AnalyticsSortDirection {
+        switch self {
+        case .value: .descending
+        case .label: .ascending
+        }
+    }
+}

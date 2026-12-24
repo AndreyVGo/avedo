@@ -844,47 +844,108 @@ public struct AnalyticsReport: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-// MARK: - Файл конфигурации
+// MARK: - Диаграмма
 
-/// Содержимое `analytics.json`: версия, выбранный отчёт и сохранённые отчёты.
-/// Диаграммы и дашборды появятся позже; их ключи, если они уже есть в файле,
-/// сохраняются в `extras` без потерь.
-public struct AnalyticsFile: Codable, Equatable, Sendable {
-    public static let currentVersion = 1
+/// Тип диаграммы. `table` — таблица агрегатов по группам.
+public enum AnalyticsChartKind: String, Codable, CaseIterable, Sendable {
+    case kpi
+    case bars
+    case column
+    case line
+    case pie
+    case funnel
+    case table
 
-    public var version: Int
-    public var selectedReport: String?
-    public var reports: [AnalyticsReport]
-    /// Ключи, которые текущая модель не знает: `charts`, `dashboards` и другие.
+    /// Нужна ли диаграмме группировка. KPI и таблица могут считать значение без групп.
+    public var needsGroupBy: Bool {
+        switch self {
+        case .kpi, .table: false
+        case .bars, .column, .line, .pie, .funnel: true
+        }
+    }
+}
+
+/// Сортировка групп диаграммы: по значению агрегата или по подписи.
+public enum AnalyticsChartSort: String, Codable, CaseIterable, Sendable {
+    case value
+    case label
+}
+
+/// Сохранённая диаграмма: представление над отчётом. Данные не хранит —
+/// только ссылку на отчёт и параметры показа.
+public struct AnalyticsChart: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    /// id отчёта, на который смотрит диаграмма.
+    public var report: String
+    public var kind: AnalyticsChartKind
+    /// Поле группировки из колонок отчёта; `nil` — без групп (KPI и таблица).
+    public var groupBy: String?
+    public var measure: AnalyticsMeasure
+    /// Поле значения для `distinct`, `sum`, `avg`, `min` и `max`; `nil` — поле группы.
+    public var measureField: String?
+    public var sort: AnalyticsChartSort
+    /// Топ-N групп; остальное сворачивается в «Другое». `nil` — без лимита.
+    public var limit: Int?
+    /// Ключи, которые текущая модель не знает. Сохраняются без изменений.
     public var extras: [String: AnalyticsJSON]
 
+    /// Ссылка на отчёт в терминах модели: диаграмма хранит только его id.
+    public var reportID: String { report }
+
     public init(
-        version: Int = AnalyticsFile.currentVersion,
-        selectedReport: String? = nil,
-        reports: [AnalyticsReport] = [],
+        id: String,
+        title: String,
+        report: String,
+        kind: AnalyticsChartKind = .bars,
+        groupBy: String? = nil,
+        measure: AnalyticsMeasure = .count,
+        measureField: String? = nil,
+        sort: AnalyticsChartSort = .value,
+        limit: Int? = nil,
         extras: [String: AnalyticsJSON] = [:]
     ) {
-        self.version = version
-        self.selectedReport = selectedReport
-        self.reports = reports
+        self.id = id
+        self.title = title
+        self.report = report
+        self.kind = kind
+        self.groupBy = groupBy
+        self.measure = measure
+        self.measureField = measureField
+        self.sort = sort
+        self.limit = limit
         self.extras = extras
     }
 
-    public static let empty = AnalyticsFile()
-
-    static let codingKeys: Set<String> = ["version", "selectedReport", "reports"]
+    static let codingKeys: Set<String> = [
+        "id", "title", "report", "kind", "groupBy", "measure", "measureField", "sort", "limit",
+    ]
 
     private enum CodingKeys: String, CodingKey {
-        case version
-        case selectedReport
-        case reports
+        case id
+        case title
+        case report
+        case kind
+        case groupBy
+        case measure
+        case measureField
+        case sort
+        case limit
     }
 
+    /// Незнакомый тип диаграммы читается как таблица, а неизвестные ключи
+    /// сохраняются: файл будущей версии не теряется целиком.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
-        selectedReport = try container.decodeIfPresent(String.self, forKey: .selectedReport)
-        reports = try container.decodeIfPresent([AnalyticsReport].self, forKey: .reports) ?? []
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+        report = try container.decodeIfPresent(String.self, forKey: .report) ?? ""
+        kind = (try? container.decodeIfPresent(AnalyticsChartKind.self, forKey: .kind)) ?? .table
+        groupBy = try container.decodeIfPresent(String.self, forKey: .groupBy)
+        measure = (try? container.decodeIfPresent(AnalyticsMeasure.self, forKey: .measure)) ?? .count
+        measureField = try container.decodeIfPresent(String.self, forKey: .measureField)
+        sort = (try? container.decodeIfPresent(AnalyticsChartSort.self, forKey: .sort)) ?? .value
+        limit = try container.decodeIfPresent(Int.self, forKey: .limit)
 
         var extras: [String: AnalyticsJSON] = [:]
         let anyContainer = try decoder.container(keyedBy: AnalyticsAnyCodingKey.self)
@@ -898,9 +959,97 @@ public struct AnalyticsFile: Codable, Equatable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: AnalyticsAnyCodingKey.self)
+        try container.encode(id, forKey: AnalyticsAnyCodingKey("id"))
+        try container.encode(title, forKey: AnalyticsAnyCodingKey("title"))
+        try container.encode(report, forKey: AnalyticsAnyCodingKey("report"))
+        try container.encode(kind, forKey: AnalyticsAnyCodingKey("kind"))
+        try container.encodeIfPresent(groupBy, forKey: AnalyticsAnyCodingKey("groupBy"))
+        try container.encode(measure, forKey: AnalyticsAnyCodingKey("measure"))
+        try container.encodeIfPresent(measureField, forKey: AnalyticsAnyCodingKey("measureField"))
+        try container.encode(sort, forKey: AnalyticsAnyCodingKey("sort"))
+        try container.encodeIfPresent(limit, forKey: AnalyticsAnyCodingKey("limit"))
+        for (key, value) in extras where !Self.codingKeys.contains(key) {
+            try container.encode(value, forKey: AnalyticsAnyCodingKey(key))
+        }
+    }
+}
+
+// MARK: - Файл конфигурации
+
+/// Содержимое `analytics.json`: версия, выбранный отчёт, сохранённые отчёты
+/// и диаграммы. Дашборды появятся позже; их ключи, если они уже есть в файле,
+/// сохраняются в `extras` без потерь.
+public struct AnalyticsFile: Codable, Equatable, Sendable {
+    public static let currentVersion = 1
+
+    public var version: Int
+    public var selectedReport: String?
+    public var reports: [AnalyticsReport]
+    /// Диаграммы — представления над отчётами; данных не хранят.
+    public var charts: [AnalyticsChart]
+    /// Ключи, которые текущая модель не знает: `dashboards` и другие.
+    public var extras: [String: AnalyticsJSON]
+
+    public init(
+        version: Int = AnalyticsFile.currentVersion,
+        selectedReport: String? = nil,
+        reports: [AnalyticsReport] = [],
+        charts: [AnalyticsChart] = [],
+        extras: [String: AnalyticsJSON] = [:]
+    ) {
+        self.version = version
+        self.selectedReport = selectedReport
+        self.reports = reports
+        self.charts = charts
+        self.extras = extras
+    }
+
+    public static let empty = AnalyticsFile()
+
+    static let codingKeys: Set<String> = ["version", "selectedReport", "reports", "charts"]
+
+    private enum CodingKeys: String, CodingKey {
+        case version
+        case selectedReport
+        case reports
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
+        selectedReport = try container.decodeIfPresent(String.self, forKey: .selectedReport)
+        reports = try container.decodeIfPresent([AnalyticsReport].self, forKey: .reports) ?? []
+        charts = []
+
+        var extras: [String: AnalyticsJSON] = [:]
+        let anyContainer = try decoder.container(keyedBy: AnalyticsAnyCodingKey.self)
+        for key in anyContainer.allKeys where !Self.codingKeys.contains(key.stringValue) {
+            if let value = try? anyContainer.decode(AnalyticsJSON.self, forKey: key) {
+                extras[key.stringValue] = value
+            }
+        }
+        let chartsKey = AnalyticsAnyCodingKey("charts")
+        if anyContainer.contains(chartsKey) {
+            if let decoded = try? anyContainer.decode([AnalyticsChart].self, forKey: chartsKey) {
+                charts = decoded
+            } else if let raw = try? anyContainer.decode(AnalyticsJSON.self, forKey: chartsKey) {
+                // Диаграммы незнакомого формата сохраняются как есть.
+                extras["charts"] = raw
+            }
+        }
+        self.extras = extras
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: AnalyticsAnyCodingKey.self)
         try container.encode(version, forKey: AnalyticsAnyCodingKey("version"))
         try container.encodeIfPresent(selectedReport, forKey: AnalyticsAnyCodingKey("selectedReport"))
         try container.encode(reports, forKey: AnalyticsAnyCodingKey("reports"))
+        if let raw = extras["charts"] {
+            try container.encode(raw, forKey: AnalyticsAnyCodingKey("charts"))
+        } else {
+            try container.encode(charts, forKey: AnalyticsAnyCodingKey("charts"))
+        }
         for (key, value) in extras where !Self.codingKeys.contains(key) {
             try container.encode(value, forKey: AnalyticsAnyCodingKey(key))
         }
@@ -995,6 +1144,97 @@ public struct AnalyticsGroupResult: Equatable, Sendable {
         self.measure = measure
         self.measureKind = measureKind
         self.share = share
+    }
+}
+
+// MARK: - Результат диаграммы
+
+/// Состояние диаграммы. Деградация короткая: удалённый отчёт, удалённое поле
+/// и пустая выборка не ломают отрисовку.
+public enum AnalyticsChartStatus: Equatable, Sendable {
+    case ready
+    case noReport
+    case noField
+    case noData
+
+    /// Короткое состояние для UI; `nil` — данные есть.
+    public var title: String? {
+        switch self {
+        case .ready: nil
+        case .noReport: deskLocalized("Нет отчёта.")
+        case .noField: deskLocalized("Нет поля.")
+        case .noData: deskLocalized("Нет данных.")
+        }
+    }
+}
+
+/// Точка диаграммы — одна группа отчёта.
+public struct AnalyticsChartPoint: Equatable, Sendable {
+    public var key: String
+    public var label: String
+    /// Значение для рисования; `0`, если агрегат пуст.
+    public var value: Double
+    /// Значение в тексте: число, доля в процентах или «—».
+    public var text: String
+    public var count: Int
+    /// Доля записей группы от выборки, 0…1.
+    public var share: Double
+
+    public init(
+        key: String,
+        label: String,
+        value: Double,
+        text: String,
+        count: Int,
+        share: Double
+    ) {
+        self.key = key
+        self.label = label
+        self.value = value
+        self.text = text
+        self.count = count
+        self.share = share
+    }
+}
+
+/// Вычисленная диаграмма: состояние и точки. Данных не хранит.
+public struct AnalyticsChartResult: Equatable, Sendable {
+    public var id: String
+    public var title: String
+    public var kind: AnalyticsChartKind
+    public var status: AnalyticsChartStatus
+    /// Подпись группировки (название колонки отчёта); `nil` — без групп.
+    public var groupTitle: String?
+    /// Подпись значения: «Количество», «Сумма · Комментарии» и т. п.
+    public var measureTitle: String
+    public var points: [AnalyticsChartPoint]
+    /// Итог для KPI — значение без групп.
+    public var totalText: String
+    public var totalRows: Int
+    public var issues: [AnalyticsIssue]
+
+    public init(
+        id: String,
+        title: String,
+        kind: AnalyticsChartKind,
+        status: AnalyticsChartStatus,
+        groupTitle: String? = nil,
+        measureTitle: String = "",
+        points: [AnalyticsChartPoint] = [],
+        totalText: String = "",
+        totalRows: Int = 0,
+        issues: [AnalyticsIssue] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.kind = kind
+        self.status = status
+        self.groupTitle = groupTitle
+        self.measureTitle = measureTitle
+        self.points = points
+        self.totalText = totalText
+        self.totalRows = totalRows
+        self.issues = issues
     }
 }
 
