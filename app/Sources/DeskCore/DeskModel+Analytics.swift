@@ -10,7 +10,74 @@ struct AnalyticsFactsCache {
     let taskFields: [TaskFieldDefinition]
     let calendarDays: [Date: CalendarDay]
     let reminders: RemindersListSnapshot?
+    let mailIndex: AnalyticsMailIndexSnapshot
+    let notesIndex: AnalyticsNotesIndexSnapshot
     let facts: AnalyticsFacts
+}
+
+/// Слепок локального индекса писем по полям, из которых строятся факты.
+/// Тело письма в слепок не входит: на факты оно не влияет, а сравнивать
+/// мегабайты тел при каждом чтении кэша незачем.
+struct AnalyticsMailIndexSnapshot: Equatable {
+    struct Entry: Equatable {
+        let id: String
+        let subject: String
+        let sender: String
+        let received: Double
+        let mailboxID: String
+    }
+
+    let entries: [Entry]
+
+    init(_ index: [String: MailIndexEntry]) {
+        entries = index
+            .map {
+                Entry(
+                    id: $0.key,
+                    subject: $0.value.subject,
+                    sender: $0.value.sender,
+                    received: $0.value.received,
+                    mailboxID: $0.value.mailboxID
+                )
+            }
+            .sorted { $0.id < $1.id }
+    }
+}
+
+/// Слепок локального индекса заметок по полям, из которых строятся факты.
+/// Тело заметки и его дата в слепок не входят по той же причине, что и у писем.
+struct AnalyticsNotesIndexSnapshot: Equatable {
+    struct Entry: Equatable {
+        let id: String
+        let title: String
+        let folderID: String
+        let folderName: String
+        let account: String
+        let created: Double
+        let modified: Double
+        let protected: Bool
+        let attachments: Int?
+    }
+
+    let entries: [Entry]
+
+    init(_ index: [String: NotesIndexEntry]) {
+        entries = index
+            .map {
+                Entry(
+                    id: $0.key,
+                    title: $0.value.title,
+                    folderID: $0.value.folderID,
+                    folderName: $0.value.folderName,
+                    account: $0.value.account,
+                    created: $0.value.created,
+                    modified: $0.value.modified,
+                    protected: $0.value.protected,
+                    attachments: $0.value.attachments
+                )
+            }
+            .sorted { $0.id < $1.id }
+    }
 }
 
 /// Построение плоских фактов из текущих моделей. Ничего не читает с диска.
@@ -24,6 +91,8 @@ public enum AnalyticsFactsBuilder {
         taskFields: [TaskFieldDefinition],
         calendarDays: [Date: CalendarDay] = [:],
         reminders: RemindersListSnapshot? = nil,
+        mailIndex: [String: MailIndexEntry] = [:],
+        notesIndex: [String: NotesIndexEntry] = [:],
         calendar: Calendar = .current
     ) -> AnalyticsFacts {
         AnalyticsFacts(
@@ -33,7 +102,9 @@ public enum AnalyticsFactsBuilder {
             people: personRecords(people, companies: companies),
             artifacts: artifactRecords(artifacts, calendar: calendar),
             calendarEvents: calendarEventRecords(calendarDays, calendar: calendar),
-            reminders: reminderRecords(reminders)
+            reminders: reminderRecords(reminders),
+            mail: mailRecords(mailIndex, calendar: calendar),
+            notes: noteRecords(notesIndex, calendar: calendar)
         )
     }
 
@@ -386,6 +457,109 @@ public enum AnalyticsFactsBuilder {
         return records
     }
 
+    // MARK: - Почта
+
+    /// Письма из локального индекса: только уже записанные темы, отправители,
+    /// даты, ящики и аккаунты. Записей с пустым ключом нет, порядок — сначала новые.
+    /// Ничего не загружает: пустой индекс даёт пустой набор.
+    ///
+    /// Флагов «прочитано»/«помечено» и вложений в индексе нет, поэтому их нет и в фактах:
+    /// они известны только загруженному разделу «Почта», а статистика его не читает.
+    public static func mailRecords(
+        _ index: [String: MailIndexEntry],
+        calendar: Calendar = .current
+    ) -> [AnalyticsRecord] {
+        index
+            .map { (id: $0.key.trimmingCharacters(in: .whitespacesAndNewlines), entry: $0.value) }
+            .filter { !$0.id.isEmpty }
+            .sorted { lhs, rhs in
+                if lhs.entry.received != rhs.entry.received {
+                    return lhs.entry.received > rhs.entry.received
+                }
+                return lhs.id < rhs.id
+            }
+            .map { item in
+                let entry = item.entry
+                var values: [String: AnalyticsValue] = [:]
+
+                values["id"] = .text(item.id)
+                putText(entry.subject, for: "subject", into: &values)
+                putText(entry.sender, for: "sender", into: &values)
+                if let received = analyticsDate(epochSeconds: entry.received, calendar: calendar) {
+                    values["received"] = .date(received)
+                }
+                // Ящик в индексе — `аккаунт\u{1}имя`. Синтетическая папка
+                // «Непрочитанные» в факты не попадает: у неё нет реального ящика.
+                if let box = MailLetterLinks.realMailbox(entry.mailboxID) {
+                    let name = box.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let account = box.account.trimmingCharacters(in: .whitespacesAndNewlines)
+                    values["mailbox"] = .reference(
+                        id: entry.mailboxID,
+                        title: name.isEmpty ? account : name
+                    )
+                    putText(account, for: "account", into: &values)
+                }
+
+                return AnalyticsRecord(id: item.id, values: values)
+            }
+    }
+
+    // MARK: - Заметки
+
+    /// Заметки из локального индекса: заголовок, папка, аккаунт, даты,
+    /// число вложений и защита. Записей с пустым ключом нет, порядок — сначала изменённые.
+    /// Вложений, которых индекс не знает (старые записи), в фактах нет.
+    public static func noteRecords(
+        _ index: [String: NotesIndexEntry],
+        calendar: Calendar = .current
+    ) -> [AnalyticsRecord] {
+        index
+            .map { (id: $0.key.trimmingCharacters(in: .whitespacesAndNewlines), entry: $0.value) }
+            .filter { !$0.id.isEmpty }
+            .sorted { lhs, rhs in
+                if lhs.entry.modified != rhs.entry.modified {
+                    return lhs.entry.modified > rhs.entry.modified
+                }
+                return lhs.id < rhs.id
+            }
+            .map { item in
+                let entry = item.entry
+                var values: [String: AnalyticsValue] = [:]
+
+                values["id"] = .text(item.id)
+                putText(entry.title, for: "title", into: &values)
+
+                let folderID = entry.folderID.trimmingCharacters(in: .whitespacesAndNewlines)
+                let folderName = entry.folderName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !folderID.isEmpty || !folderName.isEmpty {
+                    values["folder"] = .reference(
+                        id: folderID.isEmpty ? folderName : folderID,
+                        title: folderName.isEmpty ? folderID : folderName
+                    )
+                }
+
+                putText(entry.account, for: "account", into: &values)
+                if let created = analyticsDate(epochSeconds: entry.created, calendar: calendar) {
+                    values["created"] = .date(created)
+                }
+                if let modified = analyticsDate(epochSeconds: entry.modified, calendar: calendar) {
+                    values["modified"] = .date(modified)
+                }
+                if let attachments = entry.attachments, attachments >= 0 {
+                    values["attachments"] = .number(Double(attachments))
+                }
+                values["protected"] = .bool(entry.protected)
+
+                return AnalyticsRecord(id: item.id, values: values)
+            }
+    }
+
+    /// Дата индекса из секунд Unix. Ноль и мусор означают «дата неизвестна». 
+    static func analyticsDate(epochSeconds: Double, calendar: Calendar) -> AnalyticsDate? {
+        guard epochSeconds.isFinite, epochSeconds > 0 else { return nil }
+        return AnalyticsDate(date: Date(timeIntervalSince1970: epochSeconds), calendar: calendar)
+    }
+
     private static func putText(
         _ raw: String?,
         for key: String,
@@ -403,9 +577,13 @@ public enum AnalyticsFactsBuilder {
 extension DeskModel {
     /// Факты по всем локальным источникам. Кэш обновляется по версиям данных:
     /// карточки, контакты, компании, проекты, реестр артефактов, поля задач,
-    /// уже загруженные дни календаря и снимок напоминаний.
-    /// Загрузок не запускает: календарь и напоминания берутся из уже прочитанных данных.
+    /// уже загруженные дни календаря, снимок напоминаний и значения локальных
+    /// индексов почты и заметок.
+    /// Загрузок не запускает: календарь, напоминания, почта и заметки берутся
+    /// из уже прочитанных данных, а пустой индекс даёт пустой набор.
     public var analyticsFacts: AnalyticsFacts {
+        let mailIndex = AnalyticsMailIndexSnapshot(mailIndexEntries)
+        let notesIndex = AnalyticsNotesIndexSnapshot(notesIndexEntries)
         if let cache = analyticsFactsCache,
            cache.cardsVersion == cardsVersion,
            cache.peopleVersion == peopleVersion,
@@ -414,7 +592,9 @@ extension DeskModel {
            cache.artifacts == artifactsMap,
            cache.taskFields == taskFields,
            cache.calendarDays == calendarDays,
-           cache.reminders == remindersSnapshot {
+           cache.reminders == remindersSnapshot,
+           cache.mailIndex == mailIndex,
+           cache.notesIndex == notesIndex {
             return cache.facts
         }
         let facts = AnalyticsFactsBuilder.build(
@@ -425,7 +605,9 @@ extension DeskModel {
             artifacts: artifactsMap,
             taskFields: taskFields,
             calendarDays: calendarDays,
-            reminders: remindersSnapshot
+            reminders: remindersSnapshot,
+            mailIndex: mailIndexEntries,
+            notesIndex: notesIndexEntries
         )
         analyticsFactsBuilds += 1
         analyticsFactsCache = AnalyticsFactsCache(
@@ -437,6 +619,8 @@ extension DeskModel {
             taskFields: taskFields,
             calendarDays: calendarDays,
             reminders: remindersSnapshot,
+            mailIndex: mailIndex,
+            notesIndex: notesIndex,
             facts: facts
         )
         return facts

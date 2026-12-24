@@ -857,6 +857,10 @@ public struct AnalyticsFacts: Equatable, Sendable {
     public var calendarEvents: [AnalyticsRecord]
     /// Снимок списка «Напоминаний», прочитанный синхронизацией.
     public var reminders: [AnalyticsRecord]
+    /// Письма из локального индекса `mail-index.json`.
+    public var mail: [AnalyticsRecord]
+    /// Заметки из локального индекса `notes-index.json`.
+    public var notes: [AnalyticsRecord]
 
     public init(
         tasks: [AnalyticsRecord] = [],
@@ -865,7 +869,9 @@ public struct AnalyticsFacts: Equatable, Sendable {
         people: [AnalyticsRecord] = [],
         artifacts: [AnalyticsRecord] = [],
         calendarEvents: [AnalyticsRecord] = [],
-        reminders: [AnalyticsRecord] = []
+        reminders: [AnalyticsRecord] = [],
+        mail: [AnalyticsRecord] = [],
+        notes: [AnalyticsRecord] = []
     ) {
         self.tasks = tasks
         self.projects = projects
@@ -874,6 +880,8 @@ public struct AnalyticsFacts: Equatable, Sendable {
         self.artifacts = artifacts
         self.calendarEvents = calendarEvents
         self.reminders = reminders
+        self.mail = mail
+        self.notes = notes
     }
 
     public static let empty = AnalyticsFacts()
@@ -887,6 +895,8 @@ public struct AnalyticsFacts: Equatable, Sendable {
         case AnalyticsSourceID.artifacts: artifacts
         case AnalyticsSourceID.calendarEvents: calendarEvents
         case AnalyticsSourceID.reminders: reminders
+        case AnalyticsSourceID.mail: mail
+        case AnalyticsSourceID.notes: notes
         default: nil
         }
     }
@@ -900,6 +910,8 @@ public struct AnalyticsFacts: Equatable, Sendable {
             AnalyticsSourceID.artifacts,
             AnalyticsSourceID.calendarEvents,
             AnalyticsSourceID.reminders,
+            AnalyticsSourceID.mail,
+            AnalyticsSourceID.notes,
         ]
     }
 }

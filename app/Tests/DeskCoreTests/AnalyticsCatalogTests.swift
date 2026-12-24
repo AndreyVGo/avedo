@@ -3,7 +3,7 @@ import Testing
 @testable import DeskCore
 
 struct AnalyticsCatalogTests {
-    @Test func catalogHasSevenSourcesWithUniqueFields() {
+    @Test func catalogHasNineSourcesWithUniqueFields() {
         let sources = AnalyticsCatalog.sources()
         #expect(sources.map(\.id) == [
             AnalyticsSourceID.tasks,
@@ -13,6 +13,8 @@ struct AnalyticsCatalogTests {
             AnalyticsSourceID.artifacts,
             AnalyticsSourceID.calendarEvents,
             AnalyticsSourceID.reminders,
+            AnalyticsSourceID.mail,
+            AnalyticsSourceID.notes,
         ])
         #expect(AnalyticsCatalog.validationProblems().isEmpty)
         for source in sources {
@@ -158,6 +160,45 @@ struct AnalyticsCatalogTests {
         #expect(source?.field("priority")?.operators.contains(.inList) == true)
         // Модель напоминания не хранит сроков: в каталоге их нет.
         for id in ["due", "dueDate", "start", "remindAt", "list"] {
+            #expect(source?.field(id) == nil, "не должно быть поля \(id)")
+        }
+    }
+
+    @Test func mailSourceDescribesLocalIndexOnly() {
+        let source = AnalyticsCatalog.source(AnalyticsSourceID.mail)
+        #expect(source?.title == "Почта")
+        #expect(source?.fields.map(\.id) == ["id", "subject", "sender", "received", "mailbox", "account"])
+        #expect(source?.field("subject")?.type == .text)
+        #expect(source?.field("sender")?.type == .text)
+        #expect(source?.field("received")?.type == .date)
+        #expect(source?.field("mailbox")?.type == .reference)
+        #expect(source?.field("account")?.type == .text)
+        #expect(source?.field("received")?.measures == [.count, .distinct])
+        // mailbox-фильтр как у ссылки: равно, входит в список, пусто.
+        #expect(source?.field("mailbox")?.operators.contains(.inList) == true)
+        // В `mail-index.json` нет флагов и вложений: выдуманных полей в каталоге нет.
+        for id in ["read", "flagged", "attachments", "body", "due", "thread"] {
+            #expect(source?.field(id) == nil, "не должно быть поля \(id)")
+        }
+    }
+
+    @Test func notesSourceDescribesIndexWithoutBody() {
+        let source = AnalyticsCatalog.source(AnalyticsSourceID.notes)
+        #expect(source?.title == "Заметки")
+        #expect(
+            source?.fields.map(\.id)
+                == ["id", "title", "folder", "account", "created", "modified", "attachments", "protected"]
+        )
+        #expect(source?.field("folder")?.type == .reference)
+        #expect(source?.field("account")?.type == .text)
+        #expect(source?.field("created")?.type == .date)
+        #expect(source?.field("modified")?.type == .date)
+        #expect(source?.field("attachments")?.type == .number)
+        #expect(source?.field("attachments")?.measures.contains(.sum) == true)
+        #expect(source?.field("protected")?.type == .bool)
+        #expect(source?.field("protected")?.operators == [.isTrue, .isFalse])
+        // Тело заметки в отчёты не выводится и полем не является.
+        for id in ["body", "bodyDate", "html", "folderID"] {
             #expect(source?.field(id) == nil, "не должно быть поля \(id)")
         }
     }

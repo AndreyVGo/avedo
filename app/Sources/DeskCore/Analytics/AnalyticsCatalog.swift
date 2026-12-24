@@ -10,6 +10,8 @@ public enum AnalyticsSourceID {
     public static let artifacts = "artifacts"
     public static let calendarEvents = "calendarEvents"
     public static let reminders = "reminders"
+    public static let mail = "mail"
+    public static let notes = "notes"
 }
 
 // MARK: - Дескрипторы каталога
@@ -124,6 +126,8 @@ public enum AnalyticsCatalog {
             artifactsSource,
             calendarEventsSource,
             remindersSource,
+            mailSource,
+            notesSource,
         ]
     }
 
@@ -390,6 +394,47 @@ public enum AnalyticsCatalog {
                     type: .choice,
                     options: reminderPriorityOptions
                 ),
+            ]
+        )
+    }
+
+    /// Письма из локального индекса `mail-index.json`.
+    ///
+    /// Индекс хранит только тему, отправителя, дату получения, ящик, идентификатор
+    /// сообщения и тело. Флагов «прочитано»/«помечено» и вложений в нём нет, поэтому
+    /// таких полей в каталоге тоже нет: без чтения Mail.app их не из чего взять.
+    private static var mailSource: AnalyticsSourceDescriptor {
+        AnalyticsSourceDescriptor(
+            id: AnalyticsSourceID.mail,
+            title: deskLocalized("Почта"),
+            fields: [
+                AnalyticsFieldDescriptor(id: "id", title: deskLocalized("ID"), type: .text),
+                AnalyticsFieldDescriptor(id: "subject", title: deskLocalized("Тема"), type: .text),
+                AnalyticsFieldDescriptor(id: "sender", title: deskLocalized("Отправитель"), type: .text),
+                AnalyticsFieldDescriptor(id: "received", title: deskLocalized("Получено"), type: .date),
+                AnalyticsFieldDescriptor(id: "mailbox", title: deskLocalized("Ящик"), type: .reference),
+                AnalyticsFieldDescriptor(id: "account", title: deskLocalized("Аккаунт"), type: .text),
+            ]
+        )
+    }
+
+    /// Заметки из локального индекса `notes-index.json`.
+    ///
+    /// Тело заметки в каталог не попадает: для отчётов оно не нужно, а объём
+    /// индекса ограничен. Вложения — число из индекса; у старых записей его нет.
+    private static var notesSource: AnalyticsSourceDescriptor {
+        AnalyticsSourceDescriptor(
+            id: AnalyticsSourceID.notes,
+            title: deskLocalized("Заметки"),
+            fields: [
+                AnalyticsFieldDescriptor(id: "id", title: deskLocalized("ID"), type: .text),
+                AnalyticsFieldDescriptor(id: "title", title: deskLocalized("Название"), type: .text),
+                AnalyticsFieldDescriptor(id: "folder", title: deskLocalized("Папка"), type: .reference),
+                AnalyticsFieldDescriptor(id: "account", title: deskLocalized("Аккаунт"), type: .text),
+                AnalyticsFieldDescriptor(id: "created", title: deskLocalized("Создана"), type: .date),
+                AnalyticsFieldDescriptor(id: "modified", title: deskLocalized("Изменена"), type: .date),
+                AnalyticsFieldDescriptor(id: "attachments", title: deskLocalized("Вложения"), type: .number),
+                AnalyticsFieldDescriptor(id: "protected", title: deskLocalized("Защищена"), type: .bool),
             ]
         )
     }
