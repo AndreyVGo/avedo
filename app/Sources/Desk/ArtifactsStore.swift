@@ -21,6 +21,8 @@ final class SpotlightArtifactSearch: NSObject, ArtifactSearching {
     private var timeoutWork: DispatchWorkItem?
     private var observers: [NSObjectProtocol] = []
     private var finished = true
+    private var queryText = ""
+    private var fallbackCancellation: ArtifactFallbackCancellation?
 
     /// Пользовательские папки, которые существуют и не лежат в ~/Library.
     nonisolated static func defaultRoots() -> [URL] {
@@ -62,6 +64,7 @@ final class SpotlightArtifactSearch: NSObject, ArtifactSearching {
         let cap = max(1, min(limit > 0 ? limit : defaultLimit, 200))
         resultLimit = trimmed.isEmpty ? min(cap, 20) : cap
         queryRoots = effectiveRoots
+        queryText = trimmed
 
         let q = NSMetadataQuery()
         q.searchScopes = effectiveRoots
@@ -157,6 +160,38 @@ final class SpotlightArtifactSearch: NSObject, ArtifactSearching {
                 )
             )
         }
+        if hits.isEmpty, !queryText.isEmpty {
+            startFallback(query: queryText, roots: roots, limit: cap)
+        } else {
+            let pending = completion
+            clearCurrent()
+            pending?(.success(hits))
+        }
+    }
+
+    /// Spotlight не нашёл файл (например, индекс ещё не обновился).
+    /// Продолжаем тот же запрос обходом пользовательских папок.
+    private func startFallback(query: String, roots: [URL], limit: Int) {
+        let cancellation = ArtifactFallbackCancellation()
+        fallbackCancellation = cancellation
+        stopQuery()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let hits = ArtifactFallbackSearch.search(
+                query: query,
+                roots: roots,
+                limit: limit,
+                isCancelled: { cancellation.isCancelled }
+            )
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.finishFallback(hits, cancellation: cancellation)
+                }
+            }
+        }
+    }
+
+    private func finishFallback(_ hits: [ArtifactSearchHit], cancellation: ArtifactFallbackCancellation) {
+        guard fallbackCancellation === cancellation, !cancellation.isCancelled else { return }
         let pending = completion
         clearCurrent()
         pending?(.success(hits))
@@ -168,8 +203,7 @@ final class SpotlightArtifactSearch: NSObject, ArtifactSearching {
         pending(.failure(error))
     }
 
-    private func clearCurrent() {
-        finished = true
+    private func stopQuery() {
         timeoutWork?.cancel()
         timeoutWork = nil
         query?.stop()
@@ -178,6 +212,14 @@ final class SpotlightArtifactSearch: NSObject, ArtifactSearching {
         let center = NotificationCenter.default
         observers.forEach { center.removeObserver($0) }
         observers.removeAll()
+    }
+
+    private func clearCurrent() {
+        finished = true
+        stopQuery()
+        fallbackCancellation?.cancel()
+        fallbackCancellation = nil
+        queryText = ""
         completion = nil
     }
 
@@ -236,6 +278,7 @@ enum FinderPermission: Equatable, Sendable {
 enum FinderSelectionError: Error, Equatable, Sendable {
     case notAuthorized
     case consentRequired
+    case finderNotRunning
     case timedOut
     case failed(String)
 }
@@ -250,10 +293,27 @@ struct FinderSelection: Sendable {
     static let shared = FinderSelection()
 
     /// JXA: возвращает JSON-массив POSIX-путей выбранных элементов Finder.
+    /// Пустое выделение, отсутствие окна и ошибка `-1728` у selection/posixPath
+    /// означают пустой список, а не сбой. Если Finder не запущен, возвращается
+    /// `null`: приложение не запускает Finder само.
     static let script = """
-    const finder = Application('Finder');
-    const items = finder.selection();
-    JSON.stringify(items.map(item => item.posixPath()));
+    (() => {
+      const finder = Application('Finder');
+      if (!finder.running()) { return JSON.stringify(null); }
+      let paths = [];
+      try {
+        const items = finder.selection();
+        paths = items.map(item => {
+          try { return item.posixPath(); } catch (error) { return null; }
+        }).filter(path => typeof path === 'string' && path.length > 0);
+      } catch (error) {
+        const text = String(error && error.message ? error.message : error);
+        if (text.indexOf('-1728') === -1 && text.indexOf("Can't get object") === -1) {
+          throw error;
+        }
+      }
+      return JSON.stringify(paths);
+    })()
     """
 
     private static let queue = DispatchQueue(
@@ -310,9 +370,9 @@ struct FinderSelection: Sendable {
                 let text = try runner(Self.script, timeout)
                 return Self.parse(text)
             } catch let error as FinderSelectionError {
-                return .failure(error)
+                return Self.mapFailure(error)
             } catch {
-                return .failure(.failed(error.localizedDescription))
+                return Self.mapFailure(.failed(error.localizedDescription))
             }
         }
     }
@@ -330,12 +390,39 @@ struct FinderSelection: Sendable {
     static func parse(_ text: String) -> Result<[String], FinderSelectionError> {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return .success([]) }
+        if trimmed == "null" { return .failure(.finderNotRunning) }
         guard let data = trimmed.data(using: .utf8),
-              let raw = try? JSONSerialization.jsonObject(with: data) as? [Any] else {
+              let object = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) else {
+            return .failure(.failed("Некорректный ответ Finder"))
+        }
+        if object is NSNull { return .failure(.finderNotRunning) }
+        guard let raw = object as? [Any] else {
             return .failure(.failed("Некорректный ответ Finder"))
         }
         let paths = raw.compactMap { $0 as? String }.filter { !$0.isEmpty }
         return .success(paths)
+    }
+
+    /// `-1728` — нет окна/выделения (пустой успех), `-1743` — отказ в
+    /// автоматизации, `-1744` — нужно подтверждение пользователя.
+    static func mapFailure(_ error: FinderSelectionError) -> Result<[String], FinderSelectionError> {
+        guard case .failed(let message) = error else { return .failure(error) }
+        if Self.isNoSelectionMessage(message) { return .success([]) }
+        if Self.isNotAuthorizedMessage(message) { return .failure(.notAuthorized) }
+        if Self.isConsentRequiredMessage(message) { return .failure(.consentRequired) }
+        return .failure(error)
+    }
+
+    private static func isNoSelectionMessage(_ text: String) -> Bool {
+        text.contains("-1728") || text.localizedCaseInsensitiveContains("Can't get object")
+    }
+
+    private static func isNotAuthorizedMessage(_ text: String) -> Bool {
+        text.contains("-1743") || text.localizedCaseInsensitiveContains("not authorized")
+    }
+
+    private static func isConsentRequiredMessage(_ text: String) -> Bool {
+        text.contains("-1744") || text.localizedCaseInsensitiveContains("not allowed to send apple events")
     }
 
     static func runScript(_ script: String, timeout: TimeInterval) throws -> String {

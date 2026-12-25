@@ -13,6 +13,7 @@
 "Avedo — универсальный личный стол" = "Avedo — a universal personal desk";
 "Enter — создать" = "Enter — create";
 "Finder не ответил вовремя. Попробуйте «Выбрать в Finder…»." = "Finder didn't respond in time. Try “Choose in Finder…”.";
+"Finder не запущен. Откройте Finder и выделите файлы или папку, либо нажмите «Выбрать в Finder…»." = "Finder is not running. Open Finder and select files or a folder, or click “Choose in Finder…”.";
 "ID" = "ID";
 "OpenAI-совместимый API" = "OpenAI-compatible API";
 "\\(AgentCopy.launchFailed) нет терминала" = "\\(AgentCopy.launchFailed) no terminal";
@@ -86,7 +87,7 @@
 "Бросьте сюда карточку — закроется." = "Drop a card here to close it.";
 "Быстрый фильтр" = "Quick filter";
 "Быстрый фильтр: непрочитанные, с флажком, связанные с задачами, сегодня, последние 7 дней" = "Quick filter: unread, flagged, linked to tasks, today, last 7 days";
-"В Finder ничего не выбрано. Выделите файлы или папку и повторите, либо нажмите «Выбрать в Finder…»." = "Nothing is selected in Finder. Select files or a folder and try again, or click “Choose in Finder…”.";
+"В Finder ничего не выбрано или нет открытого окна. Выделите файлы или папку и повторите, либо нажмите «Выбрать в Finder…»." = "Nothing is selected in Finder or no Finder window is open. Select files or a folder and try again, or click “Choose in Finder…”.";
 "В «Заметках» пока нет папок и заметок или доступ ещё не выдан." = "No folders or notes in Notes yet, or access hasn't been granted.";
 "В архив" = "Archive";
 "В дереве нет проектов" = "No projects in the tree";
@@ -570,7 +571,7 @@
 "Подсказки" = "Suggestions";
 "Позже" = "Later";
 "Поиск Spotlight не запустился" = "Spotlight search didn’t start";
-"Поиск Spotlight по Документам, Загрузкам и Рабочему столу" = "Spotlight search in Documents, Downloads, and Desktop";
+"Поиск по имени в Документах, Загрузках и Рабочем столе" = "Search by name in Documents, Downloads, and Desktop";
 "Поиск артефактов не подключён" = "Artifact search is not connected";
 "Поиск занял слишком много времени" = "Search took too long";
 "Поиск отменён" = "Search cancelled";

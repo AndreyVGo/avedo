@@ -400,7 +400,7 @@ struct ArtifactPickerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Поиск Spotlight по Документам, Загрузкам и Рабочему столу")
+            Text("Поиск по имени в Документах, Загрузках и Рабочем столе")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -642,7 +642,7 @@ struct ArtifactPickerView: View {
             switch result {
             case .success(let urls):
                 if urls.isEmpty {
-                    actionNotice = "В Finder ничего не выбрано. Выделите файлы или папку и повторите, либо нажмите «Выбрать в Finder…»."
+                    actionNotice = deskLocalized("В Finder ничего не выбрано или нет открытого окна. Выделите файлы или папку и повторите, либо нажмите «Выбрать в Finder…».")
                 } else {
                     accept(urls)
                 }
@@ -658,6 +658,8 @@ struct ArtifactPickerView: View {
             return deskLocalized("Нет доступа к Finder: разрешите «Автоматизация → Avedo → Finder» в системных настройках или используйте «Выбрать в Finder…».")
         case .consentRequired:
             return deskLocalized("Нужно разрешение на управление Finder. Подтвердите запрос или используйте «Выбрать в Finder…».")
+        case .finderNotRunning:
+            return deskLocalized("Finder не запущен. Откройте Finder и выделите файлы или папку, либо нажмите «Выбрать в Finder…».")
         case .timedOut:
             return deskLocalized("Finder не ответил вовремя. Попробуйте «Выбрать в Finder…».")
         case .failed(let message):
