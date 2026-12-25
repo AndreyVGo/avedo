@@ -579,4 +579,35 @@ struct ContactsTests {
         let changed = await AgentProbe.waitUntil { fake.loadCalls == 1 }
         #expect(changed)
     }
+
+    /// Пустая адресная книга — защитный guard домена: синхронизация
+    /// останавливается, ничего не создаёт и не оставляет очередь на повтор.
+    @Test func emptyAddressBookGuardLeavesNoQueuedSync() {
+        let contacts = FakeContacts()
+        contacts.contacts = []
+        let person = Person(id: "p1", name: "Иван Петров", kind: .other, email: "ivan@example.ru", phone: "+7 900 1", note: nil, companyID: nil)
+        var snapshot = DeskSnapshot.empty
+        snapshot.people = [person]
+        let model = DeskModel(snapshot: snapshot, store: nil)
+        let url = mappingURL()
+        var mapping = ContactsMapping()
+        mapping.entries["p1"] = ContactsMappingEntry(personID: "p1", contactIdentifier: "c1", lastSyncedName: "Иван Петров", lastSyncedEmail: "ivan@example.ru", lastSyncedPhone: "+7 900 1", lastSyncedAt: 1)
+        mapping.save(to: url)
+        model.contactsMapFileURL = url
+        model.contactsAutoSyncEnabled = false
+        model.contactsFallbackInterval = 0
+        model.use(contacts)
+
+        model.syncContacts()
+
+        #expect(contacts.createCalls == 0)
+        #expect(contacts.updateCalls == 0)
+        #expect(contacts.removeCalls == 0)
+        #expect(model.people.count == 1)
+        #expect(model.contactsDriver.pendingReason == nil)
+        #expect(model.contactsDriver.token == 1)
+        if case .failed = model.contactsStatus {} else {
+            Issue.record("ожидался статус ошибки")
+        }
+    }
 }

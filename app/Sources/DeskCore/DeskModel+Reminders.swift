@@ -8,14 +8,11 @@ extension DeskModel {
     /// а системный запрос доступа бывает только при входе в «Задачи» или
     /// при ручном `syncReminders()`.
     public func use(_ reminders: any RemindersStoring) {
-        if let existing = remindersStore, remindersObservingStore {
+        if let existing = remindersStore, remindersDriver.isObserving {
             existing.stopObservingStoreChanges()
-            remindersObservingStore = false
+            remindersDriver.endObserving()
         }
-        cancelRemindersDebounce()
-        remindersPendingAutoSyncReason = nil
-        remindersAccessRefused = false
-        remindersAutoSyncGeneration += 1
+        remindersDriver.resetForNewStore()
         remindersStore = reminders
         remindersListInfoLoaded = false
         startRemindersObservingIfNeeded()
@@ -62,24 +59,24 @@ extension DeskModel {
     /// Отказ даёт статус `.denied` и сообщение, повторно диалог не открывается.
     public func requestRemindersAccessIfNeeded() {
         guard remindersAutoSyncEnabled, let store = remindersStore else { return }
-        guard !remindersAccessRequesting else { return }
+        guard !remindersDriver.accessRequesting else { return }
         switch store.accessState {
         case .granted:
-            remindersAccessRefused = false
+            remindersDriver.clearAccessRefused()
             scheduleRemindersSync(reason: .tasksSection)
         case .notDetermined:
-            guard !remindersAccessRefused else {
+            guard !remindersDriver.accessRefused else {
                 showRemindersDeniedState()
                 return
             }
-            remindersAccessRequesting = true
+            remindersDriver.beginAccessRequest()
             let requested = store
             requested.requestAccess { [weak self] granted in
                 guard let self else { return }
-                self.remindersAccessRequesting = false
+                self.remindersDriver.endAccessRequest()
                 guard self.remindersStore === requested else { return }
                 if granted {
-                    self.remindersAccessRefused = false
+                    self.remindersDriver.clearAccessRefused()
                     self.scheduleRemindersSync(reason: .tasksSection)
                 } else {
                     self.showRemindersDeniedState()
@@ -91,93 +88,35 @@ extension DeskModel {
     }
 
     /// Планирует синхронизацию по триггеру с дебаунсом и троттлингом.
-    /// Не запускает системный запрос доступа: без уже выданного доступа
-    /// автотриггеры (кроме входа в «Задачи») молчат.
     public func scheduleRemindersSync(reason: RemindersSyncReason) {
-        guard remindersAutoSyncEnabled, let store = remindersStore else { return }
-        if remindersSyncing {
-            if reason != .manual {
-                remindersPendingAutoSyncReason = reason
-            }
-            return
-        }
-        switch reason {
-        case .localChange, .storeChanged, .appActivated, .fallbackTimer, .tasksSection:
-            guard store.accessState == .granted else { return }
-        case .manual:
-            break
-        }
-        let now = remindersNow()
-        if reason != .manual, case .failed = remindersStatus,
-           let last = remindersLastSyncAttemptAt,
-           now.timeIntervalSince(last) < remindersFailureThrottle {
-            return
-        }
-        switch reason {
-        case .storeChanged, .appActivated, .fallbackTimer, .tasksSection:
-            if let last = remindersLastSyncAttemptAt,
-               now.timeIntervalSince(last) < remindersMinAutoInterval {
-                return
-            }
-        case .localChange, .manual:
-            break
-        }
-        let delay = remindersDebounceInterval(for: reason)
-        guard delay > 0 else {
-            cancelRemindersDebounce()
-            performRemindersSync(reason: reason)
-            return
-        }
-        cancelRemindersDebounce()
-        let generation = remindersDebounceGeneration
-        remindersDebounceDeadline = now.addingTimeInterval(delay)
-        remindersDebounceReason = reason
-        remindersDebounceTask = Task { @MainActor [weak self] in
-            guard let sleep = self?.remindersSleep else { return }
-            await sleep(delay)
-            guard !Task.isCancelled, let self, self.remindersDebounceGeneration == generation else { return }
-            self.remindersDebounceTask = nil
-            self.remindersDebounceDeadline = nil
-            self.remindersDebounceReason = nil
-            self.fireRemindersAutoSync(reason: reason)
-        }
+        remindersDriver.schedule(reason: reason)
     }
 
     /// Внешнее изменение в «Напоминаниях» (EKEventStoreChanged).
     /// Собственные записи синхронизации игнорируются, внешние — с дебаунсом
     /// и троттлингом, только при уже выданном доступе.
     public func notifyRemindersStoreChanged() {
-        guard remindersAutoSyncEnabled, remindersHasStore else { return }
-        guard !remindersSyncing, remindersSuppressAutoSync == 0 else { return }
-        scheduleRemindersSync(reason: .storeChanged)
+        remindersDriver.storeChanged(reason: .storeChanged)
     }
 
     /// Возврат в приложение / активация окна. Первая активация при запуске
     /// считается стартом и синхронизацию не запускает; дальше — троттлинг.
     public func notifyRemindersAppBecameActive() {
-        remindersAppActive = true
-        defer { remindersAppActivationSeen = true }
-        guard remindersAppActivationSeen else { return }
-        scheduleRemindersSync(reason: .appActivated)
+        remindersDriver.appBecameActive(reason: .appActivated)
     }
 
     public func notifyRemindersAppResignedActive() {
-        remindersAppActive = false
+        remindersDriver.appResignedActive()
     }
 
     /// Останавливает автосинхронизацию: отменяет таймеры, отписывает
     /// наблюдение за хранилищем и выключает триггеры. Ручной `syncReminders()`
     /// остаётся доступен.
     public func stopRemindersAutoSync() {
-        remindersAutoSyncEnabled = false
-        remindersAutoSyncGeneration += 1
-        cancelRemindersDebounce()
-        remindersPendingAutoSyncReason = nil
-        remindersFallbackTask?.cancel()
-        remindersFallbackTask = nil
-        if remindersObservingStore, let store = remindersStore {
+        remindersDriver.stop()
+        if remindersDriver.isObserving, let store = remindersStore {
             store.stopObservingStoreChanges()
-            remindersObservingStore = false
+            remindersDriver.endObserving()
         }
     }
 
@@ -188,8 +127,7 @@ extension DeskModel {
     /// автосинхронизации, и может запросить доступ (ручной retry).
     public func syncReminders() {
         guard !remindersSyncing else { return }
-        cancelRemindersDebounce()
-        remindersPendingAutoSyncReason = nil
+        remindersDriver.cancelForManualSync()
         performRemindersSync(reason: .manual)
     }
 
@@ -197,95 +135,57 @@ extension DeskModel {
 
     private static let remindersDeniedNotice = "Нет доступа к «Напоминаниям». Разрешите столу доступ в «Настройках» → «Конфиденциальность и безопасность» → «Напоминания» и повторите синхронизацию."
 
-    private func remindersDebounceInterval(for reason: RemindersSyncReason) -> TimeInterval {
-        switch reason {
-        case .localChange: return remindersLocalDebounce
-        case .storeChanged: return remindersStoreChangeDebounce
-        case .tasksSection, .appActivated, .fallbackTimer, .manual: return 0
-        }
-    }
-
-    private func cancelRemindersDebounce() {
-        remindersDebounceTask?.cancel()
-        remindersDebounceTask = nil
-        remindersDebounceDeadline = nil
-        remindersDebounceReason = nil
-        remindersDebounceGeneration += 1
+    /// Собирает драйвер автосинхронизации для «Напоминаний».
+    func makeRemindersSyncDriver() -> IntegrationSyncDriver<RemindersSyncReason> {
+        IntegrationSyncDriver(
+            classify: { reason in
+                switch reason {
+                case .localChange: return .local
+                case .storeChanged: return .storeChange
+                case .tasksSection, .appActivated, .fallbackTimer: return .throttled
+                case .manual: return .manual
+                }
+            },
+            isStoreAvailable: { [weak self] in self?.remindersStore != nil },
+            isAccessGranted: { [weak self] in self?.remindersStore?.accessState == .granted },
+            isSyncing: { [weak self] in self?.remindersSyncing ?? false },
+            isFailed: { [weak self] in
+                guard let self else { return false }
+                if case .failed = self.remindersStatus { return true }
+                return false
+            },
+            perform: { [weak self] reason in
+                self?.performRemindersSync(reason: reason)
+            }
+        )
     }
 
     private func startRemindersObservingIfNeeded() {
-        guard remindersAutoSyncEnabled, !remindersObservingStore, let store = remindersStore else { return }
-        remindersObservingStore = true
+        guard let store = remindersStore else { return }
+        guard remindersDriver.beginObserving() else { return }
         store.startObservingStoreChanges { [weak self] in
             self?.notifyRemindersStoreChanged()
         }
     }
 
     private func startRemindersFallbackTimerIfNeeded() {
-        remindersFallbackTask?.cancel()
-        remindersFallbackTask = nil
-        guard remindersAutoSyncEnabled, remindersStore != nil else { return }
-        let generation = remindersAutoSyncGeneration
-        remindersFallbackTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard let interval = self?.remindersFallbackInterval,
-                      interval > 0,
-                      self?.remindersAutoSyncGeneration == generation else { return }
-                let sleep = self?.remindersSleep ?? { _ in }
-                await sleep(interval)
-                guard !Task.isCancelled, let self, self.remindersAutoSyncGeneration == generation else { return }
-                if self.remindersAppActive {
-                    self.scheduleRemindersSync(reason: .fallbackTimer)
-                }
-            }
-        }
-    }
-
-    private func fireRemindersAutoSync(reason: RemindersSyncReason) {
-        guard remindersAutoSyncEnabled, let store = remindersStore else { return }
-        if remindersSyncing {
-            if reason != .manual {
-                remindersPendingAutoSyncReason = reason
-            }
-            return
-        }
-        guard reason == .manual || store.accessState == .granted else { return }
-        let now = remindersNow()
-        if reason != .manual, case .failed = remindersStatus,
-           let last = remindersLastSyncAttemptAt,
-           now.timeIntervalSince(last) < remindersFailureThrottle {
-            return
-        }
-        switch reason {
-        case .storeChanged, .appActivated, .fallbackTimer, .tasksSection:
-            if let last = remindersLastSyncAttemptAt,
-               now.timeIntervalSince(last) < remindersMinAutoInterval {
-                return
-            }
-        case .localChange, .manual:
-            break
-        }
-        performRemindersSync(reason: reason)
+        remindersDriver.startFallbackTimer(reason: .fallbackTimer)
     }
 
     private func showRemindersDeniedState() {
         remindersSyncing = false
-        remindersAccessRefused = true
+        remindersDriver.markAccessRefused()
         remindersStatus = .denied
         remindersNotice = Self.remindersDeniedNotice
     }
 
     private func drainRemindersPendingSync() {
-        guard let pending = remindersPendingAutoSyncReason else { return }
-        remindersPendingAutoSyncReason = nil
-        scheduleRemindersSync(reason: pending)
+        remindersDriver.drainPending()
     }
 
     private func performRemindersSync(reason: RemindersSyncReason) {
         guard !remindersSyncing else {
-            if reason != .manual {
-                remindersPendingAutoSyncReason = reason
-            }
+            remindersDriver.enqueue(reason: reason)
             return
         }
         let mapURL = remindersMapFile
@@ -297,18 +197,17 @@ extension DeskModel {
             remindersSyncing = false
             return
         }
-        remindersLastSyncAttemptAt = remindersNow()
+        remindersDriver.recordSyncAttempt()
         remindersSyncing = true
         remindersStatus = .syncing
         remindersNotice = nil
-        remindersToken += 1
-        let token = remindersToken
+        let token = remindersDriver.nextToken()
         let hint = mapping.listIdentifier.isEmpty ? nil : mapping.listIdentifier
         store.loadList(
             named: RemindersMapping.defaultListTitle,
             identifier: hint
         ) { [weak self] result in
-            guard let self, self.remindersToken == token else { return }
+            guard let self, self.remindersDriver.token == token else { return }
             switch result {
             case .denied:
                 self.showRemindersDeniedState()
@@ -319,7 +218,7 @@ extension DeskModel {
                 self.remindersNotice = "Не удалось прочитать «Напоминания»: \(message)"
                 self.drainRemindersPendingSync()
             case .loaded(let snapshot):
-                self.remindersAccessRefused = false
+                self.remindersDriver.clearAccessRefused()
                 // Снимок уже прочитан синхронизацией: статистика берёт его как есть.
                 self.remindersSnapshot = snapshot
                 self.runRemindersSync(
@@ -365,15 +264,15 @@ extension DeskModel {
             // Своя правка карточек не должна запускать новый автосинк.
             let wasUndoing = model.isUndoing
             model.isUndoing = true
-            model.remindersSuppressAutoSync += 1
+            model.remindersDriver.beginSuppressing()
             model.cards = nextCards
             model.persist()
-            model.remindersSuppressAutoSync -= 1
+            model.remindersDriver.endSuppressing()
             model.isUndoing = wasUndoing
         }
 
         func finish() {
-            guard model.remindersToken == token else { return }
+            guard model.remindersDriver.token == token else { return }
             persistCards()
 
             var mapping = initial

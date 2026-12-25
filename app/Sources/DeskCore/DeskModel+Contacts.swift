@@ -7,14 +7,11 @@ extension DeskModel {
     /// не запрашивает: автосинхронизация ждёт триггеров, а системный запрос
     /// доступа бывает только при входе в «Люди» или при ручном `syncContacts()`.
     public func use(_ contacts: any ContactsStoring) {
-        if let existing = contactsStore, contactsObservingStore {
+        if let existing = contactsStore, contactsDriver.isObserving {
             existing.stopObservingChanges()
-            contactsObservingStore = false
+            contactsDriver.endObserving()
         }
-        cancelContactsDebounce()
-        contactsPendingAutoSyncReason = nil
-        contactsAccessRefused = false
-        contactsAutoSyncGeneration += 1
+        contactsDriver.resetForNewStore()
         contactsStore = contacts
         startContactsObservingIfNeeded()
         startContactsFallbackTimerIfNeeded()
@@ -82,24 +79,24 @@ extension DeskModel {
     /// запускает синхронизацию. Отказ даёт статус `.denied` и сообщение.
     public func requestContactsAccessIfNeeded() {
         guard contactsAutoSyncEnabled, let store = contactsStore else { return }
-        guard !contactsAccessRequesting else { return }
+        guard !contactsDriver.accessRequesting else { return }
         switch store.accessState {
         case .granted:
-            contactsAccessRefused = false
+            contactsDriver.clearAccessRefused()
             scheduleContactsSync(reason: .peopleSection)
         case .notDetermined:
-            guard !contactsAccessRefused else {
+            guard !contactsDriver.accessRefused else {
                 showContactsDeniedState()
                 return
             }
-            contactsAccessRequesting = true
+            contactsDriver.beginAccessRequest()
             let requested = store
             requested.requestAccess { [weak self] granted in
                 guard let self else { return }
-                self.contactsAccessRequesting = false
+                self.contactsDriver.endAccessRequest()
                 guard self.contactsStore === requested else { return }
                 if granted {
-                    self.contactsAccessRefused = false
+                    self.contactsDriver.clearAccessRefused()
                     self.scheduleContactsSync(reason: .peopleSection)
                 } else {
                     self.showContactsDeniedState()
@@ -111,88 +108,30 @@ extension DeskModel {
     }
 
     /// Планирует синхронизацию по триггеру с дебаунсом и троттлингом.
-    /// Не запускает системный запрос доступа: без уже выданного доступа
-    /// автотриггеры (кроме входа в «Люди») молчат.
     public func scheduleContactsSync(reason: ContactsSyncReason) {
-        guard contactsAutoSyncEnabled, let store = contactsStore else { return }
-        if contactsSyncing {
-            if reason != .manual {
-                contactsPendingAutoSyncReason = reason
-            }
-            return
-        }
-        switch reason {
-        case .localChange, .storeChanged, .appActivated, .fallbackTimer, .peopleSection:
-            guard store.accessState == .granted else { return }
-        case .manual:
-            break
-        }
-        let now = contactsNow()
-        if reason != .manual, case .failed = contactsStatus,
-           let last = contactsLastSyncAttemptAt,
-           now.timeIntervalSince(last) < contactsFailureThrottle {
-            return
-        }
-        switch reason {
-        case .storeChanged, .appActivated, .fallbackTimer, .peopleSection:
-            if let last = contactsLastSyncAttemptAt,
-               now.timeIntervalSince(last) < contactsMinAutoInterval {
-                return
-            }
-        case .localChange, .manual:
-            break
-        }
-        let delay = contactsDebounceInterval(for: reason)
-        guard delay > 0 else {
-            cancelContactsDebounce()
-            performContactsSync(reason: reason)
-            return
-        }
-        cancelContactsDebounce()
-        let generation = contactsDebounceGeneration
-        contactsDebounceDeadline = now.addingTimeInterval(delay)
-        contactsDebounceReason = reason
-        contactsDebounceTask = Task { @MainActor [weak self] in
-            guard let sleep = self?.contactsSleep else { return }
-            await sleep(delay)
-            guard !Task.isCancelled, let self, self.contactsDebounceGeneration == generation else { return }
-            self.contactsDebounceTask = nil
-            self.contactsDebounceDeadline = nil
-            self.contactsDebounceReason = nil
-            self.fireContactsAutoSync(reason: reason)
-        }
+        contactsDriver.schedule(reason: reason)
     }
 
     /// Внешнее изменение в «Контактах» (`CNContactStoreDidChange`).
     public func notifyContactsStoreChanged() {
-        guard contactsAutoSyncEnabled, contactsHasStore else { return }
-        guard !contactsSyncing, contactsSuppressAutoSync == 0 else { return }
-        scheduleContactsSync(reason: .storeChanged)
+        contactsDriver.storeChanged(reason: .storeChanged)
     }
 
     /// Возврат в приложение / активация окна.
     public func notifyContactsAppBecameActive() {
-        contactsAppActive = true
-        defer { contactsAppActivationSeen = true }
-        guard contactsAppActivationSeen else { return }
-        scheduleContactsSync(reason: .appActivated)
+        contactsDriver.appBecameActive(reason: .appActivated)
     }
 
     public func notifyContactsAppResignedActive() {
-        contactsAppActive = false
+        contactsDriver.appResignedActive()
     }
 
     /// Останавливает автосинхронизацию: отменяет таймеры и отписывает наблюдение.
     public func stopContactsAutoSync() {
-        contactsAutoSyncEnabled = false
-        contactsAutoSyncGeneration += 1
-        cancelContactsDebounce()
-        contactsPendingAutoSyncReason = nil
-        contactsFallbackTask?.cancel()
-        contactsFallbackTask = nil
-        if contactsObservingStore, let store = contactsStore {
+        contactsDriver.stop()
+        if contactsDriver.isObserving, let store = contactsStore {
             store.stopObservingChanges()
-            contactsObservingStore = false
+            contactsDriver.endObserving()
         }
     }
 
@@ -203,8 +142,7 @@ extension DeskModel {
     /// автосинхронизации, и может запросить доступ (ручной retry).
     public func syncContacts() {
         guard !contactsSyncing else { return }
-        cancelContactsDebounce()
-        contactsPendingAutoSyncReason = nil
+        contactsDriver.cancelForManualSync()
         performContactsSync(reason: .manual)
     }
 
@@ -212,95 +150,57 @@ extension DeskModel {
 
     private static let contactsDeniedNotice = "Нет доступа к «Контактам». Разрешите Avedo доступ в «Настройках» → «Конфиденциальность и безопасность» → «Контакты» и повторите синхронизацию."
 
-    private func contactsDebounceInterval(for reason: ContactsSyncReason) -> TimeInterval {
-        switch reason {
-        case .localChange: return contactsLocalDebounce
-        case .storeChanged: return contactsStoreChangeDebounce
-        case .peopleSection, .appActivated, .fallbackTimer, .manual: return 0
-        }
-    }
-
-    private func cancelContactsDebounce() {
-        contactsDebounceTask?.cancel()
-        contactsDebounceTask = nil
-        contactsDebounceDeadline = nil
-        contactsDebounceReason = nil
-        contactsDebounceGeneration += 1
+    /// Собирает драйвер автосинхронизации для «Контактов».
+    func makeContactsSyncDriver() -> IntegrationSyncDriver<ContactsSyncReason> {
+        IntegrationSyncDriver(
+            classify: { reason in
+                switch reason {
+                case .localChange: return .local
+                case .storeChanged: return .storeChange
+                case .peopleSection, .appActivated, .fallbackTimer: return .throttled
+                case .manual: return .manual
+                }
+            },
+            isStoreAvailable: { [weak self] in self?.contactsStore != nil },
+            isAccessGranted: { [weak self] in self?.contactsStore?.accessState == .granted },
+            isSyncing: { [weak self] in self?.contactsSyncing ?? false },
+            isFailed: { [weak self] in
+                guard let self else { return false }
+                if case .failed = self.contactsStatus { return true }
+                return false
+            },
+            perform: { [weak self] reason in
+                self?.performContactsSync(reason: reason)
+            }
+        )
     }
 
     private func startContactsObservingIfNeeded() {
-        guard contactsAutoSyncEnabled, !contactsObservingStore, let store = contactsStore else { return }
-        contactsObservingStore = true
+        guard let store = contactsStore else { return }
+        guard contactsDriver.beginObserving() else { return }
         store.startObservingChanges { [weak self] in
             self?.notifyContactsStoreChanged()
         }
     }
 
     private func startContactsFallbackTimerIfNeeded() {
-        contactsFallbackTask?.cancel()
-        contactsFallbackTask = nil
-        guard contactsAutoSyncEnabled, contactsStore != nil else { return }
-        let generation = contactsAutoSyncGeneration
-        contactsFallbackTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard let interval = self?.contactsFallbackInterval,
-                      interval > 0,
-                      self?.contactsAutoSyncGeneration == generation else { return }
-                let sleep = self?.contactsSleep ?? { _ in }
-                await sleep(interval)
-                guard !Task.isCancelled, let self, self.contactsAutoSyncGeneration == generation else { return }
-                if self.contactsAppActive {
-                    self.scheduleContactsSync(reason: .fallbackTimer)
-                }
-            }
-        }
-    }
-
-    private func fireContactsAutoSync(reason: ContactsSyncReason) {
-        guard contactsAutoSyncEnabled, let store = contactsStore else { return }
-        if contactsSyncing {
-            if reason != .manual {
-                contactsPendingAutoSyncReason = reason
-            }
-            return
-        }
-        guard reason == .manual || store.accessState == .granted else { return }
-        let now = contactsNow()
-        if reason != .manual, case .failed = contactsStatus,
-           let last = contactsLastSyncAttemptAt,
-           now.timeIntervalSince(last) < contactsFailureThrottle {
-            return
-        }
-        switch reason {
-        case .storeChanged, .appActivated, .fallbackTimer, .peopleSection:
-            if let last = contactsLastSyncAttemptAt,
-               now.timeIntervalSince(last) < contactsMinAutoInterval {
-                return
-            }
-        case .localChange, .manual:
-            break
-        }
-        performContactsSync(reason: reason)
+        contactsDriver.startFallbackTimer(reason: .fallbackTimer)
     }
 
     private func showContactsDeniedState() {
         contactsSyncing = false
-        contactsAccessRefused = true
+        contactsDriver.markAccessRefused()
         contactsStatus = .denied
         contactsNotice = Self.contactsDeniedNotice
     }
 
     private func drainContactsPendingSync() {
-        guard let pending = contactsPendingAutoSyncReason else { return }
-        contactsPendingAutoSyncReason = nil
-        scheduleContactsSync(reason: pending)
+        contactsDriver.drainPending()
     }
 
     private func performContactsSync(reason: ContactsSyncReason) {
         guard !contactsSyncing else {
-            if reason != .manual {
-                contactsPendingAutoSyncReason = reason
-            }
+            contactsDriver.enqueue(reason: reason)
             return
         }
         let mapURL = contactsMapFile
@@ -312,14 +212,13 @@ extension DeskModel {
             contactsSyncing = false
             return
         }
-        contactsLastSyncAttemptAt = contactsNow()
+        contactsDriver.recordSyncAttempt()
         contactsSyncing = true
         contactsStatus = .syncing
         contactsNotice = nil
-        contactsToken += 1
-        let token = contactsToken
+        let token = contactsDriver.nextToken()
         store.loadContacts { [weak self] result in
-            guard let self, self.contactsToken == token else { return }
+            guard let self, self.contactsDriver.token == token else { return }
             switch result {
             case .denied:
                 self.showContactsDeniedState()
@@ -330,7 +229,7 @@ extension DeskModel {
                 self.contactsNotice = "Не удалось прочитать «Контакты»: \(message)"
                 self.drainContactsPendingSync()
             case .loaded(let snapshot):
-                self.contactsAccessRefused = false
+                self.contactsDriver.clearAccessRefused()
                 self.runContactsSync(
                     store: store,
                     snapshot: snapshot,
@@ -398,16 +297,16 @@ extension DeskModel {
             guard nextPeople != model.people || nextCompanies != model.companies else { return }
             let wasUndoing = model.isUndoing
             model.isUndoing = true
-            model.contactsSuppressAutoSync += 1
+            model.contactsDriver.beginSuppressing()
             model.people = nextPeople
             model.companies = nextCompanies
             model.persist()
-            model.contactsSuppressAutoSync -= 1
+            model.contactsDriver.endSuppressing()
             model.isUndoing = wasUndoing
         }
 
         func finish() {
-            guard model.contactsToken == token else { return }
+            guard model.contactsDriver.token == token else { return }
             persistPeople()
 
             var mapping = initial

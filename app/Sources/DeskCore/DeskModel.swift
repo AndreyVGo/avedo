@@ -127,7 +127,7 @@ public final class DeskModel: ObservableObject {
     @Published public var cards: [WorkCard] {
         didSet {
             cardsVersion += 1
-            if oldValue != cards, remindersSuppressAutoSync == 0 {
+            if oldValue != cards, remindersDriver.suppressCount == 0 {
                 scheduleRemindersSync(reason: .localChange)
             }
             scheduleEmbeddingIndexRefreshIfNeeded()
@@ -138,7 +138,7 @@ public final class DeskModel: ObservableObject {
     @Published public var people: [Person] {
         didSet {
             peopleVersion += 1
-            if oldValue != people, contactsSuppressAutoSync == 0 {
+            if oldValue != people, contactsDriver.suppressCount == 0 {
                 scheduleContactsSync(reason: .localChange)
             }
         }
@@ -438,62 +438,78 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var analyticsSelectedDashboardID: String?
     /// Ключи `analytics.json`, которых текущая модель не знает.
     var analyticsExtras: [String: AnalyticsJSON] = [:]
-    var remindersToken = 0
+    /// Планировщик автосинхронизации задач с «Напоминаниями».
+    lazy var remindersDriver = makeRemindersSyncDriver()
+    /// Планировщик автосинхронизации людей с «Контактами».
+    lazy var contactsDriver = makeContactsSyncDriver()
     /// Автосинхронизация по триггерам; ручной `syncReminders()` работает всегда.
-    public var remindersAutoSyncEnabled = true
-    var remindersDebounceTask: Task<Void, Never>?
-    var remindersDebounceDeadline: Date?
-    var remindersDebounceReason: RemindersSyncReason?
-    var remindersDebounceGeneration = 0
-    var remindersPendingAutoSyncReason: RemindersSyncReason?
-    var remindersLastSyncAttemptAt: Date?
-    /// Подавление локального триггера, пока синхронизация сама меняет карточки.
-    var remindersSuppressAutoSync = 0
-    var remindersAccessRequesting = false
-    var remindersAccessRefused = false
-    var remindersObservingStore = false
-    var remindersFallbackTask: Task<Void, Never>?
-    var remindersAutoSyncGeneration = 0
-    var remindersAppActive = false
-    var remindersAppActivationSeen = false
-    var remindersNow: () -> Date = { Date() }
-    var remindersSleep: (TimeInterval) async -> Void = { seconds in
-        guard seconds > 0 else { return }
-        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    public var remindersAutoSyncEnabled: Bool {
+        get { remindersDriver.enabled }
+        set { remindersDriver.enabled = newValue }
     }
-    var remindersLocalDebounce: TimeInterval = 1.0
-    var remindersStoreChangeDebounce: TimeInterval = 0.7
-    var remindersMinAutoInterval: TimeInterval = 20
-    var remindersFailureThrottle: TimeInterval = 30
-    var remindersFallbackInterval: TimeInterval = 180
-    var contactsToken = 0
     /// Автосинхронизация людей с «Контактами»; ручной `syncContacts()` работает всегда.
-    public var contactsAutoSyncEnabled = true
-    var contactsDebounceTask: Task<Void, Never>?
-    var contactsDebounceDeadline: Date?
-    var contactsDebounceReason: ContactsSyncReason?
-    var contactsDebounceGeneration = 0
-    var contactsPendingAutoSyncReason: ContactsSyncReason?
-    var contactsLastSyncAttemptAt: Date?
-    /// Подавление локального триггера, пока синхронизация сама меняет людей.
-    var contactsSuppressAutoSync = 0
-    var contactsAccessRequesting = false
-    var contactsAccessRefused = false
-    var contactsObservingStore = false
-    var contactsFallbackTask: Task<Void, Never>?
-    var contactsAutoSyncGeneration = 0
-    var contactsAppActive = false
-    var contactsAppActivationSeen = false
-    var contactsNow: () -> Date = { Date() }
-    var contactsSleep: (TimeInterval) async -> Void = { seconds in
-        guard seconds > 0 else { return }
-        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    public var contactsAutoSyncEnabled: Bool {
+        get { contactsDriver.enabled }
+        set { contactsDriver.enabled = newValue }
     }
-    var contactsLocalDebounce: TimeInterval = 1.0
-    var contactsStoreChangeDebounce: TimeInterval = 0.7
-    var contactsMinAutoInterval: TimeInterval = 20
-    var contactsFailureThrottle: TimeInterval = 30
-    var contactsFallbackInterval: TimeInterval = 180
+    var remindersDebounceTask: Task<Void, Never>? { remindersDriver.debounceTask }
+    var contactsDebounceTask: Task<Void, Never>? { contactsDriver.debounceTask }
+    var remindersNow: () -> Date {
+        get { remindersDriver.now }
+        set { remindersDriver.now = newValue }
+    }
+    var remindersSleep: (TimeInterval) async -> Void {
+        get { remindersDriver.sleep }
+        set { remindersDriver.sleep = newValue }
+    }
+    var remindersLocalDebounce: TimeInterval {
+        get { remindersDriver.localDebounce }
+        set { remindersDriver.localDebounce = newValue }
+    }
+    var remindersStoreChangeDebounce: TimeInterval {
+        get { remindersDriver.storeChangeDebounce }
+        set { remindersDriver.storeChangeDebounce = newValue }
+    }
+    var remindersMinAutoInterval: TimeInterval {
+        get { remindersDriver.minAutoInterval }
+        set { remindersDriver.minAutoInterval = newValue }
+    }
+    var remindersFailureThrottle: TimeInterval {
+        get { remindersDriver.failureThrottle }
+        set { remindersDriver.failureThrottle = newValue }
+    }
+    var remindersFallbackInterval: TimeInterval {
+        get { remindersDriver.fallbackInterval }
+        set { remindersDriver.fallbackInterval = newValue }
+    }
+    var contactsNow: () -> Date {
+        get { contactsDriver.now }
+        set { contactsDriver.now = newValue }
+    }
+    var contactsSleep: (TimeInterval) async -> Void {
+        get { contactsDriver.sleep }
+        set { contactsDriver.sleep = newValue }
+    }
+    var contactsLocalDebounce: TimeInterval {
+        get { contactsDriver.localDebounce }
+        set { contactsDriver.localDebounce = newValue }
+    }
+    var contactsStoreChangeDebounce: TimeInterval {
+        get { contactsDriver.storeChangeDebounce }
+        set { contactsDriver.storeChangeDebounce = newValue }
+    }
+    var contactsMinAutoInterval: TimeInterval {
+        get { contactsDriver.minAutoInterval }
+        set { contactsDriver.minAutoInterval = newValue }
+    }
+    var contactsFailureThrottle: TimeInterval {
+        get { contactsDriver.failureThrottle }
+        set { contactsDriver.failureThrottle = newValue }
+    }
+    var contactsFallbackInterval: TimeInterval {
+        get { contactsDriver.fallbackInterval }
+        set { contactsDriver.fallbackInterval = newValue }
+    }
     public var notesIndexFileURL: URL?
     public var notesFoldersFileURL: URL?
     var notesLoadToken = 0
