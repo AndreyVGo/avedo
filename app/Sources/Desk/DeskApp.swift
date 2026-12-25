@@ -42,14 +42,13 @@ final class DeskAppDelegate: NSObject, NSApplicationDelegate {
     /// Ссылка `avedo://search?q=...` из Shortcuts/браузера: запрос уходит в
     /// мост, панель поиска откроется после готовности модели.
     func application(_ application: NSApplication, open urls: [URL]) {
-        var handled = false
-        for url in urls {
-            guard let query = SearchURL.query(from: url) else { continue }
-            handled = true
+        let queries = urls.compactMap { SearchURL.query(from: $0) }
+        guard !queries.isEmpty else { return }
+        // Сначала активируем основное окно, потом показываем панель:
+        // иначе activateMainWindow перехватит key и панель сразу закроется.
+        spotlightRouter.activateMainWindow()
+        for query in queries {
             SearchRequestBridge.shared.submit(query)
-        }
-        if handled {
-            spotlightRouter.activateMainWindow()
         }
     }
 
@@ -144,7 +143,7 @@ struct DeskApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        Window("Avedo", id: "main") {
             RootView(model: model, updates: updates)
                 .frame(minWidth: 1100, minHeight: 680)
                 .onAppear {
@@ -162,6 +161,7 @@ struct DeskApp: App {
                 }
         }
         .defaultSize(width: 1280, height: 800)
+        .handlesExternalEvents(matching: [])
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Проверить обновления…") {
