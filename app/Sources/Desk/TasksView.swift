@@ -20,8 +20,19 @@ struct TasksView: View {
     @ObservedObject var model: DeskModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             remindersHeader
+            if showsBulkSelectionBar {
+                BulkSelectionBar(model: model)
+            }
+            if let note = model.bulkNote {
+                Text(note)
+                    .font(.callout)
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .accessibilityIdentifier("bulk-note")
+            }
             switch model.place.taskLayout {
             case .board:
                 GeometryReader { geometry in
@@ -51,6 +62,10 @@ struct TasksView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var showsBulkSelectionBar: Bool {
+        model.screenSelection.kind == .card && model.screenSelection.ids.count > 1
     }
 
     private var remindersNoticeIsError: Bool {
@@ -637,107 +652,131 @@ private struct TreeLine: View {
     }
 }
 
-struct SelectionBar: View {
+struct BulkSelectionBar: View {
     @ObservedObject var model: DeskModel
     @DeskState private var confirmDelete = false
 
     var body: some View {
-        let cards = model.screenSelection.kind == .card && !model.screenSelection.isEmpty
-        if cards || model.bulkNote != nil {
-            VStack(alignment: .leading, spacing: 8) {
-                if cards {
-                    cardButtons
-                    if model.isTreeScreen {
-                        treeButtons
-                    }
-                }
-                if let note = model.bulkNote {
-                    Text(note)
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("bulk-note")
-                }
-            }
-        }
-    }
-
-    private var cardButtons: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let count = selectedIDs.count
+        if count > 1 {
             HStack(spacing: 8) {
-                columnButton("Новые", .new, "bulk-column-new")
-                columnButton("Вернулись", .back, "bulk-column-back")
-                columnButton("В работу", .work, "bulk-column-work")
-                columnButton("Ждать ответа", .wait, "bulk-column-wait")
-                columnButton("Закрыть", .done, "bulk-column-done")
-            }
-            HStack(spacing: 8) {
-                ForEach(model.quadrants) { quadrant in
-                    Button("Q\(quadrant.id)") {
-                        model.setSelectionQuadrant(quadrant.id)
+                Text("Выбрано: \(count)")
+                    .font(.callout)
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .monospacedDigit()
+                    .accessibilityIdentifier("bulk-count")
+
+                Menu("Статус") {
+                    ForEach(WorkColumn.allCases) { column in
+                        Button(column.title) {
+                            model.moveSelection(to: column)
+                        }
+                        .accessibilityIdentifier("bulk-column-\(column.rawValue)")
                     }
-                    .buttonStyle(.bordered)
-                    .help(quadrant.title)
-                    .accessibilityLabel(quadrant.title)
-                    .accessibilityIdentifier("bulk-quadrant-\(quadrant.id)")
+                }
+                .fixedSize()
+                .accessibilityIdentifier("bulk-status")
+
+                Menu("Квадрант") {
+                    ForEach(model.quadrants) { quadrant in
+                        Button(quadrant.title) {
+                            model.setSelectionQuadrant(quadrant.id)
+                        }
+                        .help(quadrant.title)
+                        .accessibilityLabel(quadrant.title)
+                        .accessibilityIdentifier("bulk-quadrant-\(quadrant.id)")
+                    }
+                }
+                .fixedSize()
+                .accessibilityIdentifier("bulk-quadrant")
+
+                if model.isTreeScreen {
+                    Menu("Родитель") {
+                        Button("Корень") {
+                            model.moveSelection(toParent: nil)
+                        }
+                        .accessibilityIdentifier("bulk-parent-root")
+                        ForEach(model.parentChoices()) { destination in
+                            Button(destination.title) {
+                                model.moveSelection(toParent: destination.id)
+                            }
+                        }
+                    }
+                    .fixedSize()
+                    .accessibilityIdentifier("bulk-parent")
+                }
+
+                Spacer(minLength: 8)
+
+                if model.isTreeScreen {
+                    Button {
+                        model.setSelectionExpanded(true)
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .frame(width: 18, height: 18)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Развернуть выбранные задачи")
+                    .accessibilityLabel("Развернуть выбранные задачи")
+                    .accessibilityIdentifier("bulk-expand")
+
+                    Button {
+                        model.setSelectionExpanded(false)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .frame(width: 18, height: 18)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Свернуть выбранные задачи")
+                    .accessibilityLabel("Свернуть выбранные задачи")
+                    .accessibilityIdentifier("bulk-collapse")
+
+                    Button {
+                        model.requestSelectionDelete()
+                        confirmDelete = !model.pendingDeletion.isEmpty
+                    } label: {
+                        Image(systemName: "trash")
+                            .frame(width: 18, height: 18)
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(Color(nsColor: .systemRed))
+                    .help("Удалить выбранные задачи")
+                    .accessibilityLabel("Удалить выбранные задачи")
+                    .accessibilityIdentifier("bulk-delete")
+                    .confirmationDialog(
+                        deletionTitle(model.pendingDeletion.count),
+                        isPresented: $confirmDelete,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Удалить", role: .destructive) {
+                            model.confirmSelectionDelete()
+                        }
+                        Button("Оставить", role: .cancel) {
+                            model.cancelSelectionDelete()
+                        }
+                        .keyboardShortcut(.cancelAction)
+                    } message: {
+                        Text("Задачи исчезнут, их подзадачи останутся в дереве.")
+                    }
                 }
             }
+            .controlSize(.small)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+            )
+            .padding(.horizontal, 6)
+            .padding(.top, 6)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("bulk-selection-bar")
         }
     }
 
-    private func columnButton(_ title: String, _ column: WorkColumn, _ identifier: String) -> some View {
-        Button(title) {
-            model.moveSelection(to: column)
-        }
-        .buttonStyle(.bordered)
-        .accessibilityIdentifier(identifier)
-    }
-
-    private var treeButtons: some View {
-        HStack(spacing: 8) {
-            Button("Развернуть") {
-                model.setSelectionExpanded(true)
-            }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("bulk-expand")
-            Button("Свернуть") {
-                model.setSelectionExpanded(false)
-            }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("bulk-collapse")
-            Button("Удалить") {
-                model.requestSelectionDelete()
-                confirmDelete = !model.pendingDeletion.isEmpty
-            }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("bulk-delete")
-            .confirmationDialog(
-                deletionTitle(model.pendingDeletion.count),
-                isPresented: $confirmDelete,
-                titleVisibility: .visible
-            ) {
-                Button("Удалить", role: .destructive) {
-                    model.confirmSelectionDelete()
-                }
-                Button("Оставить", role: .cancel) {
-                    model.cancelSelectionDelete()
-                }
-                .keyboardShortcut(.cancelAction)
-            } message: {
-                Text("Задачи исчезнут, их подзадачи останутся в дереве.")
-            }
-            Menu("Родитель") {
-                Button("Корень") {
-                    model.moveSelection(toParent: nil)
-                }
-                .accessibilityIdentifier("bulk-parent-root")
-                ForEach(model.parentChoices()) { destination in
-                    Button(destination.title) {
-                        model.moveSelection(toParent: destination.id)
-                    }
-                }
-            }
-            .accessibilityIdentifier("bulk-parent")
-        }
+    private var selectedIDs: [String] {
+        model.screenSelection.kind == .card ? model.screenSelection.ids : []
     }
 
     private func deletionTitle(_ count: Int) -> String {

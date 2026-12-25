@@ -165,6 +165,7 @@
 "Выберите файлы или папки для артефактов" = "Choose files or folders for artifacts";
 "Выбор" = "Selection";
 "Выбранный язык применится после перезапуска приложения." = "The selected language will apply after you restart the app.";
+"Выбрано: %lld" = "Selected: %lld";
 "Выбрать" = "Choose";
 "Выбрать в Finder…" = "Choose in Finder…";
 "Выбрать заметку из локального индекса" = "Choose a note from the local index";
@@ -649,6 +650,7 @@
 "Разблокировать отправителя" = "Unblock sender";
 "Развернуть" = "Expand";
 "Развернуть переписку" = "Expand thread";
+"Развернуть выбранные задачи" = "Expand selected tasks";
 "Раздел" = "Section";
 "Разделы" = "Sections";
 "Размер" = "Size";
@@ -668,6 +670,7 @@
 "Свежее, ещё не взятое." = "Fresh, not yet taken.";
 "Свернуть" = "Collapse";
 "Свернуть переписку" = "Collapse thread";
+"Свернуть выбранные задачи" = "Collapse selected tasks";
 "Сводка" = "Summary";
 "Сводка на сегодня" = "Today’s Summary";
 "Своя" = "Custom";
@@ -780,6 +783,7 @@
 "Уведомления выключены в настройках macOS" = "Notifications are off in macOS settings";
 "Удалить" = "Delete";
 "Удалить выбранные" = "Delete Selected";
+"Удалить выбранные задачи" = "Delete selected tasks";
 "Удалить заметку" = "Delete Note";
 "Удалить заметку?" = "Delete note?";
 "Удалить заметку? Она попадёт в „Недавно удалённые“ в Заметках" = "Delete note? It will move to “Recently Deleted” in Notes";

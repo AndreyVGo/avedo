@@ -157,7 +157,6 @@ struct RootView: View {
                         if searchText != model.query { searchText = model.query }
                     }
             }
-            SelectionBar(model: model)
         }
         .padding(.horizontal, DeskSpacing.page)
         .padding(.vertical, DeskSpacing.row)
@@ -185,8 +184,10 @@ struct RootView: View {
                 .buttonStyle(.bordered)
                 .help(model.showClosed ? "Скрыть колонку «Закрыты»" : "Показать колонку «Закрыты»")
                 .accessibilityIdentifier("toggle-closed")
-                columnMenu
-                quadrantMenu
+                if !showsInlineBulkBar {
+                    columnMenu
+                    quadrantMenu
+                }
             }
             if model.place.taskLayout == .tree {
                 treeControls
@@ -216,6 +217,13 @@ struct RootView: View {
         model.screenSelection.kind == .card && !model.screenSelection.isEmpty
     }
 
+    /// Строка набора видна только в «Задачах», поэтому только там верхние меню набора скрываются.
+    private var showsInlineBulkBar: Bool {
+        model.place.section == .tasks
+            && model.screenSelection.kind == .card
+            && model.screenSelection.ids.count > 1
+    }
+
     private var quadrantMenu: some View {
         Menu("Квадрант") {
             if model.screenSelection.kind == .card, !model.screenSelection.isEmpty {
@@ -237,34 +245,36 @@ struct RootView: View {
     private var treeControls: some View {
         HStack(spacing: 8) {
             TextField("Название задачи", text: $newTaskName)
-            .textFieldStyle(.roundedBorder)
-            .frame(width: 180)
-            .accessibilityIdentifier("tree-new-name")
-        Button("Новая задача") {
-            if model.createTask(named: newTaskName) != nil {
-                newTaskName = ""
-            }
-        }
-        .buttonStyle(.bordered)
-        .disabled(newTaskName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        .accessibilityIdentifier("tree-create")
-        Menu("Родитель") {
-            if model.screenSelection.kind == .card, model.screenSelection.ids.count == 1 {
-                Button("Корень") {
-                    model.moveSelection(toParent: nil)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 180)
+                .accessibilityIdentifier("tree-new-name")
+            Button("Новая задача") {
+                if model.createTask(named: newTaskName) != nil {
+                    newTaskName = ""
                 }
-                ForEach(model.parentChoices()) { destination in
-                    Button(destination.title) {
-                        model.moveSelection(toParent: destination.id)
+            }
+            .buttonStyle(.bordered)
+            .disabled(newTaskName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("tree-create")
+            if !showsInlineBulkBar {
+                Menu("Родитель") {
+                    if model.screenSelection.kind == .card, model.screenSelection.ids.count == 1 {
+                        Button("Корень") {
+                            model.moveSelection(toParent: nil)
+                        }
+                        ForEach(model.parentChoices()) { destination in
+                            Button(destination.title) {
+                                model.moveSelection(toParent: destination.id)
+                            }
+                        }
+                    } else {
+                        Button("Выберите одну задачу") {}
+                            .disabled(true)
                     }
                 }
-            } else {
-                Button("Выберите одну задачу") {}
-                    .disabled(true)
+                .fixedSize()
+                .accessibilityIdentifier("menu-parent")
             }
-        }
-            .fixedSize()
-            .accessibilityIdentifier("menu-parent")
             Spacer(minLength: 0)
         }
     }
