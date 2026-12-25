@@ -62,6 +62,40 @@ struct UpdateNotesStoreTests {
         #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
     }
 
+    @Test func fileFormatIsPrettySortedAndEndsWithNewline() throws {
+        let (store, folder) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try store.save(UpdateReleaseNotes(version: "0.4.0", text: "Текст", buildVersion: "8"))
+
+        let raw = try String(contentsOf: store.fileURL, encoding: .utf8)
+        let expected = """
+        {
+          "buildVersion" : "8",
+          "text" : "Текст",
+          "version" : "0.4.0"
+        }
+
+        """
+        #expect(raw == expected)
+    }
+
+    @Test func saveFailureKeepsDeskDataError() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("avedo-update-notes-broken-\(UUID().uuidString)")
+        try Data("занято".utf8).write(to: folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = PendingUpdateNotesStore(
+            fileURL: folder.appendingPathComponent(PendingUpdateNotesStore.fileName)
+        )
+
+        do {
+            try store.save(UpdateReleaseNotes(version: "0.4.0", text: "Текст"))
+            Issue.record("save должен был упасть")
+        } catch let error as DeskDataError {
+            #expect(error.description == "не записаны заметки обновления")
+        }
+    }
+
     @Test func clearRemovesNotes() throws {
         let (store, folder) = try makeStore()
         defer { try? FileManager.default.removeItem(at: folder) }

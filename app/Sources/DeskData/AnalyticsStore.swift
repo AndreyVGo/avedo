@@ -31,25 +31,7 @@ public struct AnalyticsStore {
     public func save(_ file: AnalyticsFile) throws {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        } catch {
-            throw DeskDataError("не записан \(Self.fileName)")
-        }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let data: Data
-        do {
-            var encoded = try encoder.encode(file)
-            encoded.append(0x0A)
-            data = encoded
-        } catch {
-            throw DeskDataError("не записан \(Self.fileName)")
-        }
-        do {
-            try data.write(to: fileURL, options: .atomic)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o600],
-                ofItemAtPath: fileURL.path
-            )
+            try JSONFile.writeAtomically(file, to: fileURL)
         } catch {
             throw DeskDataError("не записан \(Self.fileName)")
         }
