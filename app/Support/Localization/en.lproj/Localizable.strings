@@ -270,6 +270,7 @@
 "Заметка вне памяти personal." = "The note is outside the personal memory.";
 "Заметка не найдена" = "Note not found";
 "Заметка не открыта" = "No note open";
+"Заметка содержит вложения или форматирование — откройте её в «Заметках»." = "The note contains attachments or formatting — open it in Notes.";
 "Заметка уже связана с задачей" = "The note is already linked to a task";
 "Заметки" = "Notes";
 "Заметки не подключены" = "Notes not connected";
@@ -769,6 +770,7 @@
 "Тип" = "Type";
 "Тип компании" = "Company type";
 "Тип человека" = "Contact type";
+"Только просмотр" = "Read only";
 "Только проиндексированные заметки" = "Indexed notes only";
 "Только проиндексированные письма" = "Indexed messages only";
 "У Anthropic нет собственного API эмбеддингов, рекомендуется Voyage AI. Адрес: https://api.voyageai.com/v1. Модель: voyage-4-lite. Нужен ключ Voyage AI." = "Anthropic has no embeddings API of its own; Voyage AI is recommended. URL: https://api.voyageai.com/v1. Model: voyage-4-lite. A Voyage AI key is required.";
@@ -819,6 +821,7 @@
 "Флажок выбранным" = "Flag selected";
 "Флажок должен быть включён или выключен" = "The flag must be on or off";
 "Фото…" = "Photo…";
+"Форматирование заметки не проверено — откройте её в «Заметках»." = "The note’s formatting could not be checked — open it in Notes.";
 "Хранилище" = "Storage";
 "Хранится в связке ключей macOS и не попадает в файлы настроек." = "Stored in the macOS Keychain and never written to settings files.";
 "Чат" = "Chat";

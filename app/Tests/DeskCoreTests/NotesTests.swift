@@ -807,6 +807,83 @@ struct NotesTests {
         #expect(model.notesPicture?.notes.first?.title == "Секрет")
     }
 
+    @Test func updateNoteRefusesFormattedNoteAndDoesNotCallStore() {
+        let box = folder()
+        let summary = note(id: "n1", title: "План", folder: box, modified: 500)
+        let (model, gate) = openNotes(folders: [box], notes: [summary])
+        gate.bodies["n1"] = DeskNoteBody(
+            id: "n1",
+            title: "План",
+            plaintext: "Жирный",
+            html: "<div><b>Жирный</b></div>",
+            attachments: 0,
+            summary: summary
+        )
+        model.openNote("n1")
+        #expect(model.notesNote?.html?.contains("<b>") == true)
+        var completed: Bool?
+        model.updateNote(id: "n1", title: "Новое имя", body: "Простой текст") { ok in completed = ok }
+        #expect(completed == false)
+        #expect(gate.updateCalls == 0)
+        #expect(model.notesNote?.title == "План")
+        #expect(model.notesNote?.plaintext == "Жирный")
+        #expect(model.notesNoteNotice == deskLocalized("Заметка содержит вложения или форматирование — откройте её в «Заметках»."))
+    }
+
+    @Test func updateNoteRefusesUnknownHTMLWithoutStoreCall() throws {
+        let box = folder()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
+        try FileManager.default.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let entries: [String: NotesIndexEntry] = [
+            "n1": NotesIndexEntry(
+                id: "n1", folderID: "f1", account: "iCloud", folderName: "Заметки",
+                title: "План", created: 1, modified: 500, protected: false,
+                body: "Из индекса"
+            ),
+        ]
+        try JSONEncoder().encode(entries).write(to: indexURL)
+        let (model, gate) = openNotes(
+            folders: [box],
+            notes: [note(id: "n1", title: "План", folder: box, modified: 500)],
+            indexFile: indexURL
+        )
+        model.openNote("n1")
+        #expect(gate.readCalls == 0)
+        #expect(model.notesNote?.html == nil)
+        var completed: Bool?
+        model.updateNote(id: "n1", title: "Новое имя", body: "Новый текст") { ok in completed = ok }
+        #expect(completed == false)
+        #expect(gate.updateCalls == 0)
+        #expect(model.notesNoteNotice == deskLocalized("Форматирование заметки не проверено — откройте её в «Заметках»."))
+    }
+
+    @Test func prepareNoteForEditingReadsHTMLBeforeEditing() throws {
+        let box = folder()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
+        try FileManager.default.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let entries: [String: NotesIndexEntry] = [
+            "n1": NotesIndexEntry(
+                id: "n1", folderID: "f1", account: "iCloud", folderName: "Заметки",
+                title: "План", created: 1, modified: 500, protected: false,
+                body: "Из индекса"
+            ),
+        ]
+        try JSONEncoder().encode(entries).write(to: indexURL)
+        let (model, gate) = openNotes(
+            folders: [box],
+            notes: [note(id: "n1", title: "План", folder: box, modified: 500)],
+            indexFile: indexURL
+        )
+        model.openNote("n1")
+        #expect(model.notesNote?.html == nil)
+        var fresh: DeskNoteBody?
+        model.prepareNoteForEditing("n1") { body in fresh = body }
+        #expect(gate.readCalls == 1)
+        #expect(fresh?.html == "<p>Текст «План»</p>")
+        #expect(model.notesNote?.html != nil)
+        #expect(model.notesNoteNotice == nil)
+    }
+
     @Test func updateNoteFailureKeepsDataAndSelection() {
         let box = folder()
         let (model, gate) = openNotes(
@@ -1114,9 +1191,13 @@ struct NotesTests {
         #expect(saved["n1"]?.attachments == 2)
         #expect(saved["n1"]?.body == "Текст с вложениями")
 
-        model.updateNote(id: "n1", title: "С вложениями 2", body: nil)
-        #expect(model.notesNote?.title == "С вложениями 2")
+        var completed: Bool?
+        model.updateNote(id: "n1", title: "С вложениями 2", body: nil) { ok in completed = ok }
+        #expect(completed == false)
+        #expect(gate.updateCalls == 0)
+        #expect(model.notesNote?.title == "С вложениями")
         #expect(model.notesNote?.attachmentItems == items)
+        #expect(model.notesNoteNotice?.contains("вложения") == true)
     }
 
     @Test func indexBodyWithAttachmentsHasNoList() throws {

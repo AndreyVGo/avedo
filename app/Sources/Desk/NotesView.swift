@@ -772,19 +772,31 @@ struct NotesView: View {
     @ViewBuilder
     private func readerActions(_ body: DeskNoteBody) -> some View {
         let locked = isProtected(body)
+        let safety = model.noteEditSafety(for: body.id)
         let canMove = hasMoveDestinations(for: body)
         HStack(spacing: 8) {
-            Button {
-                startEditing(body)
-            } label: {
-                Image(systemName: "pencil")
-                    .frame(width: 18, height: 18)
+            if safety.allowsEditingAttempt {
+                Button {
+                    startEditing(body)
+                } label: {
+                    Image(systemName: "pencil")
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.notesNoteLoading)
+                .help("Редактировать заголовок и текст")
+                .accessibilityLabel("Редактировать")
+                .accessibilityIdentifier("notes-edit")
+            } else {
+                Button {
+                    model.showNoteInApp(body.id)
+                } label: {
+                    Label("Открыть в Заметках", systemImage: "arrow.up.right.square")
+                }
+                .buttonStyle(.bordered)
+                .help(safety.refusalText ?? "Открыть в Заметках")
+                .accessibilityIdentifier("notes-open-in-notes")
             }
-            .buttonStyle(.bordered)
-            .disabled(locked || model.notesNoteLoading)
-            .help(locked ? "Защищённую паролем заметку изменить нельзя" : "Редактировать заголовок и текст")
-            .accessibilityLabel("Редактировать")
-            .accessibilityIdentifier("notes-edit")
             Button {
                 presentMove(body)
             } label: {
@@ -823,16 +835,24 @@ struct NotesView: View {
                 NotesTaskPicker(model: model, note: body, isPresented: $showsTaskPicker)
             }
             Spacer(minLength: 0)
-            Button {
-                model.showNoteInApp(body.id)
-            } label: {
-                Image(systemName: "arrow.up.right.square")
-                    .frame(width: 18, height: 18)
+            if !safety.allowsEditingAttempt {
+                Text("Только просмотр")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("notes-read-only")
             }
-            .buttonStyle(.bordered)
-            .help("Открыть в Заметках")
-            .accessibilityLabel("Открыть в Заметках")
-            .accessibilityIdentifier("notes-open-in-app")
+            if safety.allowsEditingAttempt {
+                Button {
+                    model.showNoteInApp(body.id)
+                } label: {
+                    Image(systemName: "arrow.up.right.square")
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.bordered)
+                .help("Открыть в Заметках")
+                .accessibilityLabel("Открыть в Заметках")
+                .accessibilityIdentifier("notes-open-in-app")
+            }
         }
     }
 
@@ -987,6 +1007,20 @@ struct NotesView: View {
     }
 
     private func startEditing(_ body: DeskNoteBody) {
+        switch model.noteEditSafety(for: body.id) {
+        case .editable:
+            openEditSheet(body)
+        case .unknown:
+            model.prepareNoteForEditing(body.id) { fresh in
+                guard let fresh, model.noteEditSafety(for: fresh.id).canEdit else { return }
+                openEditSheet(fresh)
+            }
+        case .protected, .locked:
+            return
+        }
+    }
+
+    private func openEditSheet(_ body: DeskNoteBody) {
         editAutosave.cancel()
         editToken += 1
         editID = body.id

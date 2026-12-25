@@ -251,6 +251,61 @@ extension DeskModel {
         notesNote = note
     }
 
+    /// Правило правки заметки по уже известным данным: тело (с HTML), запись
+    /// индекса и список. Неизвестный HTML — осторожный отказ от правки.
+    public func noteEditSafety(for id: String) -> NoteEditSafety {
+        loadNotesIndexIfNeeded()
+        let body = notesNote?.id == id ? notesNote : nil
+        return NoteEditSafety.inspect(
+            body: body,
+            entry: notesIndexEntries[id],
+            summary: notesSummary(id)
+        )
+    }
+
+    /// Читает заметку из «Заметок», чтобы узнать её HTML перед правкой.
+    /// `completion(nil)` — прочитать не удалось, `notesNoteNotice` уже выставлен.
+    public func prepareNoteForEditing(
+        _ id: String,
+        completion: @escaping @MainActor (DeskNoteBody?) -> Void
+    ) {
+        guard place.section == .notes, !id.isEmpty else {
+            completion(nil)
+            return
+        }
+        loadNotesIndexIfNeeded()
+        if let note = notesNote, note.id == id, note.html != nil {
+            completion(note)
+            return
+        }
+        guard let notesStore else {
+            notesNoteNotice = "Заметки не подключены."
+            completion(nil)
+            return
+        }
+        notesNoteNotice = nil
+        notesNoteLoading = true
+        notesReadToken += 1
+        let token = notesReadToken
+        notesStore.read(id: id) { [weak self] body in
+            guard let self, self.notesReadToken == token else { return }
+            self.notesNoteLoading = false
+            guard self.place.section == .notes else {
+                completion(nil)
+                return
+            }
+            guard let body else {
+                self.notesNoteNotice = "Не удалось прочитать заметку — попробуйте ещё раз."
+                completion(nil)
+                return
+            }
+            self.notesNoteNotice = nil
+            self.notesNote = body
+            self.recordNoteBody(body)
+            completion(body)
+        }
+    }
+
     public func updateNote(
         id: String,
         title: String,
@@ -275,15 +330,17 @@ extension DeskModel {
         }
         loadNotesIndexIfNeeded()
         let existing = notesSummary(id)
-        let locked = existing?.protected == true
-            || notesIndexEntries[id]?.protected == true
-            || (notesNote?.id == id && notesNote?.summary?.protected == true)
-        guard !locked else {
-            notesNoteNotice = "Защищённую паролем заметку изменить нельзя."
+        let existingNote = notesNote?.id == id ? notesNote : nil
+        let safety = NoteEditSafety.inspect(
+            body: existingNote,
+            entry: notesIndexEntries[id],
+            summary: existing
+        )
+        guard safety.canEdit else {
+            notesNoteNotice = safety.refusalText
             completion?(false)
             return
         }
-        let existingNote = notesNote?.id == id ? notesNote : nil
         let currentPlain: String? = existingNote?.plaintext ?? notesIndexEntries[id]?.body
         let bodyDiffers: Bool
         if let body {
