@@ -7,6 +7,10 @@ let package = Package(
     products: [
         .executable(name: "Desk", targets: ["Desk"])
     ],
+    dependencies: [
+        // Спайк S1: Sparkle 2.x. В main не мержится.
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"),
+    ],
     targets: [
         .target(
             name: "DeskCore"
@@ -17,7 +21,11 @@ let package = Package(
         ),
         .executableTarget(
             name: "Desk",
-            dependencies: ["DeskCore", "DeskData"],
+            dependencies: [
+                "DeskCore",
+                "DeskData",
+                .product(name: "Sparkle", package: "Sparkle"),
+            ],
             path: "Sources/Desk"
         ),
         .testTarget(

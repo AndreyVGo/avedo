@@ -77,8 +77,12 @@ struct DeskApp: App {
         observeRemindersActivation(for: model)
         model.useArtifacts(SpotlightArtifactSearch())
         UNUserNotificationCenter.current().delegate = DeskNotificationDelegate.shared
-        Task {
-            await NotificationPermission.requestIfNeeded()
+        // Спайк Sparkle: запуск без запроса разрешения на уведомления, чтобы
+        // проверка обновления не показывала системных диалогов.
+        if !SparkleSpike.isRequested {
+            Task {
+                await NotificationPermission.requestIfNeeded()
+            }
         }
         return model
     }
@@ -118,6 +122,9 @@ struct DeskApp: App {
                 .onAppear {
                     appDelegate.model = model
                     DeskRender.writeIfRequested()
+                    if SparkleSpike.isRequested {
+                        SparkleSpike.shared.start()
+                    }
                 }
         }
         .defaultSize(width: 1280, height: 800)

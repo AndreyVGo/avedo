@@ -1,5 +1,6 @@
 #!/bin/zsh
 set -euo pipefail
+setopt null_glob
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # Условия выпуска проверяются до сборки: проваленная сборка не должна оставлять
 # полупустой пакет в .build.
@@ -36,16 +37,54 @@ fi
 # AVEDO_RELEASE=1 — сборка для выпуска: ad-hoc не допускается, нужен
 # долгоживущий сертификат, иначе designated requirement меняется на каждом
 # билде и macOS сбрасывает выданные приложению доступы.
-identifier="com.avedo.mac"
-keychain="${AVEDO_SIGN_KEYCHAIN:-}"
-if [[ -n "$identity" && -n "$keychain" ]]; then
-  codesign --force --sign "$identity" --keychain "$keychain" --identifier "$identifier" "$app"
-elif [[ -n "$identity" ]]; then
-  codesign --force --sign "$identity" --identifier "$identifier" "$app"
-else
-  codesign --force --sign - --identifier "$identifier" "$app"
+# Спайк S1: отдельный bundle id для тестовой сборки, чтобы Sparkle не писал
+# настройки в домен настоящего приложения.
+identifier="${AVEDO_BUNDLE_ID:-com.avedo.mac}"
+if [[ -n "${AVEDO_BUNDLE_ID:-}" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier" "$app/Contents/Info.plist"
 fi
-codesign --verify --strict "$app"
+keychain="${AVEDO_SIGN_KEYCHAIN:-}"
+sign_args=()
+if [[ -n "$identity" ]]; then
+  sign_args=(--sign "$identity")
+  if [[ -n "$keychain" ]]; then
+    sign_args+=(--keychain "$keychain")
+  fi
+else
+  sign_args=(--sign -)
+fi
+# Спайк S1: Sparkle.framework встраивается вручную — swift build не собирает
+# .app. Фреймворк кладётся в Contents/Frameworks, к бинарнику добавляется
+# rpath, вложенные XPC-сервисы, Autoupdate и Updater.app подписываются изнутри
+# наружу, затем сам фреймворк и только потом приложение.
+sparkle_framework=""
+for candidate in "$root"/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-*/Sparkle.framework; do
+  if [[ -d "$candidate" ]]; then
+    sparkle_framework="$candidate"
+    break
+  fi
+done
+if [[ -n "$sparkle_framework" ]]; then
+  mkdir -p "$app/Contents/Frameworks"
+  ditto "$sparkle_framework" "$app/Contents/Frameworks/Sparkle.framework"
+  framework="$app/Contents/Frameworks/Sparkle.framework"
+  if ! otool -l "$app/Contents/MacOS/Avedo" | grep -q '@executable_path/../Frameworks'; then
+    /usr/bin/install_name_tool -add_rpath "@executable_path/../Frameworks" "$app/Contents/MacOS/Avedo"
+  fi
+  # Версия A/B фреймворка берётся из ссылки Current: при обновлении Sparkle
+  # буква версии может смениться.
+  framework_version="$(readlink "$framework/Versions/Current")"
+  framework_content="$framework/Versions/$framework_version"
+  # Вложенные компоненты сохраняют свои entitlements и флаги (hardened runtime).
+  for xpc in "$framework_content"/XPCServices/*.xpc; do
+    codesign --force --preserve-metadata=entitlements,flags "${sign_args[@]}" "$xpc"
+  done
+  codesign --force --preserve-metadata=entitlements,flags "${sign_args[@]}" "$framework_content/Autoupdate"
+  codesign --force --preserve-metadata=entitlements,flags "${sign_args[@]}" "$framework_content/Updater.app"
+  codesign --force "${sign_args[@]}" "$framework"
+fi
+codesign --force "${sign_args[@]}" --identifier "$identifier" "$app"
+codesign --verify --deep --strict "$app"
 # DR (designated requirement) — то, по чему macOS узнаёт приложение при
 # обновлении и сохраняет выданные доступы. Печатаем всегда, чтобы изменение
 # DR было видно сразу.
