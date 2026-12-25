@@ -146,12 +146,7 @@ struct TaskWindowView: View {
                 .accessibilityIdentifier("task-who")
             }
             Section("Поля задачи") {
-                if model.taskFields.isEmpty {
-                    Text("Своих полей пока нет.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
+                if !model.taskFields.isEmpty {
                     ForEach(model.taskFields) { field in
                         if field.kind == .longText {
                             HStack(spacing: 8) {
