@@ -20,7 +20,9 @@
 "Ollama, LM Studio, OpenAI и другие сервисы отвечают на /v1/embeddings. «Заполнить из» подставляет готовые адрес и модель, а поля можно поправить вручную." = "Ollama, LM Studio, OpenAI and other services answer on /v1/embeddings. “Fill from” inserts a ready address and model; the fields can be edited by hand.";
 "OpenAI" = "OpenAI";
 "OpenAI-совместимый API" = "OpenAI-compatible API";
+"Spotlight" = "Spotlight";
 "Voyage AI (Anthropic)" = "Voyage AI (Anthropic)";
+"Spotlight недоступен." = "Spotlight is unavailable.";
 "\\(AgentCopy.launchFailed) нет терминала" = "\\(AgentCopy.launchFailed) no terminal";
 "\\(done) из \\(total)" = "\\(done) of \\(total)";
 "\\(file): blocked не true и не false" = "\\(file): blocked is neither true nor false";
@@ -249,6 +251,7 @@
 "Задача не найдена" = "Task not found";
 "Задачи исчезнут, их подзадачи останутся в дереве." = "The tasks will disappear; their subtasks will stay in the tree.";
 "Задачи" = "Tasks";
+"Задачи, заметки и письма." = "Tasks, notes, and mail.";
 "Задачи не найдены" = "No tasks found";
 "Задачи с телефона из списка «Avedo» попадают в „Разобрать“." = "Tasks from the Avedo list on your phone appear in Triage.";
 "Задачи, где ждём ответа." = "Tasks where we are waiting for a reply.";
@@ -312,7 +315,9 @@
 "Имя" = "Name";
 "Имя модели" = "Model name";
 "Индекс не построен." = "The index is not built.";
+"Индекс обновлён." = "Index updated.";
 "Индексировать ящик для поиска" = "Index the mailbox for search";
+"Индексирую…" = "Indexing…";
 "Инспектор" = "Inspector";
 "Инструкция по подключению модели эмбеддингов" = "How to connect an embeddings model";
 "Интеграции" = "Integrations";
@@ -410,6 +415,7 @@
 "Не удалось запустить команду." = "Could not run the command.";
 "Не удалось запустить указатель." = "Could not start the pointer.";
 "Не удалось изменить заметку — попробуйте ещё раз." = "Could not change the note — please try again.";
+"Не удалось обновить индекс Spotlight." = "Couldn’t update the Spotlight index.";
 "Не удалось открыть заметку в «Заметках»." = "Could not open the note in Notes.";
 "Не удалось переместить заметку — попробуйте ещё раз." = "Could not move the note — please try again.";
 "Не удалось подготовить папку для заметки — попробуйте ещё раз." = "Could not prepare a folder for the note — please try again.";
@@ -606,6 +612,7 @@
 "Показать разделы" = "Show Sections";
 "Показать разделы (⌘⌥S)" = "Show Sections (⌘⌥S)";
 "Показывать колонку «Закрыты» на доске" = "Show Closed column on the board";
+"Показывать элементы Avedo" = "Show Avedo items";
 "Поле есть во всех задачах, но нигде не заполнено. Определение поля исчезнет из списка полей всех задач." = "The field exists on every task but is empty everywhere. Its definition will be removed from the shared field list.";
 "Поле появится в этой и во всех остальных задачах. Значения хранятся в каждой задаче отдельно." = "The field will appear on this and all other tasks. Values are stored per task.";
 "Поля" = "Fields";
@@ -1123,6 +1130,7 @@
 "Переименовать" = "Rename";
 "Половина" = "Half";
 "Во всю ширину" = "Full width";
+"Элемент не найден." = "The item was not found.";
 "Ширина" = "Width";
 "Высота" = "Height";
 "Маленький" = "Small";

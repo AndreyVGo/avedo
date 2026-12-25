@@ -53,7 +53,8 @@ extension DeskModel {
                 mailBlockedSenders: mailBlockedSenders,
                 hiddenSections: hiddenSections,
                 taskFields: taskFields,
-                legacyTreeMigrated: legacyTreeMigrated
+                legacyTreeMigrated: legacyTreeMigrated,
+                spotlightEnabled: spotlightEnabled
             ),
             people: people,
             companies: companies,

@@ -25,6 +25,19 @@ final class DeskNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
 @MainActor
 final class DeskAppDelegate: NSObject, NSApplicationDelegate {
     weak var model: DeskModel?
+    let spotlightRouter = SpotlightDeepLinkRouter()
+    let spotlightIndexer = SpotlightIndexer(index: CoreSpotlightIndex())
+
+    /// Spotlight присылает элемент как `CSSearchableItemActionType` с
+    /// идентификатором в `userInfo`; модель может быть ещё не готова —
+    /// маршрутизатор поставит ссылку в очередь.
+    func application(
+        _ application: NSApplication,
+        continue userActivity: NSUserActivity,
+        restorationHandler: @escaping ([NSUserActivityRestoring]) -> Void
+    ) -> Bool {
+        spotlightRouter.handle(userActivity)
+    }
 
     /// Выход дописывает индекс почты. Подготовленное автообновление ставит
     /// установщик Sparkle: он ждёт завершения процесса, а выход до готовности
@@ -123,6 +136,10 @@ struct DeskApp: App {
                 .onAppear {
                     appDelegate.model = model
                     searchPanel.attach(model: model)
+                    appDelegate.spotlightRouter.attach(model: model)
+                    if !CommandLine.arguments.contains("--render-dir") {
+                        appDelegate.spotlightIndexer.attach(model: model)
+                    }
                     DeskRender.writeIfRequested()
                     updates.start()
                 }

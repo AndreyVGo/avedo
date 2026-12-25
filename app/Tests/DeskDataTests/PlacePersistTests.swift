@@ -54,6 +54,31 @@ struct PlacePersistTests {
         #expect(again.showManage == false)
     }
 
+    @Test func spotlightToggleRoundTripsThroughSettingsFile() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileDeskStore(directory: folder).save(.sample())
+        let model = DeskModel.opening(store: FileDeskStore(directory: folder))
+        #expect(!model.spotlightEnabled)
+
+        model.spotlightEnabled = true
+        let enabled = try String(
+            contentsOf: folder.appendingPathComponent("settings.json"),
+            encoding: .utf8
+        )
+        #expect(enabled.contains("\"spotlightEnabled\" : true"))
+        let reopened = DeskModel.opening(store: FileDeskStore(directory: folder))
+        #expect(reopened.spotlightEnabled)
+
+        reopened.spotlightEnabled = false
+        let disabled = try String(
+            contentsOf: folder.appendingPathComponent("settings.json"),
+            encoding: .utf8
+        )
+        #expect(!disabled.contains("spotlightEnabled"))
+        #expect(!DeskModel.opening(store: FileDeskStore(directory: folder)).spotlightEnabled)
+    }
+
     @Test func loadReadsEveryFileOnceAndResaveTouchesNothing() throws {
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

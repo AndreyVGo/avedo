@@ -87,6 +87,9 @@ public struct DeskSettings: Equatable, Sendable {
     public var taskFields: [TaskFieldDefinition]
     /// Старое `tree.json` уже перенесено в карточки задач. Повторный перенос не нужен.
     public var legacyTreeMigrated: Bool
+    /// Avedo показывает задачи, заметки и письма в системном Spotlight.
+    /// По умолчанию выключено; при выключении домен удаляется.
+    public var spotlightEnabled: Bool
 
     public init(
         showManage: Bool,
@@ -103,7 +106,8 @@ public struct DeskSettings: Equatable, Sendable {
         mailBlockedSenders: [String] = [],
         hiddenSections: Set<Section> = [],
         taskFields: [TaskFieldDefinition] = [],
-        legacyTreeMigrated: Bool = false
+        legacyTreeMigrated: Bool = false,
+        spotlightEnabled: Bool = false
     ) {
         self.showManage = showManage
         self.showProject = showProject
@@ -120,6 +124,7 @@ public struct DeskSettings: Equatable, Sendable {
         self.hiddenSections = hiddenSections
         self.taskFields = taskFields
         self.legacyTreeMigrated = legacyTreeMigrated
+        self.spotlightEnabled = spotlightEnabled
     }
 }
 

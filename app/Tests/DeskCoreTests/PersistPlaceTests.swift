@@ -88,4 +88,20 @@ struct PersistPlaceTests {
         #expect(store.snapshot.settings.expanded.contains("root"))
         #expect(!model.canUndo)
     }
+
+    @Test func spotlightToggleIsOffByDefaultAndPersists() {
+        let store = TestDeskStore(fixture())
+        let model = DeskModel.opening(store: store)
+        #expect(!model.spotlightEnabled)
+
+        model.spotlightEnabled = true
+        #expect(store.snapshot.settings.spotlightEnabled)
+        let again = DeskModel.opening(store: store)
+        #expect(again.spotlightEnabled)
+
+        again.spotlightEnabled = false
+        #expect(!store.snapshot.settings.spotlightEnabled)
+        let back = DeskModel.opening(store: store)
+        #expect(!back.spotlightEnabled)
+    }
 }

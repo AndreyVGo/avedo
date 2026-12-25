@@ -433,6 +433,33 @@ struct SetupView: View {
             mailSettingsSection
             remindersSettingsSection
             notesSettingsSection
+            spotlightSettingsSection
+        }
+    }
+
+    // MARK: - Spotlight в настройках
+
+    /// Системный индекс: тумблер, короткая подпись и состояние индексации.
+    private var spotlightSettingsSection: some View {
+        settingsSection("Spotlight") {
+            Toggle("Показывать элементы Avedo", isOn: $model.spotlightEnabled)
+                .toggleStyle(.switch)
+                .accessibilityIdentifier("spotlight-enabled")
+            Text("Задачи, заметки и письма.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            if let title = model.spotlightIndexStatus.title {
+                HStack(spacing: 6) {
+                    if model.spotlightIndexStatus.isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Text(verbatim: title)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("spotlight-status")
+            }
         }
     }
 

@@ -291,7 +291,8 @@ public final class FileDeskStore: DeskStoring {
             mailBlockedSenders: file.mailBlockedSenders ?? [],
             hiddenSections: Set((file.hiddenSections ?? []).compactMap(Section.init(rawValue:))),
             taskFields: file.taskFields ?? [],
-            legacyTreeMigrated: file.legacyTreeMigrated ?? false
+            legacyTreeMigrated: file.legacyTreeMigrated ?? false,
+            spotlightEnabled: file.spotlightEnabled ?? false
         )
     }
 
@@ -967,7 +968,8 @@ public final class FileDeskStore: DeskStoring {
             mailCollapsedAccounts: settings.mailCollapsedAccounts.isEmpty ? nil : settings.mailCollapsedAccounts,
             mailFavoriteMailboxes: settings.mailFavoriteMailboxes.isEmpty ? nil : settings.mailFavoriteMailboxes,
             mailBlockedSenders: settings.mailBlockedSenders.isEmpty ? nil : settings.mailBlockedSenders,
-            legacyTreeMigrated: settings.legacyTreeMigrated ? true : nil
+            legacyTreeMigrated: settings.legacyTreeMigrated ? true : nil,
+            spotlightEnabled: settings.spotlightEnabled ? true : nil
         )
     }
 
@@ -1056,6 +1058,7 @@ private struct SettingsFile: Codable {
     var mailFavoriteMailboxes: [String]?
     var mailBlockedSenders: [String]?
     var legacyTreeMigrated: Bool?
+    var spotlightEnabled: Bool?
 }
 
 private struct TreeFile: Codable {

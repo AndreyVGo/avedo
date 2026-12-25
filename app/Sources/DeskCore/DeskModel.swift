@@ -117,6 +117,10 @@ public final class DeskModel: ObservableObject {
     @Published public var showProject: Bool { didSet { persistPlace() } }
     @Published public var showClosed: Bool { didSet { persistPlace() } }
     @Published public var hiddenSections: Set<Section> { didSet { persistPlace() } }
+    /// Avedo показывает задачи, заметки и письма в системном Spotlight.
+    @Published public var spotlightEnabled: Bool { didSet { persistPlace() } }
+    @Published public internal(set) var spotlightIndexStatus: SpotlightIndexStatus = .off
+    public func setSpotlightIndexStatus(_ status: SpotlightIndexStatus) { spotlightIndexStatus = status }
     @Published public var taskFields: [TaskFieldDefinition] {
         didSet {
             analyticsSourceTokens.taskFields &+= 1
@@ -563,6 +567,7 @@ public final class DeskModel: ObservableObject {
         self.showProject = snapshot.settings.showProject
         self.showClosed = snapshot.settings.showClosed
         self.hiddenSections = snapshot.settings.hiddenSections
+        self.spotlightEnabled = snapshot.settings.spotlightEnabled
         self.taskFields = snapshot.settings.taskFields
         self.legacyTreeMigrated = snapshot.settings.legacyTreeMigrated
         self.cards = snapshot.cards
