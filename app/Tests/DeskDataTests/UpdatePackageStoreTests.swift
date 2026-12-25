@@ -38,6 +38,22 @@ struct UpdatePackageStoreTests {
 
         let attributes = try FileManager.default.attributesOfItem(atPath: store.metadataURL.path)
         #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+
+        let raw = try String(contentsOf: store.metadataURL, encoding: .utf8)
+        let expected = """
+        {
+          "archiveName" : "update-0.4.0-7.zip",
+          "buildVersion" : "7",
+          "contentLength" : 5,
+          "edSignature" : "signature",
+          "hardwareRequirements" : "arm64",
+          "minimumSystemVersion" : "13.0",
+          "notes" : "### English\\nNotes.",
+          "shortVersion" : "0.4.0"
+        }
+
+        """
+        #expect(raw == expected)
     }
 
     @Test func newerArchiveReplacesOldOne() throws {

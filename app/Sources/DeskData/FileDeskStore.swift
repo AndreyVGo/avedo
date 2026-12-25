@@ -84,7 +84,7 @@ public final class FileDeskStore: DeskStoring {
         for file in files {
             let url = directory.appendingPathComponent(file.name)
             guard !manager.fileExists(atPath: url.path) else { continue }
-            try Data(file.text.utf8).write(to: url, options: .atomic)
+            try JSONFile.writeAtomically(Data(file.text.utf8), to: url)
             created = true
         }
         return created
@@ -245,9 +245,10 @@ public final class FileDeskStore: DeskStoring {
 
     private func plannedJSON<T: Encodable>(_ value: T, name: String) throws -> PlannedWrite {
         do {
-            var data = try jsonEncoder.encode(value)
-            data.append(0x0A)
-            return PlannedWrite(url: directory.appendingPathComponent(name), data: data)
+            return PlannedWrite(
+                url: directory.appendingPathComponent(name),
+                data: try JSONFile.encode(value)
+            )
         } catch {
             throw DeskDataError("не записан \(name)")
         }
@@ -357,8 +358,16 @@ public final class FileDeskStore: DeskStoring {
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
         let data = try readData(url, failure: "не прочитан contracts.json")
         writtenBytes[url.path] = data
-        try validateContractArtifacts(data)
-        try validateContractParticipants(data)
+        try validateContractArrayField(
+            data,
+            key: "artifacts",
+            message: "contracts.json: artifacts должны быть списком"
+        )
+        try validateContractArrayField(
+            data,
+            key: "participants",
+            message: "contracts.json: participants должны быть списком"
+        )
         let nodes: [ContractNode]
         do {
             nodes = try jsonDecoder.decode([ContractNode].self, from: data)
@@ -406,37 +415,25 @@ public final class FileDeskStore: DeskStoring {
         return nodes
     }
 
-    /// `participants` у узла договора обязан быть массивом.
-    private func validateContractParticipants(_ data: Data) throws {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return }
-        func check(_ nodes: [[String: Any]]) throws {
+    /// Поле узла договора (`artifacts` или `participants`) обязано быть массивом.
+    /// Проверка идёт по типизированному дереву JSON до `Codable`-декодирования:
+    /// так ошибка указывает конкретное поле, а неизвестные и частичные поля
+    /// по-прежнему пропускаются моделями.
+    private func validateContractArrayField(_ data: Data, key: String, message: String) throws {
+        guard let root = try? jsonDecoder.decode(JSONValue.self, from: data),
+              case .array(let rows) = root else { return }
+        func check(_ nodes: [JSONValue]) throws {
             for node in nodes {
-                if let raw = node["participants"], !(raw is [Any]) {
-                    throw DeskDataError("contracts.json: participants должны быть списком")
+                guard case .object(let fields) = node else { continue }
+                if let raw = fields[key], !raw.isArray {
+                    throw DeskDataError(message)
                 }
-                let children = (node["children"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
-                try check(children)
+                if case .array(let children) = fields["children"] {
+                    try check(children)
+                }
             }
         }
-        try check(root.compactMap { $0 as? [String: Any] })
-    }
-
-    /// `artifacts` у узла договора обязан быть массивом; иначе файл
-    /// договоров считается ошибочным с понятным сообщением.
-    private func validateContractArtifacts(_ data: Data) throws {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return }
-        func check(_ nodes: [[String: Any]]) throws {
-            for node in nodes {
-                if let raw = node["artifacts"] {
-                    guard raw is [Any] else {
-                        throw DeskDataError("contracts.json: artifacts должны быть списком")
-                    }
-                }
-                let children = (node["children"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
-                try check(children)
-            }
-        }
-        try check(root.compactMap { $0 as? [String: Any] })
+        try check(rows)
     }
 
     private func readCards() throws -> [WorkCard] {
@@ -801,7 +798,7 @@ public final class FileDeskStore: DeskStoring {
             return
         }
         do {
-            try data.write(to: url, options: .atomic)
+            try JSONFile.writeAtomically(data, to: url)
             writtenBytes[key] = data
         } catch {
             throw DeskDataError("не записан \(url.lastPathComponent)")
@@ -989,13 +986,44 @@ public final class FileDeskStore: DeskStoring {
         )
     }
 
-    private let jsonEncoder: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return encoder
-    }()
-
     private let jsonDecoder = JSONDecoder()
+}
+
+/// Типизированное дерево JSON для проверки формы полей до `Codable`-декодирования.
+private enum JSONValue: Decodable {
+    case null
+    case bool(Bool)
+    case number(Double)
+    case string(String)
+    case array([JSONValue])
+    case object([String: JSONValue])
+
+    var isArray: Bool {
+        if case .array = self { return true }
+        return false
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? container.decode([JSONValue].self) {
+            self = .array(value)
+        } else if let value = try? container.decode([String: JSONValue].self) {
+            self = .object(value)
+        } else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "unsupported JSON value"
+            )
+        }
+    }
 }
 
 private struct CommandFile: Codable {

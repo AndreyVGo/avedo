@@ -134,6 +134,21 @@ struct AnalyticsStoreTests {
         #expect(raw.contains("\"version\""))
     }
 
+    @Test func saveFailureIsReportedAsDeskDataError() throws {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("analytics-broken-\(UUID().uuidString)")
+        try Data("занято".utf8).write(to: parent)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = AnalyticsStore(directory: parent)
+
+        do {
+            try store.save(AnalyticsFile(reports: [report()]))
+            Issue.record("save должен был упасть")
+        } catch let error as DeskDataError {
+            #expect(error.description == "не записан analytics.json")
+        }
+    }
+
     @Test func unknownIdsAndKeysSurviveReloadAndSave() throws {
         let folder = try makeFolder("analytics-unknown")
         defer { try? FileManager.default.removeItem(at: folder) }

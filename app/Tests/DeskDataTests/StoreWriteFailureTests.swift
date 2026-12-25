@@ -195,7 +195,26 @@ struct StoreWriteFailureTests {
         #expect(loaded.settings.showProject == true)
 
         try store.save(loaded)
-        let object = try jsonObject(folder.appendingPathComponent("settings.json"))
+        let settingsURL = folder.appendingPathComponent("settings.json")
+        let rawSettings = try String(contentsOf: settingsURL, encoding: .utf8)
+        let expectedSettings = """
+        {
+          "commands" : [
+
+          ],
+          "expanded" : [
+
+          ],
+          "section" : "tasks",
+          "showClosed" : false,
+          "showManage" : true,
+          "showProject" : true,
+          "taskLayout" : "board"
+        }
+
+        """
+        #expect(rawSettings == expectedSettings)
+        let object = try jsonObject(settingsURL)
         #expect(Set(object.keys) == [
             "commands", "expanded", "section", "showClosed", "showManage",
             "showProject", "taskLayout",

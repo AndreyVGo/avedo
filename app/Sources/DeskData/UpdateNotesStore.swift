@@ -31,15 +31,7 @@ public struct PendingUpdateNotesStore {
                 at: fileURL.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            var data = try encoder.encode(notes)
-            data.append(0x0A)
-            try data.write(to: fileURL, options: .atomic)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o600],
-                ofItemAtPath: fileURL.path
-            )
+            try JSONFile.writeAtomically(notes, to: fileURL)
         } catch {
             throw DeskDataError("не записаны заметки обновления")
         }

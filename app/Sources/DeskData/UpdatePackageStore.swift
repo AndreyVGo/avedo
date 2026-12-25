@@ -47,15 +47,7 @@ public struct PendingUpdatePackageStore {
                 try? FileManager.default.removeItem(at: target)
                 try FileManager.default.copyItem(at: source, to: target)
             }
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            var data = try encoder.encode(package)
-            data.append(0x0A)
-            try data.write(to: metadataURL, options: .atomic)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o600],
-                ofItemAtPath: metadataURL.path
-            )
+            try JSONFile.writeAtomically(package, to: metadataURL)
             let existing = (try? FileManager.default.contentsOfDirectory(
                 at: directory,
                 includingPropertiesForKeys: nil
