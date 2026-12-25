@@ -15,7 +15,12 @@
 "Finder не ответил вовремя. Попробуйте «Выбрать в Finder…»." = "Finder didn't respond in time. Try “Choose in Finder…”.";
 "Finder не запущен. Откройте Finder и выделите файлы или папку, либо нажмите «Выбрать в Finder…»." = "Finder is not running. Open Finder and select files or a folder, or click “Choose in Finder…”.";
 "ID" = "ID";
+"LM Studio" = "LM Studio";
+"Ollama" = "Ollama";
+"Ollama, LM Studio, OpenAI и другие сервисы отвечают на /v1/embeddings. «Заполнить из» подставляет готовые адрес и модель, а поля можно поправить вручную." = "Ollama, LM Studio, OpenAI and other services answer on /v1/embeddings. “Fill from” inserts a ready address and model; the fields can be edited by hand.";
+"OpenAI" = "OpenAI";
 "OpenAI-совместимый API" = "OpenAI-compatible API";
+"Voyage AI (Anthropic)" = "Voyage AI (Anthropic)";
 "\\(AgentCopy.launchFailed) нет терминала" = "\\(AgentCopy.launchFailed) no terminal";
 "\\(done) из \\(total)" = "\\(done) of \\(total)";
 "\\(file): blocked не true и не false" = "\\(file): blocked is neither true nor false";
@@ -68,8 +73,9 @@
 "Агент сам карточку не снимет и сессию не откроет" = "The agent won't close the card or open a session on its own";
 "Агент сам карточку не снимет и сессию не откроет." = "The agent won't close the card or open a session on its own.";
 "Адрес сервиса" = "Service URL";
+"Адрес сервиса не подходит: нужен http:// или https:// с хостом." = "The service URL is not valid: use http:// or https:// with a host.";
+"Адрес, модель и ключ сохраняются сами через мгновение после ввода; неверный адрес не затирает сохранённое. Ключ хранится только в связке ключей macOS." = "The address, model and key are saved by themselves a moment after typing; an invalid address does not overwrite the saved one. The key is stored only in the macOS keychain.";
 "Адрес сервиса эмбеддингов" = "Embeddings service URL";
-"Адрес: https://api.openai.com/v1. Модель: text-embedding-3-small. Нужен ключ API OpenAI." = "URL: https://api.openai.com/v1. Model: text-embedding-3-small. An OpenAI API key is required.";
 "Аккаунт" = "Account";
 "Ан" = "An";
 "Артефакт не найден" = "Artifact not found";
@@ -132,7 +138,6 @@
 "Вид документа" = "Document type";
 "Вид задач" = "Task view";
 "Вкладка настроек" = "Settings tab";
-"Включите локальный сервер LM Studio. Адрес: http://127.0.0.1:1234/v1. Модель — как в LM Studio. Ключ нужен только если он включён." = "Start the local LM Studio server. URL: http://127.0.0.1:1234/v1. Model as in LM Studio. A key is only needed if one is enabled.";
 "Включите управленческие или проектные в настройке." = "Enable the management or project sections in Settings.";
 "Вложение \\(index + 1)" = "Attachment \\(index + 1)";
 "Вложения" = "Attachments";
@@ -154,6 +159,7 @@
 "Встреча" = "Meeting";
 "Встречи" = "Meetings";
 "Всё уже синхронизировано." = "Everything is already in sync.";
+"Вручную" = "Manually";
 "Вчера" = "Yesterday";
 "Выберите вариант из списка" = "Choose an option from the list";
 "Выберите другую область слева." = "Choose another area on the left.";
@@ -224,7 +230,6 @@
 "Других ящиков нет" = "No other mailboxes";
 "Другое" = "Other";
 "Другой OpenAI-совместимый API" = "Another OpenAI-compatible API";
-"Другой OpenAI-совместимый сервис: свой адрес, модель и (при необходимости) ключ." = "Another OpenAI-compatible service: your own URL, model and (if needed) key.";
 "Ждать ответа" = "Awaiting reply";
 "Ждут вас" = "Waiting for you";
 "Ждёт вашего ответа" = "Waiting for your reply";
@@ -275,6 +280,7 @@
 "Заметок пока нет" = "No notes yet";
 "Заметок пока нет." = "No notes yet.";
 "Запись вне памяти personal." = "The record is outside the personal memory.";
+"Заполнить из" = "Fill from";
 "Запоминать нечего." = "Nothing to remember.";
 "Запомнено." = "Remembered.";
 "Запрос доступа к «Контактам» уже открыт." = "The request for Contacts access is already open.";
@@ -298,6 +304,7 @@
 "Изменено \\(changed). \\(details)" = "Changed \\(changed). \\(details)";
 "Измените запрос или фильтр типа." = "Change the query or the type filter.";
 "Изменить" = "Edit";
+"Изменить…" = "Edit…";
 "Изменён" = "Modified";
 "Изображения" = "Images";
 "Имя" = "Name";
@@ -322,7 +329,6 @@
 "Ключ API" = "API key";
 "Ключ API (если нужен)" = "API key (if needed)";
 "Ключ API (обязателен)" = "API key (required)";
-"Ключ сохранён в связке ключей macOS." = "The key is saved in the macOS Keychain.";
 "Км" = "Cp";
 "Когда" = "When";
 "Количество участников" = "Participants";
@@ -354,8 +360,6 @@
 "Локальный индекс заметок пуст." = "The local notes index is empty.";
 "Локальный индекс писем пуст." = "The local mail index is empty.";
 "Локальный индекс; заметки читаются через Apple Events (доступ: Автоматизация → Avedo → Заметки)." = "Local index; notes are read via Apple Events (access: Automation → Avedo → Notes).";
-"Локальный сервер LM Studio (OpenAI-совместимый). Обычно http://127.0.0.1:1234/v1; ключ нужен только если он включён в LM Studio." = "Local LM Studio server (OpenAI-compatible). Usually http://127.0.0.1:1234/v1; a key is only needed if it is enabled in LM Studio.";
-"Локальный сервер Ollama. Ключ не нужен; модель должна быть загружена через ollama pull." = "Local Ollama server. No key needed; the model must be loaded with ollama pull.";
 "Людей компании пока нет." = "The company has no people yet.";
 "Люди" = "People";
 "Люди компании" = "Company people";
@@ -416,7 +420,6 @@
 "Не удалось создать заметку — попробуйте ещё раз." = "Could not create the note — please try again.";
 "Не удалось создать папку — попробуйте ещё раз." = "Could not create the folder — please try again.";
 "Не удалось сохранить вложение «\\(attachment.name)»." = "Could not save the attachment “\\(attachment.name)”.";
-"Не удалось сохранить ключ в связке ключей." = "Couldn't save the key to the Keychain.";
 "Не удалось сохранить список артефактов" = "Could not save the artifact list";
 "Не удалось удалить заметку — попробуйте ещё раз." = "Could not delete the note — please try again.";
 "Не указана" = "Not specified";
@@ -459,7 +462,6 @@
 "Нужен ваш выбор" = "Needs your decision";
 "Нужно разрешение на управление Finder. Подтвердите запрос или используйте «Выбрать в Finder…»." = "Finder control permission is required. Confirm the request or use “Choose in Finder…”.";
 "О Avedo" = "About Avedo";
-"Облачный OpenAI API. Нужен ключ API; он хранится только в связке ключей macOS." = "Cloud OpenAI API. An API key is required; it is stored only in the macOS keychain.";
 "Обновить" = "Refresh";
 "Обновить заметки" = "Refresh notes";
 "Обновить план дня" = "Refresh day plan";
@@ -603,7 +605,6 @@
 "Поле есть во всех задачах, но нигде не заполнено. Определение поля исчезнет из списка полей всех задач." = "The field exists on every task but is empty everywhere. Its definition will be removed from the shared field list.";
 "Поле появится в этой и во всех остальных задачах. Значения хранятся в каждой задаче отдельно." = "The field will appear on this and all other tasks. Values are stored per task.";
 "Поля" = "Fields";
-"Поля адреса и модели не заполняются автоматически — введите ваши значения. Ключ хранится только в связке ключей macOS. После ввода нажмите «Сохранить ключ» и «Проверить подключение»." = "Address and model aren’t filled in automatically — enter your values. The key is stored only in the macOS Keychain. After entering, click “Save Key” and “Test Connection”.";
 "Поля задачи" = "Task Fields";
 "Поля общие для всех задач" = "Fields shared by all tasks";
 "Пометки, перемещение, удаление" = "Flags, move, delete";
@@ -629,6 +630,8 @@
 "Приложение" = "Application";
 "Приложения" = "Applications";
 "Провайдер" = "Provider";
+"Ошибка подключения" = "Connection failed";
+"Подключение работает" = "Connection works";
 "Проверить подключение" = "Test Connection";
 "Проверка подключения Avedo" = "Testing the Avedo connection";
 "Проверка подключения отправляет один короткий текст в выбранный сервис. Смысловая индексация и гибридный поиск — следующий шаг." = "The connection test sends one short text to the selected service. Semantic indexing and hybrid search are the next step.";
@@ -731,7 +734,6 @@
 "Сохранить изменения" = "Save Changes";
 "Сохранить изменения компании" = "Save company changes";
 "Сохранить изменения проекта" = "Save project changes";
-"Сохранить ключ" = "Save Key";
 "Сохранить компанию" = "Save Company";
 "Сохранить название" = "Save Name";
 "Сохранить человека" = "Save Contact";
@@ -771,7 +773,6 @@
 "Тип человека" = "Contact type";
 "Только проиндексированные заметки" = "Indexed notes only";
 "Только проиндексированные письма" = "Indexed messages only";
-"У Anthropic нет собственного API эмбеддингов — она рекомендует Voyage AI. Нужен ключ Voyage AI; он хранится только в связке ключей macOS." = "Anthropic has no embeddings API of its own — it recommends Voyage AI. A Voyage AI key is required; it is stored only in the macOS keychain.";
 "У Anthropic нет собственного API эмбеддингов, рекомендуется Voyage AI. Адрес: https://api.voyageai.com/v1. Модель: voyage-4-lite. Нужен ключ Voyage AI." = "Anthropic has no embeddings API of its own; Voyage AI is recommended. URL: https://api.voyageai.com/v1. Model: voyage-4-lite. A Voyage AI key is required.";
 "У заметки нет названия и текста — задачу не создать" = "The note has no title or text — can’t create a task";
 "У письма нет темы — задачу не создать" = "The message has no subject — can’t create a task";
@@ -791,7 +792,6 @@
 "Удалить поле?" = "Delete field?";
 "Удалить событие?" = "Delete event?";
 "Узел исчезнет из дерева." = "The node will disappear from the tree.";
-"Укажите адрес вида https://сервер/v1, имя модели и ключ, если сервис его требует." = "Enter an address like https://server/v1, a model name, and a key if the service requires one.";
 "Укажите адрес сервиса и имя модели" = "Enter the service address and model name";
 "Укажите адрес сервиса." = "Enter the service URL.";
 "Укажите имя модели." = "Enter the model name.";
@@ -804,7 +804,6 @@
 "Универсальный личный стол для всех должностей и личных дел: задачи, почта, календарь, заметки, файлы, проекты и контакты в одном месте." = "One personal desk for any role and any personal matter: tasks, mail, calendar, notes, files, projects, and contacts in one place.";
 "Управленческие" = "Management";
 "Управленческие решения" = "Management Decisions";
-"Установите Ollama и скачайте модель: ollama pull bge-m3. Адрес: http://127.0.0.1:11434. Модель: bge-m3. Ключ не нужен." = "Install Ollama and pull the model: ollama pull bge-m3. URL: http://127.0.0.1:11434. Model: bge-m3. No key needed.";
 "Участник-заказчик" = "Customer";
 "Файл не найден" = "File not found";
 "Файл не найден: \\(name.isEmpty ? url.path : name)" = "File not found: \\(name.isEmpty ? url.path : name)";
@@ -1132,6 +1131,7 @@
 "Версия %@" = "Version %@";
 "Готовлю…" = "Preparing…";
 "Готовлю обновление…" = "Preparing update…";
+"Готово" = "Done";
 "Доступно обновление %@" = "Update %@ is available";
 "Загрузка…" = "Downloading…";
 "Загружаю обновление…" = "Downloading update…";

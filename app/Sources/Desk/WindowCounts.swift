@@ -82,6 +82,6 @@ enum WindowCounts {
     }
 
     private static func setupRows(_ model: DeskModel) -> Int {
-        EmbeddingProvider.allCases.count + model.commands.count + setupTodayRows
+        EmbeddingProtocol.allCases.count + model.commands.count + setupTodayRows
     }
 }

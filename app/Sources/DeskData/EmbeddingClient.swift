@@ -26,6 +26,12 @@ public struct EmbeddingConfiguration: Equatable, Sendable {
         self.model = model
         self.apiKey = apiKey
     }
+
+    /// Ключ нужен для Voyage AI и облачного OpenAI; локальные серверы
+    /// и свои OpenAI-совместимые адреса работают без него.
+    public var requiresKey: Bool {
+        EmbeddingProtocol(provider: provider).requiresKey(baseURL: baseURL)
+    }
 }
 
 public struct EmbeddingProbeResult: Equatable, Sendable {
@@ -66,9 +72,9 @@ public enum EmbeddingClientError: Error, Equatable, LocalizedError, Sendable {
     }
 }
 
-/// Универсальный HTTP-клиент эмбеддингов:
-/// Ollama (`/api/embed`), OpenAI-совместимые API (OpenAI, LM Studio, свой),
-/// Voyage AI (`/v1/embeddings`, рекомендованный Anthropic).
+/// Универсальный HTTP-клиент эмбеддингов: OpenAI-совместимый протокол
+/// (Ollama по адресу `/v1`, LM Studio, OpenAI, свой сервис), Voyage AI
+/// (рекомендованный Anthropic) и прежний выбор Ollama с `/api/embed`.
 public struct EmbeddingHTTPClient: Sendable {
     private let session: URLSession
 
@@ -106,7 +112,7 @@ public struct EmbeddingHTTPClient: Sendable {
             throw EmbeddingClientError.incomplete("Укажите адрес сервиса и имя модели")
         }
         let key = configuration.apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if configuration.provider.requiresKey, key.isEmpty {
+        if configuration.requiresKey, key.isEmpty {
             throw EmbeddingClientError.incomplete("Для выбранного провайдера нужен ключ API")
         }
         let endpoint = try Self.endpoint(baseURL: baseURL, provider: configuration.provider)
@@ -257,6 +263,16 @@ public enum EmbeddingKeychain {
             return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
         }
         return false
+    }
+
+    /// Ключ OpenAI-совместимого протокола: сначала запись `api`, затем старые
+    /// записи `openai` и `lmstudio`, оставшиеся от прежнего выбора провайдера.
+    public static func loadOpenAICompatibleKey() -> String {
+        for provider in [EmbeddingProvider.api, .openAI, .lmStudio] {
+            let value = load(provider: provider)
+            if !value.isEmpty { return value }
+        }
+        return ""
     }
 
     public static func load(provider: EmbeddingProvider) -> String {

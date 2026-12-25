@@ -248,9 +248,11 @@ struct SetupView: View {
     @DeskState private var showsLanguageRestart = false
     @DeskState private var argumentText = ""
     @DeskState private var shownCommandID: String?
-    @DeskState private var embeddingText = ""
-    @DeskState private var embeddingBaseURLText = ""
-    @DeskState private var embeddingAPIKey = ""
+    @DeskState private var embeddingDraft = EmbeddingDraft()
+    @DeskState private var embeddingStoredKey = ""
+    @DeskState private var embeddingEditing = false
+    @DeskState private var embeddingPreset: EmbeddingServicePreset = .manual
+    @DeskState private var embeddingAutosave: Task<Void, Never>?
     @DeskState private var embeddingProbeStatus: String?
     @DeskState private var embeddingProbeIsError = false
     @DeskState private var embeddingTesting = false
@@ -310,9 +312,11 @@ struct SetupView: View {
         .onAppear {
             showArguments(for: model.editingCommandID)
             model.loadRemindersListInfoIfNeeded()
-            embeddingBaseURLText = model.embeddingBaseURL
-            embeddingText = model.embeddingName
-            embeddingAPIKey = EmbeddingKeychain.load(provider: model.embeddingProvider)
+            let embeddingKey = EmbeddingKeychain.load(provider: model.embeddingProvider)
+            embeddingStoredKey = embeddingKey
+            embeddingDraft = EmbeddingDraft(choice: model.embeddingChoice, apiKey: embeddingKey)
+            embeddingPreset = currentEmbeddingPreset
+            if !embeddingIsConfigured { embeddingEditing = true }
             model.loadEmbeddingIndexIfNeeded()
         }
         .onChange(of: model.editingCommandID) { newValue in
@@ -344,137 +348,10 @@ struct SetupView: View {
                 }
             }
             settingsSection("Модель эмбеддингов") {
-                HStack(alignment: .top, spacing: 8) {
-                    Picker("Провайдер", selection: Binding(
-                        get: { model.embeddingProvider },
-                        set: { selectEmbeddingProvider($0) }
-                    )) {
-                        ForEach(EmbeddingProvider.allCases, id: \.self) { provider in
-                            Text(provider.title).tag(provider)
-                        }
-                    }
-                    .pickerStyle(.radioGroup)
-                    .accessibilityIdentifier("embedding-provider")
-                    Button {
-                        showsEmbeddingHelp.toggle()
-                    } label: {
-                        Image(systemName: "questionmark.circle")
-                            .font(.title3)
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Как подключить модель эмбеддингов")
-                    .accessibilityLabel("Инструкция по подключению модели эмбеддингов")
-                    .accessibilityIdentifier("embedding-help")
-                    .popover(isPresented: $showsEmbeddingHelp, arrowEdge: .trailing) {
-                        embeddingHelp
-                    }
-                }
-                TextField("Адрес сервиса", text: $embeddingBaseURLText)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Адрес сервиса эмбеддингов")
-                    .accessibilityIdentifier("embedding-base-url")
-                    .task(id: embeddingBaseURLText) {
-                        let value = embeddingBaseURLText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if value == model.embeddingBaseURL { return }
-                        try? await Task.sleep(for: .milliseconds(500))
-                        guard !Task.isCancelled else { return }
-                        if value != model.embeddingBaseURL {
-                            model.embeddingBaseURL = value
-                        }
-                    }
-                    .onChange(of: model.embeddingBaseURL) { value in
-                        if embeddingBaseURLText != value { embeddingBaseURLText = value }
-                    }
-                TextField("Модель", text: $embeddingText)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Имя модели")
-                    .accessibilityIdentifier("embedding-name")
-                    .task(id: embeddingText) {
-                        let value = embeddingText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if value == model.embeddingName { return }
-                        try? await Task.sleep(for: .milliseconds(500))
-                        guard !Task.isCancelled else { return }
-                        if value != model.embeddingName {
-                            model.embeddingName = value
-                        }
-                    }
-                    .onChange(of: model.embeddingName) { value in
-                        if embeddingText != value { embeddingText = value }
-                    }
-                if model.embeddingProvider.allowsKey {
-                    SecureField(
-                        model.embeddingProvider.requiresKey ? "Ключ API (обязателен)" : "Ключ API (если нужен)",
-                        text: $embeddingAPIKey
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Ключ API")
-                    .accessibilityIdentifier("embedding-api-key")
-                    HStack(spacing: 8) {
-                        Button("Сохранить ключ") {
-                            saveEmbeddingKey()
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("embedding-save-key")
-                    }
-                }
-                HStack(spacing: 8) {
-                    Button("Проверить подключение") {
-                        probeEmbedding()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(embeddingTesting)
-                    .accessibilityIdentifier("embedding-probe")
-                    if embeddingTesting {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                }
-                if let embeddingProbeStatus {
-                    Text(embeddingProbeStatus)
-                        .font(.caption)
-                        .foregroundStyle(embeddingProbeIsError ? Color(nsColor: .systemRed) : Color(nsColor: .secondaryLabelColor))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("embedding-probe-status")
-                }
-                HStack(spacing: 8) {
-                    if model.embeddingIndexRunning {
-                        Button("Остановить") {
-                            model.stopEmbeddingIndexing()
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("embedding-index-stop")
-                        ProgressView()
-                            .controlSize(.small)
-                        Text(String(format: deskLocalized("Индекс: %d из %d"), model.embeddingIndexDone, model.embeddingIndexTotal))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                            .accessibilityIdentifier("embedding-index-progress")
-                    } else {
-                        Button(model.embeddingIndexReady ? "Обновить индекс" : "Индексировать") {
-                            model.startEmbeddingIndexing()
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(!canBuildEmbeddingIndex)
-                        .help(canBuildEmbeddingIndex
-                            ? "Построить смысловой индекс заметок, писем и задач"
-                            : "Укажите адрес сервиса и имя модели")
-                        .accessibilityIdentifier("embedding-index-build")
-                        if model.embeddingIndexReady {
-                            Text(String(format: deskLocalized("Индекс: %d"), model.embeddingIndexCount))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                                .accessibilityIdentifier("embedding-index-count")
-                        }
-                    }
-                }
-                if let notice = model.embeddingIndexNotice {
-                    Text(notice)
-                        .font(.caption)
-                        .foregroundStyle(Color(nsColor: .systemRed))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("embedding-index-notice")
+                if embeddingFormIsOpen {
+                    embeddingEditor
+                } else {
+                    embeddingSummary
                 }
             }
             settingsSection("Команды") {
@@ -814,21 +691,314 @@ struct SetupView: View {
         }
     }
 
-    private func selectEmbeddingProvider(_ provider: EmbeddingProvider) {
-        guard provider != model.embeddingProvider else { return }
-        model.embeddingProvider = provider
-        embeddingBaseURLText = ""
-        model.embeddingBaseURL = ""
-        embeddingText = ""
-        model.embeddingName = ""
-        embeddingAPIKey = EmbeddingKeychain.load(provider: provider)
-        embeddingProbeStatus = nil
-        embeddingProbeIsError = false
-    }
-
-    private var canBuildEmbeddingIndex: Bool {
+    private var embeddingIsConfigured: Bool {
         !model.embeddingBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !model.embeddingName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var embeddingFormIsOpen: Bool { embeddingEditing || !embeddingIsConfigured }
+
+    private var canBuildEmbeddingIndex: Bool { embeddingIsConfigured }
+
+    private var embeddingSummaryTitle: String {
+        let service = EmbeddingProtocol(provider: model.embeddingProvider).title
+        return model.embeddingName.isEmpty ? service : "\(service) · \(model.embeddingName)"
+    }
+
+    private var embeddingSummary: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                if let status = embeddingProbeStatus {
+                    Label(
+                        embeddingProbeIsError
+                            ? deskLocalized("Ошибка подключения")
+                            : deskLocalized("Подключение работает"),
+                        systemImage: embeddingProbeIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(embeddingProbeIsError ? Color(nsColor: .systemRed) : Color(nsColor: .systemGreen))
+                    .help(status)
+                    .accessibilityIdentifier("embedding-probe-badge")
+                }
+                Text(verbatim: embeddingSummaryTitle)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                Text(verbatim: model.embeddingBaseURL)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityIdentifier("embedding-summary-address")
+                Spacer(minLength: 8)
+                Button("Изменить…") {
+                    beginEmbeddingEditing()
+                }
+                .accessibilityIdentifier("embedding-edit")
+            }
+            embeddingProbeRow
+            embeddingStatusText
+            embeddingIndexRow
+            embeddingIndexNotice
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("embedding-summary")
+    }
+
+    private var embeddingEditor: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                Picker("Провайдер", selection: embeddingProtocolBinding) {
+                    ForEach(EmbeddingProtocol.allCases) { service in
+                        Text(service.title).tag(service)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("embedding-provider")
+                Picker("Заполнить из", selection: $embeddingPreset) {
+                    ForEach(EmbeddingServicePreset.allCases) { preset in
+                        Text(preset.title).tag(preset)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("embedding-preset")
+                .onChange(of: embeddingPreset) { preset in
+                    applyEmbeddingPreset(preset)
+                }
+                Spacer(minLength: 8)
+                if embeddingIsConfigured {
+                    Button("Готово") {
+                        finishEmbeddingEditing()
+                    }
+                    .accessibilityIdentifier("embedding-done")
+                }
+                Button {
+                    showsEmbeddingHelp.toggle()
+                } label: {
+                    Image(systemName: "questionmark.circle")
+                        .font(.title3)
+                }
+                .buttonStyle(.borderless)
+                .help("Как подключить модель эмбеддингов")
+                .accessibilityLabel("Инструкция по подключению модели эмбеддингов")
+                .accessibilityIdentifier("embedding-help")
+                .popover(isPresented: $showsEmbeddingHelp, arrowEdge: .trailing) {
+                    embeddingHelp
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                TextField("Адрес сервиса", text: $embeddingDraft.baseURL)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Адрес сервиса эмбеддингов")
+                    .accessibilityIdentifier("embedding-base-url")
+                if let error = embeddingDraft.addressError {
+                    Text(verbatim: error)
+                        .font(.caption)
+                        .foregroundStyle(Color(nsColor: .systemRed))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("embedding-address-error")
+                }
+            }
+            TextField("Модель", text: $embeddingDraft.model)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Имя модели")
+                .accessibilityIdentifier("embedding-name")
+            VStack(alignment: .leading, spacing: 4) {
+                SecureField(
+                    embeddingDraft.keyIsRequired ? "Ключ API (обязателен)" : "Ключ API (если нужен)",
+                    text: $embeddingDraft.apiKey
+                )
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Ключ API")
+                .accessibilityIdentifier("embedding-api-key")
+                if let error = embeddingDraft.keyError {
+                    Text(verbatim: error)
+                        .font(.caption)
+                        .foregroundStyle(Color(nsColor: .systemRed))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("embedding-key-error")
+                }
+            }
+            embeddingProbeRow
+            embeddingStatusText
+            embeddingIndexRow
+            embeddingIndexNotice
+        }
+        .onChange(of: embeddingDraft) { draft in
+            if embeddingPreset != .manual {
+                let matching = draft.provider == .api
+                    ? EmbeddingServicePreset.matching(baseURL: draft.baseURL, model: draft.model)
+                    : nil
+                if matching != embeddingPreset { embeddingPreset = .manual }
+            }
+            scheduleEmbeddingAutosave()
+        }
+        .onDisappear {
+            embeddingAutosave?.cancel()
+            saveEmbeddingDraftIfNeeded()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("embedding-editor")
+    }
+
+    private var embeddingProbeRow: some View {
+        HStack(spacing: 8) {
+            Button("Проверить подключение") {
+                probeEmbedding()
+            }
+            .buttonStyle(.bordered)
+            .disabled(embeddingTesting)
+            .accessibilityIdentifier("embedding-probe")
+            if embeddingTesting {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var embeddingStatusText: some View {
+        if let embeddingProbeStatus {
+            Text(verbatim: embeddingProbeStatus)
+                .font(.caption)
+                .foregroundStyle(embeddingProbeIsError ? Color(nsColor: .systemRed) : Color(nsColor: .secondaryLabelColor))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("embedding-probe-status")
+        }
+    }
+
+    @ViewBuilder
+    private var embeddingIndexRow: some View {
+        HStack(spacing: 8) {
+            if model.embeddingIndexRunning {
+                Button("Остановить") {
+                    model.stopEmbeddingIndexing()
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("embedding-index-stop")
+                ProgressView()
+                    .controlSize(.small)
+                Text(String(format: deskLocalized("Индекс: %d из %d"), model.embeddingIndexDone, model.embeddingIndexTotal))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("embedding-index-progress")
+            } else {
+                Button(model.embeddingIndexReady ? "Обновить индекс" : "Индексировать") {
+                    model.startEmbeddingIndexing()
+                }
+                .buttonStyle(.bordered)
+                .disabled(!canBuildEmbeddingIndex)
+                .help(canBuildEmbeddingIndex
+                    ? "Построить смысловой индекс заметок, писем и задач"
+                    : "Укажите адрес сервиса и имя модели")
+                .accessibilityIdentifier("embedding-index-build")
+                if model.embeddingIndexReady {
+                    Text(String(format: deskLocalized("Индекс: %d"), model.embeddingIndexCount))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .accessibilityIdentifier("embedding-index-count")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var embeddingIndexNotice: some View {
+        if let notice = model.embeddingIndexNotice {
+            Text(verbatim: notice)
+                .font(.caption)
+                .foregroundStyle(Color(nsColor: .systemRed))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("embedding-index-notice")
+        }
+    }
+
+    private var embeddingProtocolBinding: Binding<EmbeddingProtocol> {
+        Binding(
+            get: { embeddingDraft.service },
+            set: { service in
+                guard embeddingDraft.provider != service.provider else { return }
+                embeddingDraft.provider = service.provider
+                embeddingDraft.apiKey = service == .openAICompatible
+                    ? EmbeddingKeychain.loadOpenAICompatibleKey()
+                    : EmbeddingKeychain.load(provider: service.provider)
+            }
+        )
+    }
+
+    private var currentEmbeddingPreset: EmbeddingServicePreset {
+        guard model.embeddingProvider == .api else { return .manual }
+        return EmbeddingServicePreset.matching(
+            baseURL: model.embeddingBaseURL,
+            model: model.embeddingName
+        ) ?? .manual
+    }
+
+    private func beginEmbeddingEditing() {
+        let key = EmbeddingKeychain.load(provider: model.embeddingProvider)
+        embeddingStoredKey = key
+        embeddingDraft = EmbeddingDraft(choice: model.embeddingChoice, apiKey: key)
+        embeddingPreset = currentEmbeddingPreset
+        embeddingEditing = true
+    }
+
+    private func finishEmbeddingEditing() {
+        embeddingAutosave?.cancel()
+        saveEmbeddingDraftIfNeeded()
+        embeddingEditing = false
+        embeddingDraft = savedEmbeddingDraft()
+    }
+
+    private func savedEmbeddingDraft() -> EmbeddingDraft {
+        EmbeddingDraft(choice: model.embeddingChoice, apiKey: embeddingStoredKey)
+    }
+
+    private func applyEmbeddingPreset(_ preset: EmbeddingServicePreset) {
+        guard preset != .manual else { return }
+        embeddingDraft.provider = preset.provider(startingFrom: embeddingDraft.provider)
+        embeddingDraft.baseURL = preset.baseURL
+        embeddingDraft.model = preset.model
+        if preset == .openAI, embeddingDraft.trimmedAPIKey.isEmpty {
+            embeddingDraft.apiKey = EmbeddingKeychain.loadOpenAICompatibleKey()
+        }
+    }
+
+    private func scheduleEmbeddingAutosave() {
+        embeddingAutosave?.cancel()
+        guard embeddingFormIsOpen else { return }
+        embeddingAutosave = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            saveEmbeddingDraftIfNeeded()
+        }
+    }
+
+    private func saveEmbeddingDraftIfNeeded() {
+        guard embeddingFormIsOpen else { return }
+        let draft = embeddingDraft
+        guard draft.needsSave(comparedTo: model.embeddingChoice, storedKey: embeddingStoredKey) else { return }
+        applyEmbeddingDraft(draft)
+    }
+
+    private func applyEmbeddingDraft(_ draft: EmbeddingDraft) {
+        let target = draft.choice
+        let previousProvider = model.embeddingProvider
+        if previousProvider != target.provider {
+            model.embeddingProvider = target.provider
+        }
+        if model.embeddingBaseURL != target.baseURL {
+            model.embeddingBaseURL = target.baseURL
+        }
+        if model.embeddingName != target.name {
+            model.embeddingName = target.name
+        }
+        let key = draft.trimmedAPIKey
+        let saved = EmbeddingKeychain.save(key, provider: target.provider)
+        embeddingStoredKey = saved ? key : EmbeddingKeychain.load(provider: target.provider)
+        embeddingProbeStatus = nil
+        embeddingProbeIsError = false
+        embeddingAutosave = nil
     }
 
     private var embeddingHelp: some View {
@@ -836,13 +1006,10 @@ struct SetupView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Как подключить модель эмбеддингов")
                     .font(.headline)
-                helpRow("Ollama", "Установите Ollama и скачайте модель: ollama pull bge-m3. Адрес: http://127.0.0.1:11434. Модель: bge-m3. Ключ не нужен.")
-                helpRow("LM Studio", "Включите локальный сервер LM Studio. Адрес: http://127.0.0.1:1234/v1. Модель — как в LM Studio. Ключ нужен только если он включён.")
-                helpRow("OpenAI", "Адрес: https://api.openai.com/v1. Модель: text-embedding-3-small. Нужен ключ API OpenAI.")
-                helpRow("Anthropic (Voyage AI)", "У Anthropic нет собственного API эмбеддингов, рекомендуется Voyage AI. Адрес: https://api.voyageai.com/v1. Модель: voyage-4-lite. Нужен ключ Voyage AI.")
-                helpRow("Другой OpenAI-совместимый API", "Укажите адрес вида https://сервер/v1, имя модели и ключ, если сервис его требует.")
+                helpRow("OpenAI-совместимый API", "Ollama, LM Studio, OpenAI и другие сервисы отвечают на /v1/embeddings. «Заполнить из» подставляет готовые адрес и модель, а поля можно поправить вручную.")
+                helpRow("Voyage AI (Anthropic)", "У Anthropic нет собственного API эмбеддингов, рекомендуется Voyage AI. Адрес: https://api.voyageai.com/v1. Модель: voyage-4-lite. Нужен ключ Voyage AI.")
                 Divider()
-                Text("Поля адреса и модели не заполняются автоматически — введите ваши значения. Ключ хранится только в связке ключей macOS. После ввода нажмите «Сохранить ключ» и «Проверить подключение».")
+                Text("Адрес, модель и ключ сохраняются сами через мгновение после ввода; неверный адрес не затирает сохранённое. Ключ хранится только в связке ключей macOS.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -864,50 +1031,33 @@ struct SetupView: View {
         }
     }
 
-    private func saveEmbeddingKey() {
-        let provider = model.embeddingProvider
-        if EmbeddingKeychain.save(embeddingAPIKey, provider: provider) {
-            embeddingProbeStatus = "Ключ сохранён в связке ключей macOS."
-            embeddingProbeIsError = false
-        } else {
-            embeddingProbeStatus = "Не удалось сохранить ключ в связке ключей."
-            embeddingProbeIsError = true
-        }
-    }
-
     private func probeEmbedding() {
-        let provider = model.embeddingProvider
-        let base = embeddingBaseURLText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let modelName = embeddingText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = embeddingAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !base.isEmpty else {
-            embeddingProbeStatus = "Укажите адрес сервиса."
+        let draft = embeddingFormIsOpen ? embeddingDraft : savedEmbeddingDraft()
+        if let problem = draft.addressProblem {
+            embeddingProbeStatus = problem == .invalid
+                ? draft.addressError
+                : deskLocalized("Укажите адрес сервиса.")
             embeddingProbeIsError = true
             return
         }
-        guard !modelName.isEmpty else {
-            embeddingProbeStatus = "Укажите имя модели."
+        guard !draft.trimmedModel.isEmpty else {
+            embeddingProbeStatus = deskLocalized("Укажите имя модели.")
             embeddingProbeIsError = true
             return
         }
-        if provider.requiresKey && key.isEmpty {
-            embeddingProbeStatus = "Для выбранного провайдера нужен ключ API."
+        if let keyError = draft.keyError {
+            embeddingProbeStatus = keyError
             embeddingProbeIsError = true
             return
         }
-        if provider.allowsKey, !key.isEmpty {
-            _ = EmbeddingKeychain.save(key, provider: provider)
-        }
-        model.embeddingBaseURL = base
-        model.embeddingName = modelName
         embeddingTesting = true
         embeddingProbeStatus = nil
         embeddingProbeIsError = false
         let configuration = EmbeddingConfiguration(
-            provider: provider,
-            baseURL: base,
-            model: modelName,
-            apiKey: key.isEmpty ? nil : key
+            provider: draft.provider,
+            baseURL: draft.trimmedBaseURL,
+            model: draft.trimmedModel,
+            apiKey: draft.trimmedAPIKey.isEmpty ? nil : draft.trimmedAPIKey
         )
         let client = embeddingClient
         Task { @MainActor in

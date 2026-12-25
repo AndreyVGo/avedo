@@ -140,6 +140,47 @@ struct EmbeddingClientTests {
         #expect(vectors == [[0.3], [0.4]])
     }
 
+    @Test func apiProtocolRequiresKeyOnlyForHostedOpenAI() async throws {
+        defer { StubURLProtocol.clear() }
+        let client = makeClient()
+        await #expect(throws: EmbeddingClientError.incomplete("Для выбранного провайдера нужен ключ API")) {
+            _ = try await client.embed(["x"], configuration: EmbeddingConfiguration(
+                provider: .api,
+                baseURL: "https://api.openai.com/v1",
+                model: "text-embedding-3-small"
+            ))
+        }
+        StubURLProtocol.setHandler { request in
+            #expect(request.url?.absoluteString == "http://127.0.0.1:11434/v1/embeddings")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+            let payload = self.body(request)
+            #expect(payload["model"] as? String == "bge-m3")
+            #expect(payload["input_type"] == nil)
+            return self.response(request, json: #"{"data":[{"index":0,"embedding":[0.7,0.8]}]}"#)
+        }
+        let vectors = try await client.embed(["a"], configuration: EmbeddingConfiguration(
+            provider: .api,
+            baseURL: "http://127.0.0.1:11434/v1",
+            model: "bge-m3"
+        ))
+        #expect(vectors == [[0.7, 0.8]])
+    }
+
+    @Test func legacyOpenAIProviderAtCustomAddressWorksWithoutKey() async throws {
+        defer { StubURLProtocol.clear() }
+        StubURLProtocol.setHandler { request in
+            #expect(request.url?.absoluteString == "https://proxy.example.com/v1/embeddings")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+            return self.response(request, json: #"{"data":[{"index":0,"embedding":[0.1]}]}"#)
+        }
+        let vectors = try await makeClient().embed(["x"], configuration: EmbeddingConfiguration(
+            provider: .openAI,
+            baseURL: "https://proxy.example.com/v1",
+            model: "text-embedding-3-small"
+        ))
+        #expect(vectors == [[0.1]])
+    }
+
     @Test func voyageSendsInputTypeAndReportsHTTPError() async throws {
         defer { StubURLProtocol.clear() }
         StubURLProtocol.setHandler { request in

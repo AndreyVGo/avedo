@@ -13,53 +13,8 @@ public enum EmbeddingProvider: String, Equatable, Hashable, Sendable, CaseIterab
         case .ollama: "Ollama"
         case .lmStudio: "LM Studio"
         case .openAI: "OpenAI"
-        case .voyage: "Anthropic (Voyage AI)"
+        case .voyage: deskLocalized("Voyage AI (Anthropic)")
         }
-    }
-
-    public var hint: String {
-        switch self {
-        case .ollama:
-            deskLocalized("Локальный сервер Ollama. Ключ не нужен; модель должна быть загружена через ollama pull.")
-        case .lmStudio:
-            deskLocalized("Локальный сервер LM Studio (OpenAI-совместимый). Обычно http://127.0.0.1:1234/v1; ключ нужен только если он включён в LM Studio.")
-        case .openAI:
-            deskLocalized("Облачный OpenAI API. Нужен ключ API; он хранится только в связке ключей macOS.")
-        case .voyage:
-            deskLocalized("У Anthropic нет собственного API эмбеддингов — она рекомендует Voyage AI. Нужен ключ Voyage AI; он хранится только в связке ключей macOS.")
-        case .api:
-            deskLocalized("Другой OpenAI-совместимый сервис: свой адрес, модель и (при необходимости) ключ.")
-        }
-    }
-
-    public var defaultBaseURL: String {
-        switch self {
-        case .api: ""
-        case .ollama: "http://127.0.0.1:11434"
-        case .lmStudio: "http://127.0.0.1:1234/v1"
-        case .openAI: "https://api.openai.com/v1"
-        case .voyage: "https://api.voyageai.com/v1"
-        }
-    }
-
-    public var defaultModel: String {
-        switch self {
-        case .api: ""
-        case .ollama: "bge-m3"
-        case .lmStudio: "text-embedding-nomic-embed-text-v1.5"
-        case .openAI: "text-embedding-3-small"
-        case .voyage: "voyage-4-lite"
-        }
-    }
-
-    /// Нужен ли ключ для подключения. У LM Studio и своего API он необязателен.
-    public var requiresKey: Bool {
-        self == .openAI || self == .voyage
-    }
-
-    /// Показывать ли поле ключа в форме.
-    public var allowsKey: Bool {
-        self != .ollama
     }
 }
 
