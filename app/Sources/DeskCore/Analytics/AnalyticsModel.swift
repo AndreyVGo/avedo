@@ -797,6 +797,17 @@ public struct AnalyticsReport: Codable, Equatable, Identifiable, Sendable {
         self.extras = extras
     }
 
+    /// Сравнение содержимого без времени изменения: автосохранение не должно
+    /// писать отчёт заново из-за одного нового штампа времени.
+    public func sameContent(as other: AnalyticsReport) -> Bool {
+        guard id == other.id else { return false }
+        var lhs = self
+        var rhs = other
+        lhs.modified = nil
+        rhs.modified = nil
+        return lhs == rhs
+    }
+
     static let codingKeys: Set<String> = ["id", "title", "source", "filter", "columns", "sort", "modified"]
 
     private enum CodingKeys: String, CodingKey {

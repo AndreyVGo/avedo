@@ -2,7 +2,7 @@ import DeskCore
 import SwiftUI
 
 /// Секция «Участники» в карточке проекта: компании и контакты с ролью
-/// в этом проекте. Работает с черновиком карточки до нажатия «Сохранить».
+/// в этом проекте. Работает с черновиком карточки, который сохраняется сам.
 struct ProjectParticipantsSection: View {
     @ObservedObject var model: DeskModel
     @Binding var participants: [ProjectParticipant]

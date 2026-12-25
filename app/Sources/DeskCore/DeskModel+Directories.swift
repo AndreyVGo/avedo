@@ -236,7 +236,10 @@ extension DeskModel {
         company(id)?.kind ?? .other
     }
 
-    private func cleanedProjectParticipants(_ raw: [ProjectParticipant]) -> [ProjectParticipant] {
+    /// Участники, прошедшие проверку: только существующие компании и люди
+    /// с допустимой ролью. Форма проекта сохраняется, когда проверка ничего
+    /// не отбросила.
+    public func cleanedProjectParticipants(_ raw: [ProjectParticipant]) -> [ProjectParticipant] {
         var seen = Set<String>()
         var result: [ProjectParticipant] = []
         for participant in raw {

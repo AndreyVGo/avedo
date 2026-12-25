@@ -206,6 +206,7 @@
 "Добавить письмо" = "Add message";
 "Добавить поле" = "Add field";
 "Добавить проект" = "Add project";
+"Добавить компанию" = "Add company";
 "Добавить связь" = "Add link";
 "Добавить связь к задаче" = "Add a link to the task";
 "Добавить человека" = "Add person";
@@ -299,7 +300,6 @@
 "Значение" = "Value";
 "Идентификатор: \\(id)" = "Identifier: \\(id)";
 "Избранные" = "Favorites";
-"Изменений нет" = "No changes";
 "Изменено \\(changed)." = "Changed \\(changed).";
 "Изменено \\(changed). \\(details)" = "Changed \\(changed). \\(details)";
 "Измените запрос или фильтр типа." = "Change the query or the type filter.";
@@ -729,14 +729,7 @@
 "Состав" = "Contents";
 "Сотрудник" = "Employee";
 "Сотрудники" = "Employees";
-"Сохранить" = "Save";
 "Сохранить вложение…" = "Save Attachment…";
-"Сохранить изменения" = "Save Changes";
-"Сохранить изменения компании" = "Save company changes";
-"Сохранить изменения проекта" = "Save project changes";
-"Сохранить компанию" = "Save Company";
-"Сохранить название" = "Save Name";
-"Сохранить человека" = "Save Contact";
 "Специалист" = "Specialist";
 "Список «Avedo»" = "Avedo list";
 "Список вложений защищённой паролем заметки не показывается." = "The attachment list of a password-protected note isn’t shown.";

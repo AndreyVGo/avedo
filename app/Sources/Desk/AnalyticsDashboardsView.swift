@@ -245,6 +245,7 @@ struct AnalyticsDashboardEditor: View {
     var dashboard: AnalyticsDashboard
     @Environment(\.dismiss) private var dismiss
     @DeskState private var title: String
+    @DeskState private var autosave = DeskAutosave()
 
     init(model: DeskModel, dashboard: AnalyticsDashboard) {
         self.model = model
@@ -256,6 +257,11 @@ struct AnalyticsDashboardEditor: View {
         title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var needsSave: Bool {
+        guard !trimmed.isEmpty else { return false }
+        return model.analyticsDashboard(dashboard.id)?.title != trimmed
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             TextField("Название", text: $title)
@@ -264,25 +270,33 @@ struct AnalyticsDashboardEditor: View {
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 Spacer(minLength: 8)
-                Button("Закрыть") { dismiss() }
+                Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
-                Button("Сохранить") { save() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(trimmed.isEmpty)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("analytics-dashboard-save")
+                    .accessibilityIdentifier("analytics-dashboard-close")
             }
         }
         .padding(16)
         .frame(width: 380, height: 150)
         .accessibilityIdentifier("analytics-dashboard-editor")
+        .onChange(of: title) { _ in
+            autosave.schedule(check: { needsSave }, write: { saveNow() })
+        }
+        .onDisappear { flush() }
     }
 
-    private func save() {
+    private func saveNow() {
         guard !trimmed.isEmpty else { return }
         var next = model.analyticsDashboard(dashboard.id) ?? dashboard
         next.title = trimmed
         model.updateAnalyticsDashboard(next)
+    }
+
+    private func flush() {
+        autosave.flush(check: { needsSave }, write: { saveNow() })
+    }
+
+    private func close() {
+        flush()
         dismiss()
     }
 }

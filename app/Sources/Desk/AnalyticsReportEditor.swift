@@ -6,6 +6,7 @@ struct AnalyticsReportEditor: View {
     @ObservedObject var model: DeskModel
     @Environment(\.dismiss) private var dismiss
     @DeskState private var draft: AnalyticsReportDraft
+    @DeskState private var autosave = DeskAutosave()
 
     init(model: DeskModel, report: AnalyticsReport) {
         self.model = model
@@ -24,8 +25,33 @@ struct AnalyticsReportEditor: View {
         model.analyticsTable(for: draft.report(fields: fieldMap)).totalRows
     }
 
+    private var trimmedTitle: String {
+        draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Недописанное условие не должно уйти в файл: сохраняем отчёт только
+    /// когда все условия заполнены, а неизвестные поля сохранены как были.
+    private var conditionsAreValid: Bool {
+        draft.conditions.allSatisfy { condition in
+            draft.isUnknownField(condition, fields: fieldMap)
+                || draft.isValid(condition, fields: fieldMap)
+        }
+    }
+
     private var canSave: Bool {
-        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !trimmedTitle.isEmpty && conditionsAreValid
+    }
+
+    private var nextReport: AnalyticsReport {
+        var report = draft.report(fields: fieldMap)
+        report.title = trimmedTitle
+        return report
+    }
+
+    private var needsSave: Bool {
+        guard canSave else { return false }
+        guard let current = model.analyticsReport(nextReport.id) else { return true }
+        return !current.sameContent(as: nextReport)
     }
 
     var body: some View {
@@ -52,19 +78,19 @@ struct AnalyticsReportEditor: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("analytics-editor-rows")
                 Spacer(minLength: 8)
-                Button("Закрыть") { dismiss() }
+                Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
-                Button("Сохранить") { save() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canSave)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("analytics-editor-save")
+                    .accessibilityIdentifier("analytics-editor-close")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
         .frame(width: 520, height: 600)
         .accessibilityIdentifier("analytics-editor")
+        .onChange(of: draft) { _ in
+            autosave.schedule(check: { needsSave }, write: { saveNow() })
+        }
+        .onDisappear { flush() }
     }
 
     // MARK: - Данные
@@ -432,12 +458,17 @@ struct AnalyticsReportEditor: View {
 
     // MARK: - Сохранение
 
-    private func save() {
-        let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
-        var report = draft.report(fields: fieldMap)
-        report.title = title
-        model.updateAnalyticsReport(report)
+    private func saveNow() {
+        guard canSave else { return }
+        model.updateAnalyticsReport(nextReport)
+    }
+
+    private func flush() {
+        autosave.flush(check: { needsSave }, write: { saveNow() })
+    }
+
+    private func close() {
+        flush()
         dismiss()
     }
 }

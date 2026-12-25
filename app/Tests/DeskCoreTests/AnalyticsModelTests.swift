@@ -174,6 +174,29 @@ struct AnalyticsModelTests {
         #expect(AnalyticsOperator.greaterThan.needsValue)
     }
 
+    @Test func reportContentIgnoresModificationTime() {
+        let base = AnalyticsReport(
+            id: "r-1",
+            title: "Отчёт",
+            source: AnalyticsSourceID.tasks,
+            columns: ["id"],
+            sort: [AnalyticsSort(field: "id")],
+            modified: 100
+        )
+        var later = base
+        later.modified = 200
+        #expect(base != later)
+        #expect(base.sameContent(as: later))
+
+        var renamed = base
+        renamed.title = "Другой"
+        #expect(!base.sameContent(as: renamed))
+
+        var otherID = base
+        otherID.id = "r-2"
+        #expect(!base.sameContent(as: otherID))
+    }
+
     @Test func rowValueIsSafeForMissingCell() {
         let row = AnalyticsRow(recordID: "r", cells: [.text("a")])
         #expect(row.value(at: 0) == .text("a"))

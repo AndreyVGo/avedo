@@ -21,6 +21,12 @@ struct NotesView: View {
     @DeskState private var editTitle = ""
     @DeskState private var editBody = ""
     @DeskState private var editSaving = false
+    @DeskState private var editSavedTitle = ""
+    @DeskState private var editSavedBody = ""
+    @DeskState private var editPending: [String: NoteEditDraft] = [:]
+    @DeskState private var editToken = 0
+    @DeskState private var editError: String?
+    @DeskState private var editAutosave = DeskAutosave(delay: .milliseconds(800))
     @DeskState private var deleteID: String?
     @DeskState private var showsDeleteConfirm = false
     @DeskState private var moveNoteID: String?
@@ -36,6 +42,13 @@ struct NotesView: View {
         case move
         case folder
         var id: String { rawValue }
+    }
+
+    /// Последнее состояние полей листа редактирования: нужно для сравнения
+    /// с уже сохранённым и для отложенного повтора записи.
+    private struct NoteEditDraft: Equatable {
+        var title: String
+        var body: String
     }
 
     @MainActor
@@ -974,22 +987,83 @@ struct NotesView: View {
     }
 
     private func startEditing(_ body: DeskNoteBody) {
+        editAutosave.cancel()
+        editToken += 1
         editID = body.id
         editTitle = body.title
         editBody = body.plaintext
-        editSaving = false
+        editSavedTitle = body.title
+        editSavedBody = body.plaintext
+        editError = nil
         activeSheet = .edit
     }
 
-    private func saveEdit() {
+    private var currentNoteEdit: NoteEditDraft {
+        NoteEditDraft(title: editTitle, body: editBody)
+    }
+
+    /// Заголовок обязателен; недописанный или пустой заголовок не затирает
+    /// сохранённую заметку.
+    private func noteEditNeedsSave(_ draft: NoteEditDraft) -> Bool {
+        let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return false }
+        return title != editSavedTitle || draft.body != editSavedBody
+    }
+
+    private func scheduleNoteAutosave() {
+        editAutosave.schedule(
+            check: { noteEditNeedsSave(currentNoteEdit) },
+            write: { saveNote(currentNoteEdit) }
+        )
+    }
+
+    private func flushNoteAutosave() {
+        editAutosave.flush(
+            check: { noteEditNeedsSave(currentNoteEdit) },
+            write: { saveNote(currentNoteEdit) }
+        )
+    }
+
+    /// Одна запись за раз: пока идёт сохранение, последнее состояние
+    /// запоминается и уходит следующим после ответа «Заметок».
+    private func saveNote(_ draft: NoteEditDraft) {
         guard let id = editID ?? model.notesNote?.id else { return }
+        guard noteEditNeedsSave(draft) else { return }
+        if editSaving {
+            editPending[id] = draft
+            return
+        }
+        writeNote(draft, id: id)
+    }
+
+    private func writeNote(_ draft: NoteEditDraft, id: String) {
         editSaving = true
-        let body = editBody
-        model.updateNote(id: id, title: editTitle, body: body) { ok in
+        let token = editToken
+        model.updateNote(id: id, title: draft.title, body: draft.body) { ok in
             editSaving = false
-            if ok {
-                activeSheet = nil
+            if token == editToken, editID == id {
+                if ok {
+                    editSavedTitle = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    editSavedBody = draft.body
+                } else {
+                    editError = deskLocalized(
+                        model.notesNoteNotice ?? "Не удалось изменить заметку — попробуйте ещё раз."
+                    )
+                }
             }
+            drainPendingNotes()
+        }
+    }
+
+    /// Следующая отложенная запись уходит только после ответа «Заметок».
+    /// Состояние, которое уже совпадает с сохранённым в открытом листе,
+    /// пропускается, чтобы досохранение при закрытии не удваивало запись.
+    private func drainPendingNotes() {
+        while let next = editPending.first {
+            editPending.removeValue(forKey: next.key)
+            if next.key == editID, !noteEditNeedsSave(next.value) { continue }
+            writeNote(next.value, id: next.key)
+            return
         }
     }
 
@@ -1251,25 +1325,36 @@ struct NotesView: View {
                 .frame(minHeight: 220)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
                 .accessibilityIdentifier("notes-edit-body")
-            HStack {
+            if let editError {
+                Text(verbatim: editError)
+                    .font(.caption)
+                    .foregroundStyle(Color(nsColor: .systemRed))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("notes-edit-error")
+            }
+            HStack(spacing: 8) {
+                if editSaving {
+                    ProgressView()
+                        .controlSize(.small)
+                }
                 Spacer(minLength: 0)
-                Button("Отмена") {
-                    editSaving = false
-                    activeSheet = nil
+                Button("Закрыть") {
+                    closeNoteEditor()
                 }
                 .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("notes-edit-cancel")
-                Button("Сохранить") {
-                    saveEdit()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(editSaving || editTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("notes-save")
+                .accessibilityIdentifier("notes-edit-close")
             }
         }
         .padding(18)
         .frame(width: 520, height: 460)
+        .onChange(of: editTitle) { _ in scheduleNoteAutosave() }
+        .onChange(of: editBody) { _ in scheduleNoteAutosave() }
+        .onDisappear { flushNoteAutosave() }
+    }
+
+    private func closeNoteEditor() {
+        flushNoteAutosave()
+        activeSheet = nil
     }
 
     private var newFolderSheet: some View {

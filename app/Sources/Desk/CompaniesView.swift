@@ -162,6 +162,7 @@ private struct CompanyForm: View {
     @DeskState private var email: String
     @DeskState private var phone: String
     @DeskState private var note: String
+    @DeskState private var autosave = DeskAutosave()
 
     init(model: DeskModel, company: Company?) {
         self.model = model
@@ -171,84 +172,6 @@ private struct CompanyForm: View {
         _email = DeskState(initialValue: company?.email ?? "")
         _phone = DeskState(initialValue: company?.phone ?? "")
         _note = DeskState(initialValue: company?.note ?? "")
-    }
-
-    var body: some View {
-        let emailError = DeskValidation.emailError(email)
-        let phoneError = DeskValidation.phoneError(phone)
-        let canSave = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && emailError == nil && phoneError == nil
-        return Form {
-            Section("Компания") {
-                CompanyFieldsForm.content(
-                    name: $name,
-                    kind: $kind,
-                    email: $email,
-                    phone: $phone,
-                    note: $note,
-                    prefix: "company-form",
-                    noteLines: 3 ... 6,
-                    emailError: emailError,
-                    phoneError: phoneError
-                )
-            }
-            HStack {
-                Button("Отмена", role: .cancel) {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-                Spacer()
-                Button(company == nil ? "Добавить" : "Сохранить") {
-                    save()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!canSave)
-                .help(canSave ? "Сохранить компанию" : (emailError ?? phoneError ?? "Впишите название компании"))
-                .accessibilityIdentifier("company-form-save")
-            }
-        }
-        .formStyle(.grouped)
-        .frame(minWidth: 420, minHeight: 360)
-    }
-
-    private func save() {
-        if let company {
-            model.updateCompany(company.id, name: name, kind: kind, email: email, phone: phone, note: note)
-        } else {
-            model.addCompany(name: name, kind: kind, email: email, phone: phone, note: note)
-        }
-        dismiss()
-    }
-}
-
-private struct CompanyPage: View {
-    @ObservedObject var model: DeskModel
-    var company: Company
-    @Environment(\.dismiss) private var dismiss
-    @DeskState private var name: String
-    @DeskState private var kind: CompanyKind
-    @DeskState private var email: String
-    @DeskState private var phone: String
-    @DeskState private var note: String
-    @DeskState private var avatarName: String?
-
-    init(model: DeskModel, company: Company) {
-        self.model = model
-        self.company = company
-        _name = DeskState(initialValue: company.name)
-        _kind = DeskState(initialValue: company.kind)
-        _email = DeskState(initialValue: company.email ?? "")
-        _phone = DeskState(initialValue: company.phone ?? "")
-        _note = DeskState(initialValue: company.note ?? "")
-        _avatarName = DeskState(initialValue: company.avatar)
-    }
-
-    private var changed: Bool {
-        name != company.name
-            || kind != company.kind
-            || email != (company.email ?? "")
-            || phone != (company.phone ?? "")
-            || note != (company.note ?? "")
     }
 
     private var emailError: String? {
@@ -263,6 +186,123 @@ private struct CompanyPage: View {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && emailError == nil
             && phoneError == nil
+    }
+
+    /// Изменение любого поля формы взводит автосохранение.
+    private var draftKey: [String] {
+        [name, kind.rawValue, email, phone, note]
+    }
+
+    var body: some View {
+        Form {
+            Section("Компания") {
+                CompanyFieldsForm.content(
+                    name: $name,
+                    kind: $kind,
+                    email: $email,
+                    phone: $phone,
+                    note: $note,
+                    prefix: "company-form",
+                    noteLines: 3 ... 6,
+                    emailError: emailError,
+                    phoneError: phoneError
+                )
+            }
+            HStack {
+                if company == nil {
+                    Button("Отмена", role: .cancel) {
+                        dismiss()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button("Добавить") {
+                        add()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canSave)
+                    .help(canSave ? "Добавить компанию" : (emailError ?? phoneError ?? "Впишите название компании"))
+                    .accessibilityIdentifier("company-form-add")
+                } else {
+                    Spacer()
+                    Button("Закрыть") {
+                        close()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("company-form-close")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(minWidth: 420, minHeight: 360)
+        .onChange(of: draftKey) { _ in
+            guard company != nil else { return }
+            autosave.schedule(check: { canSave }, write: { saveExisting() })
+        }
+        .onDisappear { flush() }
+    }
+
+    private func add() {
+        guard canSave else { return }
+        model.addCompany(name: name, kind: kind, email: email, phone: phone, note: note)
+        dismiss()
+    }
+
+    private func saveExisting() {
+        guard let company, canSave else { return }
+        model.updateCompany(company.id, name: name, kind: kind, email: email, phone: phone, note: note)
+    }
+
+    private func flush() {
+        guard company != nil else { return }
+        autosave.flush(check: { canSave }, write: { saveExisting() })
+    }
+
+    private func close() {
+        flush()
+        dismiss()
+    }
+}
+
+private struct CompanyPage: View {
+    @ObservedObject var model: DeskModel
+    var company: Company
+    @Environment(\.dismiss) private var dismiss
+    @DeskState private var name: String
+    @DeskState private var kind: CompanyKind
+    @DeskState private var email: String
+    @DeskState private var phone: String
+    @DeskState private var note: String
+    @DeskState private var avatarName: String?
+    @DeskState private var autosave = DeskAutosave()
+
+    init(model: DeskModel, company: Company) {
+        self.model = model
+        self.company = company
+        _name = DeskState(initialValue: company.name)
+        _kind = DeskState(initialValue: company.kind)
+        _email = DeskState(initialValue: company.email ?? "")
+        _phone = DeskState(initialValue: company.phone ?? "")
+        _note = DeskState(initialValue: company.note ?? "")
+        _avatarName = DeskState(initialValue: company.avatar)
+    }
+
+    private var emailError: String? {
+        DeskValidation.emailError(email)
+    }
+
+    private var phoneError: String? {
+        DeskValidation.phoneError(phone)
+    }
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && emailError == nil
+            && phoneError == nil
+    }
+
+    /// Изменение любого поля формы взводит автосохранение.
+    private var draftKey: [String] {
+        [name, kind.rawValue, email, phone, note]
     }
 
     var body: some View {
@@ -292,17 +332,9 @@ private struct CompanyPage: View {
                     }
                     .buttonStyle(.bordered)
                 }
-                Button("Сохранить") {
-                    save()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!changed || !canSave)
-                .help(!canSave
-                    ? (emailError ?? phoneError ?? "Впишите название компании")
-                    : (changed ? "Сохранить изменения компании" : "Изменений нет"))
-                .accessibilityIdentifier("company-page-save")
-                Button("Закрыть") { dismiss() }
+                Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("company-page-close")
             }
             Form {
                 Section("Компания") {
@@ -375,10 +407,24 @@ private struct CompanyPage: View {
         .padding(16)
         .frame(minWidth: 560, minHeight: 560, alignment: .topLeading)
         .accessibilityIdentifier("company-page-\(company.id)")
+        .onChange(of: draftKey) { _ in
+            autosave.schedule(check: { canSave }, write: { saveNow() })
+        }
+        .onDisappear { flush() }
     }
 
-    private func save() {
+    private func saveNow() {
+        guard canSave else { return }
         model.updateCompany(company.id, name: name, kind: kind, email: email, phone: phone, note: note)
+    }
+
+    private func flush() {
+        autosave.flush(check: { canSave }, write: { saveNow() })
+    }
+
+    private func close() {
+        flush()
+        dismiss()
     }
 
     private func uploadAvatar() {

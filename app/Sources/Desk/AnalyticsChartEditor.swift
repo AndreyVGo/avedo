@@ -7,6 +7,7 @@ struct AnalyticsChartEditor: View {
     @ObservedObject var model: DeskModel
     @Environment(\.dismiss) private var dismiss
     @DeskState private var draft: AnalyticsChartDraft
+    @DeskState private var autosave = DeskAutosave()
 
     private static let limits: [Int] = [3, 5, 8, 12, 20]
 
@@ -31,6 +32,12 @@ struct AnalyticsChartEditor: View {
         !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var needsSave: Bool {
+        guard canSave else { return false }
+        let next = draft.chart()
+        return model.analyticsChart(next.id) != next
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             TextField("Название", text: $draft.title)
@@ -49,19 +56,19 @@ struct AnalyticsChartEditor: View {
             Divider()
             HStack(spacing: 8) {
                 Spacer(minLength: 8)
-                Button("Закрыть") { dismiss() }
+                Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
-                Button("Сохранить") { save() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canSave)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("analytics-chart-editor-save")
+                    .accessibilityIdentifier("analytics-chart-editor-close")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
         .frame(width: 560, height: 640)
         .accessibilityIdentifier("analytics-chart-editor")
+        .onChange(of: draft) { _ in
+            autosave.schedule(check: { needsSave }, write: { saveNow() })
+        }
+        .onDisappear { flush() }
     }
 
     // MARK: - Превью
@@ -224,11 +231,18 @@ struct AnalyticsChartEditor: View {
 
     // MARK: - Сохранение
 
-    private func save() {
-        var chart = draft.chart()
+    private func saveNow() {
+        let chart = draft.chart()
         guard !chart.title.isEmpty else { return }
-        chart.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         model.saveAnalyticsChart(chart)
+    }
+
+    private func flush() {
+        autosave.flush(check: { needsSave }, write: { saveNow() })
+    }
+
+    private func close() {
+        flush()
         dismiss()
     }
 }

@@ -114,6 +114,7 @@ struct ContractPage: View {
     @DeskState private var newDocumentTitle = ""
     @DeskState private var newEpicTitle = ""
     @DeskState private var artifactsTarget = ""
+    @DeskState private var autosave = DeskAutosave()
 
     init(model: DeskModel, node: ContractNode, initialArtifactsTarget: String = "") {
         self.model = model
@@ -127,12 +128,19 @@ struct ContractPage: View {
         model.contractCard(node.id) ?? node
     }
 
-    private var changed: Bool {
-        title != current.title || participants != current.participants
+    private var trimmedTitle: String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var canSave: Bool {
-        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !trimmedTitle.isEmpty
+            && model.cleanedProjectParticipants(participants).count == participants.count
+    }
+
+    private var needsSave: Bool {
+        guard canSave else { return false }
+        return current.title != trimmedTitle
+            || current.participants != model.cleanedProjectParticipants(participants)
     }
 
     var body: some View {
@@ -154,17 +162,9 @@ struct ContractPage: View {
                     .padding(.vertical, 3)
                     .background(.quaternary, in: Capsule())
                 Spacer(minLength: 8)
-                Button("Сохранить") {
-                    save()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!changed || !canSave)
-                .help(!canSave
-                    ? "Впишите название проекта"
-                    : (changed ? "Сохранить изменения проекта" : "Изменений нет"))
-                .accessibilityIdentifier("contract-page-save")
-                Button("Закрыть") { dismiss() }
+                Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("contract-page-close")
             }
             PanelBox(title: "Проект") {
                 TextField("Название", text: $title)
@@ -188,14 +188,27 @@ struct ContractPage: View {
         .padding(16)
         .frame(minWidth: 620, minHeight: 620, alignment: .topLeading)
         .accessibilityIdentifier("contract-page-\(node.id)")
+        .onChange(of: title) { _ in
+            autosave.schedule(check: { needsSave }, write: { saveNow() })
+        }
+        .onChange(of: participants) { _ in
+            autosave.schedule(check: { needsSave }, write: { saveNow() })
+        }
+        .onDisappear { flush() }
     }
 
-    private func save() {
-        model.updateContract(current.id, title: title, participants: participants)
-        if let saved = model.contractCard(current.id) {
-            title = saved.title
-            participants = saved.participants
-        }
+    private func saveNow() {
+        guard canSave else { return }
+        model.updateContract(current.id, title: trimmedTitle, participants: participants)
+    }
+
+    private func flush() {
+        autosave.flush(check: { needsSave }, write: { saveNow() })
+    }
+
+    private func close() {
+        flush()
+        dismiss()
     }
 
     /// Все вложенные узлы договора (документы, эпики и их потомки) для выбора цели секции «Артефакты».
