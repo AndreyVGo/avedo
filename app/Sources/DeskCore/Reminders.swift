@@ -685,6 +685,7 @@ public enum RemindersSync {
                 title: reminder.title,
                 column: completed ? .done : .new,
                 quadrant: quadrant,
+                needsTriage: true,
                 description: reminder.notes,
                 closed: completed ? today : nil
             )

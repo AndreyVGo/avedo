@@ -309,6 +309,8 @@ struct RootView: View {
             }
             .padding(.top, 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        case .triage:
+            TriageView(model: model)
         case .analytics:
             AnalyticsReportsView(model: model)
         case .contracts:

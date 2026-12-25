@@ -574,8 +574,11 @@ struct RemindersTests {
             title: "Из напоминания",
             column: .new,
             quadrant: 3,
+            needsTriage: true,
             description: "N"
         ))
+        // Завершённое новое напоминание тоже ждёт разбора.
+        #expect(second.card.needsTriage)
         #expect(first.entry.reminderIdentifier == "rem-1")
         #expect(first.entry.lastSyncedPriority == 9)
         #expect(first.entry.lastSyncedColumn == "new")

@@ -9,6 +9,7 @@ enum WindowCounts {
         switch section {
         case .today: Color(nsColor: .systemBlue)
         case .tasks: Color(nsColor: .systemGreen)
+        case .triage: Color(nsColor: .systemYellow)
         case .contracts: Color(nsColor: .systemBrown)
         case .companies: Color(nsColor: .systemPink)
         case .people: Color(nsColor: .systemTeal)
@@ -37,6 +38,8 @@ enum WindowCounts {
             case .tree:
                 return model.cards.count
             }
+        case .triage:
+            return model.triageCount
         case .contracts, .companies, .people, .analytics, .setup:
             return sectionTotal(model, model.place.section)
         case .calendar:

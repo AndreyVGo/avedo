@@ -3,6 +3,8 @@ import Foundation
 public enum Section: String, CaseIterable, Identifiable, Sendable {
     case today
     case tasks
+    /// Новые задачи, пришедшие из «Напоминаний» и ещё не разобранные.
+    case triage
     case contracts
     case companies
     case people
@@ -19,6 +21,7 @@ public enum Section: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .today: deskLocalized("Сегодня")
         case .tasks: deskLocalized("Задачи")
+        case .triage: deskLocalized("Разобрать")
         case .contracts: deskLocalized("Проекты")
         case .companies: deskLocalized("Компании")
         case .analytics: deskLocalized("Статистика")
@@ -40,6 +43,7 @@ public enum Section: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .today: "Сг"
         case .tasks: "Зд"
+        case .triage: "Рз"
         case .contracts: "Дг"
         case .companies: "Км"
         case .analytics: "Ан"
@@ -454,6 +458,9 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
     public var quadrant: Int
     /// Родительская задача в дереве задач. `nil` — задача в корне.
     public var parentID: String?
+    /// Новая задача из «Напоминаний», которую владелец ещё не разобрал:
+    /// подзадача или корень. `false` у старых карточек и задач, созданных в Avedo.
+    public var needsTriage: Bool
     public var who: String?
     public var comments: Int
     public var description: String
@@ -472,6 +479,7 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
         column: WorkColumn,
         quadrant: Int,
         parentID: String? = nil,
+        needsTriage: Bool = false,
         who: String? = nil,
         comments: Int = 0,
         description: String = "",
@@ -488,6 +496,7 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
         self.column = column
         self.quadrant = quadrant
         self.parentID = parentID
+        self.needsTriage = needsTriage
         self.who = who
         self.comments = comments
         self.description = description

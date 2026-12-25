@@ -24,6 +24,10 @@ struct SidebarView: View {
                         }
                     }
                     .padding(.horizontal, 2)
+                    if model.isSectionVisible(.triage) {
+                        sectionRow(.triage)
+                            .padding(.horizontal, 2)
+                    }
                 }
                 if model.isSectionVisible(.notes) || model.isSectionVisible(.artifacts) {
                     sectionGroup("Знания") {
@@ -224,6 +228,7 @@ private struct SidebarSectionButton: View {
         switch section {
         case .today: "sun.max"
         case .tasks: "checklist"
+        case .triage: "tray"
         case .contracts: "doc.text"
         case .companies: "building.2"
         case .people: "person.2"
@@ -246,6 +251,9 @@ private enum SidebarStats {
                 .filter { $0 != .done }
                 .reduce(0) { $0 + model.boardCards(in: $1).count }
             return active > 0 ? active : nil
+        case .triage:
+            let waiting = model.triageCount
+            return waiting > 0 ? waiting : nil
         case .mail:
             guard case .connected(let picture) = model.mailLink else { return nil }
             let unread = picture.mailboxes

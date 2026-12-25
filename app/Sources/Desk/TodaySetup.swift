@@ -894,6 +894,7 @@ struct SetupView: View {
         switch section {
         case .today: "sun.max"
         case .tasks: "checklist"
+        case .triage: "tray"
         case .contracts: "doc.text"
         case .companies: "building.2"
         case .people: "person.2"

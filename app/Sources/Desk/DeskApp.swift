@@ -146,6 +146,9 @@ struct DeskApp: App {
                 Button("Задачи") { model.show(section: .tasks) }
                     .keyboardShortcut("2", modifiers: .command)
                     .disabled(!model.isSectionVisible(.tasks))
+                Button("Разобрать") { model.show(section: .triage) }
+                    .keyboardShortcut("0", modifiers: .command)
+                    .disabled(!model.isSectionVisible(.triage))
                 Button("Проекты") { model.show(section: .contracts) }
                     .disabled(!model.isSectionVisible(.contracts))
                 Button("Компании") { model.show(section: .companies) }

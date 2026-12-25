@@ -180,6 +180,7 @@
 "Дг" = "Ct";
 "Действия с папками" = "Folder actions";
 "Действия с письмом" = "Message actions";
+"Действия с задачей" = "Task actions";
 "Действия синхронизации с «Контактами»" = "Contacts sync actions";
 "Действия синхронизации с «Напоминаниями»" = "Reminders sync actions";
 "День" = "Day";
@@ -637,12 +638,14 @@
 "Работа" = "Work";
 "Работы" = "Work";
 "Рабочее задание" = "Work order";
+"Разбирать нечего" = "Nothing to triage";
 "Разблокировать отправителя" = "Unblock sender";
 "Развернуть" = "Expand";
 "Развернуть переписку" = "Expand thread";
 "Раздел" = "Section";
 "Разделы" = "Sections";
 "Размер" = "Size";
+"Разобрать" = "Triage";
 "Разработка · исполнитель" = "Development · assignee";
 "Разрешите Avedo управлять «Почтой»: Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Почта." = "Allow Avedo to control Mail: System Settings → Privacy & Security → Automation → Avedo → Mail.";
 "Ранее" = "Earlier";
@@ -674,6 +677,7 @@
 "Сервис ответил кодом \\(code): \\(message)" = "The service responded with code \\(code): \\(message)";
 "Серый" = "Gray";
 "Сессия не запускается" = "Session won’t start";
+"Сделать подзадачей" = "Make a subtask";
 "Синий" = "Blue";
 "Синхронизация с Контактами" = "Sync with Contacts";
 "Синхронизация с Напоминаниями" = "Sync with Reminders";

@@ -497,7 +497,7 @@ public final class FileDeskStore: DeskStoring {
     private func card(from parsed: DeskMarkdown.Document, file: String) throws -> WorkCard {
         try parsed.rejectUnknown(
             file: file,
-            allowed: ["id", "order", "column", "quadrant", "parent", "who", "comments", "closed", "branches", "mail", "letters", "notes", "artifacts", "fieldDefinitions", "customFields"]
+            allowed: ["id", "order", "column", "quadrant", "parent", "needsTriage", "who", "comments", "closed", "branches", "mail", "letters", "notes", "artifacts", "fieldDefinitions", "customFields"]
         )
         let id = try parsed.require("id", file: file)
         try validateID(id, file: file)
@@ -525,6 +525,14 @@ public final class FileDeskStore: DeskStoring {
                 parentID = value
             }
         }
+        var needsTriage = false
+        if let rawTriage = parsed.values["needsTriage"] {
+            switch rawTriage {
+            case "true": needsTriage = true
+            case "false": needsTriage = false
+            default: throw DeskDataError("\(file): needsTriage не true и не false")
+            }
+        }
         let who = parsed.values["who"].flatMap { $0.isEmpty ? nil : $0 }
         let closed = try parsed.values["closed"].map { try closedDay($0, file: file) }
         let branches = try branches(from: parsed, file: file)
@@ -540,6 +548,7 @@ public final class FileDeskStore: DeskStoring {
             column: column,
             quadrant: quadrant,
             parentID: parentID,
+            needsTriage: needsTriage,
             who: who,
             comments: comments,
             description: description,
@@ -842,6 +851,9 @@ public final class FileDeskStore: DeskStoring {
         ]
         if let parentID = card.parentID {
             lines.append("parent: \(DeskMarkdown.scalar(parentID))")
+        }
+        if card.needsTriage {
+            lines.append("needsTriage: true")
         }
         if let who = card.who {
             lines.append("who: \(DeskMarkdown.scalar(who))")

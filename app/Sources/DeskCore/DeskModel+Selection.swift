@@ -17,7 +17,7 @@ extension DeskModel {
             case .board, .matrix, .tree:
                 return .card
             }
-        case .analytics, .setup, .calendar, .mail, .notes, .artifacts, .people, .companies, .contracts:
+        case .triage, .analytics, .setup, .calendar, .mail, .notes, .artifacts, .people, .companies, .contracts:
             return nil
         }
     }
@@ -37,7 +37,7 @@ extension DeskModel {
                 case .tree:
                     return treeRows().map(\.id)
                 }
-            case .analytics, .setup, .calendar, .mail, .notes, .artifacts, .people, .companies, .contracts:
+            case .triage, .analytics, .setup, .calendar, .mail, .notes, .artifacts, .people, .companies, .contracts:
                 return []
             }
         case .node:
