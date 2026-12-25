@@ -222,6 +222,72 @@ struct GlobalSearchTests {
         #expect(session.groups.isEmpty)
     }
 
+    @Test func lowSemanticScoresAreCutFromPanel() async {
+        let model = makeModel(cards: [
+            WorkCard(id: "T-1", title: "Один", column: .new, quadrant: 1),
+            WorkCard(id: "T-2", title: "Два", column: .new, quadrant: 1),
+            WorkCard(id: "T-3", title: "Три", column: .new, quadrant: 1),
+        ])
+        model.embeddingProvider = .ollama
+        model.embeddingBaseURL = "http://127.0.0.1:11434"
+        model.embeddingName = "bge-m3"
+        model.embeddingIndexFileURL = testTempURL(prefix: "global-search-index", filename: "embeddings-index.json")
+        model.embeddingIndexLoaded = true
+        let stub = SearchEmbeddingStub()
+        stub.vectors = ["запрос": [1, 0]]
+        model.use(stub)
+        let choice = model.embeddingChoice
+        model.embeddingIndex = EmbeddingIndex(
+            modelKey: EmbeddingIndex.modelKey(for: choice),
+            dimension: 2,
+            records: [
+                EmbeddingRecord(kind: .task, sourceID: "T-1", fingerprint: "a", vector: [0.80, 0.60]),
+                EmbeddingRecord(kind: .task, sourceID: "T-2", fingerprint: "b", vector: [0.75, 0.6614378]),
+                EmbeddingRecord(kind: .task, sourceID: "T-3", fingerprint: "c", vector: [0.50, 0.8660254]),
+            ]
+        )
+
+        let session = session(model)
+        session.query = "запрос"
+        await session.waitForSearch()
+
+        let tasks = session.groups.first { $0.kind == .task }?.hits ?? []
+        #expect(tasks.allSatisfy { $0.semantic })
+        #expect(tasks.map(\.sourceID) == ["T-1", "T-2"])
+        #expect(!tasks.contains { $0.sourceID == "T-3" })
+        #expect(session.notice == nil)
+    }
+
+    @Test func shortQueryDoesNotAskSemantic() async {
+        let model = makeModel(cards: [
+            WorkCard(id: "T-1", title: "Один", column: .new, quadrant: 1),
+        ])
+        model.embeddingProvider = .ollama
+        model.embeddingBaseURL = "http://127.0.0.1:11434"
+        model.embeddingName = "bge-m3"
+        model.embeddingIndexFileURL = testTempURL(prefix: "global-search-index", filename: "embeddings-index.json")
+        model.embeddingIndexLoaded = true
+        let stub = SearchEmbeddingStub()
+        stub.vectors = ["да": [1, 0]]
+        model.use(stub)
+        let choice = model.embeddingChoice
+        model.embeddingIndex = EmbeddingIndex(
+            modelKey: EmbeddingIndex.modelKey(for: choice),
+            dimension: 2,
+            records: [
+                EmbeddingRecord(kind: .task, sourceID: "T-1", fingerprint: "a", vector: [1, 0]),
+            ]
+        )
+
+        let session = session(model)
+        session.query = "да"
+        await session.waitForSearch()
+
+        #expect(stub.queries.isEmpty)
+        #expect(session.notice == nil)
+        #expect(session.groups.allSatisfy { $0.hits.allSatisfy { !$0.semantic } })
+    }
+
     @Test func openingHitKeepsQueryAndChannelText() async {
         let model = makeModel()
         let channelText = ChannelText(id: "channel-1", title: "Чат", text: "Текст чата")

@@ -134,13 +134,15 @@ final class SearchPanelController: NSObject, ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// Высота панели считается по фактическим строкам и секциям без запаса
+    /// под списком; при большом числе результатов панель упирается в 520 и скроллится.
     private func preferredHeight(session: GlobalSearchSession) -> CGFloat {
-        let header: CGFloat = 58
+        let header: CGFloat = 52
         let rows = session.groups.reduce(0) { $0 + $1.hits.count }
         let notice: CGFloat = session.notice == nil ? 0 : 42
-        guard rows > 0 else { return 106 + notice }
+        guard rows > 0 else { return 104 + notice }
         let headers = CGFloat(session.groups.count) * 28
-        return min(520, header + headers + CGFloat(rows) * 54 + notice + 10)
+        return min(520, header + headers + CGFloat(rows) * 48 + notice + 8)
     }
 
     private func position(_ panel: NSPanel, height: CGFloat) {

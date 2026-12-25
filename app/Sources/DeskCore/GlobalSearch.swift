@@ -216,15 +216,21 @@ public final class GlobalSearchSession: ObservableObject {
 
     private func perform(text: String, generation: Int, model: DeskModel) async {
         await Task.yield()
-        let needle = text.lowercased()
-        let tasks = Self.taskHits(model, needle: needle)
-        let notes = Self.noteHits(model, text: text)
-        let mail = Self.mailHits(model, text: text)
-        let decisions = Self.decisionHits(model, needle: needle)
+        let snapshot = GlobalSearchSnapshot.capture(model: model, query: text)
+        let limit = Self.groupLimit
+        let lexical = await Task.detached(priority: .utility) {
+            GlobalSearchLexicon.groups(snapshot: snapshot, query: text, limit: limit)
+        }.value
         guard isCurrent(generation) else { return }
-        groups = Self.makeGroups(tasks: tasks, notes: notes, mail: mail, decisions: decisions)
+        groups = lexical
         selection = hits.isEmpty ? -1 : 0
         phase = .loaded
+
+        guard GlobalSearchSemanticPolicy.isInformative(text) else {
+            notice = nil
+            semanticPending = false
+            return
+        }
         notice = model.semanticSearchNotice
         guard notice == nil else {
             semanticPending = false
@@ -234,7 +240,8 @@ public final class GlobalSearchSession: ObservableObject {
         let semantic = await model.semanticSearch(query: text, limit: Self.groupLimit * 3)
         guard isCurrent(generation) else { return }
         semanticPending = false
-        merge(semantic)
+        let selected = GlobalSearchSemanticPolicy.select(semantic, existing: Set(hits.map(\.id)))
+        merge(selected)
         if let error = model.semanticNotice, !error.isEmpty {
             notice = error
         }
@@ -276,132 +283,6 @@ public final class GlobalSearchSession: ObservableObject {
         }
     }
 
-    private static func makeGroups(
-        tasks: [GlobalSearchHit],
-        notes: [GlobalSearchHit],
-        mail: [GlobalSearchHit],
-        decisions: [GlobalSearchHit]
-    ) -> [GlobalSearchGroup] {
-        [
-            GlobalSearchGroup(kind: .task, hits: tasks),
-            GlobalSearchGroup(kind: .note, hits: notes),
-            GlobalSearchGroup(kind: .mail, hits: mail),
-            GlobalSearchGroup(kind: .decision, hits: decisions),
-        ].filter { !$0.hits.isEmpty }
-    }
-
-    // MARK: - Источники
-
-    private static func taskHits(_ model: DeskModel, needle: String) -> [GlobalSearchHit] {
-        guard !needle.isEmpty else { return [] }
-        var ranked: [(rank: Int, order: Int, hit: GlobalSearchHit)] = []
-        for (order, card) in model.cards.enumerated() {
-            let title = card.title.lowercased()
-            let id = card.id.lowercased()
-            let rank: Int
-            if id.contains(needle) || title.contains(needle) {
-                rank = 0
-            } else if cardMatches(card, needle: needle) {
-                rank = 1
-            } else {
-                continue
-            }
-            ranked.append((
-                rank,
-                order,
-                GlobalSearchHit(
-                    kind: .task,
-                    sourceID: card.id,
-                    title: card.title,
-                    excerpt: taskExcerpt(card)
-                )
-            ))
-        }
-        ranked.sort { $0.rank != $1.rank ? $0.rank < $1.rank : $0.order < $1.order }
-        return Array(ranked.prefix(groupLimit).map(\.hit))
-    }
-
-    private static func cardMatches(_ card: WorkCard, needle: String) -> Bool {
-        if card.description.lowercased().contains(needle) { return true }
-        if let who = card.who, who.lowercased().contains(needle) { return true }
-        if card.branches.contains(where: {
-            $0.name.lowercased().contains(needle) || $0.line.lowercased().contains(needle)
-        }) { return true }
-        if card.customFields.values.contains(where: { $0.lowercased().contains(needle) }) { return true }
-        return false
-    }
-
-    private static func taskExcerpt(_ card: WorkCard) -> String {
-        let text = card.description.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.isEmpty { return snippet(text) }
-        return card.who?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    }
-
-    private static func noteHits(_ model: DeskModel, text: String) -> [GlobalSearchHit] {
-        model.searchNotes(query: text).prefix(groupLimit).map { summary in
-            let body = model.notesIndexEntries[summary.id]?.body ?? ""
-            let excerpt = snippet(body)
-            return GlobalSearchHit(
-                kind: .note,
-                sourceID: summary.id,
-                title: summary.displayTitle,
-                excerpt: excerpt.isEmpty ? summary.folderName : excerpt
-            )
-        }
-    }
-
-    private static func mailHits(_ model: DeskModel, text: String) -> [GlobalSearchHit] {
-        model.searchMailIndex(query: text, scope: .all, linkedOnly: false).prefix(groupLimit).map { letter in
-            let title = letter.subject.trimmingCharacters(in: .whitespacesAndNewlines)
-            let body = model.mailIndexEntries[letter.id]?.body ?? ""
-            let excerpt = MailSnippet.make(from: body, limit: 120)
-            return GlobalSearchHit(
-                kind: .mail,
-                sourceID: letter.id,
-                title: title.isEmpty ? deskLocalized("Без темы") : title,
-                excerpt: excerpt.isEmpty ? letter.sender : excerpt
-            )
-        }
-    }
-
-    private static func decisionHits(_ model: DeskModel, needle: String) -> [GlobalSearchHit] {
-        guard !needle.isEmpty else { return [] }
-        var ranked: [(rank: Int, order: Int, hit: GlobalSearchHit)] = []
-        for (order, decision) in model.decisions.enumerated() {
-            let title = decision.title.lowercased()
-            let id = decision.id.lowercased()
-            let rank: Int
-            if id.contains(needle) || title.contains(needle) {
-                rank = 0
-            } else if decision.kind.lowercased().contains(needle)
-                || decision.options.contains(where: { $0.lowercased().contains(needle) }) {
-                rank = 1
-            } else {
-                continue
-            }
-            let details = ([decision.kind] + decision.options).filter { !$0.isEmpty }
-            ranked.append((
-                rank,
-                order,
-                GlobalSearchHit(
-                    kind: .decision,
-                    sourceID: decision.id,
-                    title: decision.title,
-                    excerpt: details.joined(separator: " · ")
-                )
-            ))
-        }
-        ranked.sort { $0.rank != $1.rank ? $0.rank < $1.rank : $0.order < $1.order }
-        return Array(ranked.prefix(groupLimit).map(\.hit))
-    }
-
-    private static func snippet(_ text: String) -> String {
-        let compact = text
-            .split(whereSeparator: { $0.isWhitespace || $0.isNewline })
-            .joined(separator: " ")
-        if compact.count <= 120 { return compact }
-        return String(compact.prefix(120)) + "…"
-    }
 }
 
 public extension DeskModel {
