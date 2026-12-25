@@ -87,8 +87,8 @@ struct AgentPlaceTests {
     private func makeModel(cardID: String) -> DeskModel {
         let snapshot = DeskSnapshot(
             cards: [
-                WorkCard(id: "C-1", title: "Вернувшаяся карточка", column: .back, quadrant: 1, who: "Иван"),
-                WorkCard(id: "C-2", title: "Новая карточка", column: .new, quadrant: 1, who: "Иван"),
+                testCard("C-1", title: "Вернувшаяся карточка", column: .back, quadrant: 1, who: "Иван"),
+                testCard("C-2", title: "Новая карточка", column: .new, quadrant: 1, who: "Иван"),
             ],
             decisions: [
                 Decision(id: "D-1", group: .manage, kind: "Ответить", title: "Вопрос?", options: ["Да", "Нет"]),

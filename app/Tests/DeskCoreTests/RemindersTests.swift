@@ -196,11 +196,6 @@ final class FakeReminders: RemindersStoring {
 struct RemindersTests {
     // MARK: - Помощники
 
-    private func tempMapURL() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("desk-reminders-tests-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("reminders-map.json")
-    }
 
     private func snapshot(_ reminders: [DeskReminder] = []) -> RemindersListSnapshot {
         RemindersListSnapshot(
@@ -247,37 +242,13 @@ struct RemindersTests {
         cards: [WorkCard],
         section: Section = .tasks
     ) -> (model: DeskModel, store: TestDeskStore) {
-        var snapshot = DeskSnapshot.empty
-        snapshot.cards = cards
-        snapshot.settings.place = Place(section: section, taskLayout: .board, cardID: cards.first?.id)
-        let store = TestDeskStore(snapshot)
-        let model = DeskModel(snapshot: snapshot, store: store)
-        model.remindersMapFileURL = tempMapURL()
-        return (model, store)
-    }
-
-    private func card(
-        _ id: String = "C-1",
-        title: String = "Задача",
-        column: WorkColumn = .work,
-        quadrant: Int = 2,
-        description: String = "",
-        branches: [TaskBranch] = [],
-        mail: [TaskMail] = [],
-        letters: [TaskLetterLink] = [],
-        closed: String? = nil
-    ) -> WorkCard {
-        WorkCard(
-            id: id,
-            title: title,
-            column: column,
-            quadrant: quadrant,
-            description: description,
-            branches: branches,
-            mail: mail,
-            letters: letters,
-            closed: closed
+        let (model, store) = testModel(
+            cards: cards,
+            section: section,
+            cardID: cards.first?.id
         )
+        model.remindersMapFileURL = testTempURL(prefix: "desk-reminders-tests", filename: "reminders-map.json")
+        return (model, store)
     }
 
     // MARK: - Источник списка «Avedo»
@@ -344,8 +315,8 @@ struct RemindersTests {
 
     @Test func planCreatesReminderForNewCardIncludingDone() {
         let cards = [
-            card("C-1", title: "Открытая", column: .work, quadrant: 2, description: "Текст"),
-            card("C-2", title: "Закрытая", column: .done, quadrant: 1, closed: "2026-12-10"),
+            testCard("C-1", title: "Открытая", column: .work, quadrant: 2, description: "Текст"),
+            testCard("C-2", title: "Закрытая", column: .done, quadrant: 1, closed: "2026-12-10"),
         ]
         let plan = RemindersSync.plan(
             cards: cards,
@@ -387,7 +358,7 @@ struct RemindersTests {
     @Test func planDeskChangeWritesReminderOnly() {
         let base = entry(card: "C-1", reminder: "rem-1", title: "Старое", description: "D", priority: 1, column: "work")
         let plan = RemindersSync.plan(
-            cards: [card("C-1", title: "Новое", column: .work, quadrant: 1, description: "D")],
+            cards: [testCard("C-1", title: "Новое", column: .work, quadrant: 1, description: "D")],
             mapping: mapping([base]),
             list: snapshot([DeskReminder(identifier: "rem-1", title: "Старое", notes: "D", completed: false, priority: 1)]),
             today: "2026-12-22",
@@ -408,7 +379,7 @@ struct RemindersTests {
     @Test func planReminderChangeAppliesToDesk() {
         let base = entry(card: "C-1", reminder: "rem-1", title: "Старое", description: "D", priority: 1, column: "work")
         let plan = RemindersSync.plan(
-            cards: [card("C-1", title: "Старое", column: .work, quadrant: 1, description: "D")],
+            cards: [testCard("C-1", title: "Старое", column: .work, quadrant: 1, description: "D")],
             mapping: mapping([base]),
             list: snapshot([DeskReminder(
                 identifier: "rem-1",
@@ -437,7 +408,7 @@ struct RemindersTests {
     @Test func planReminderCompletionAndReopenUseLastColumn() {
         let base = entry(card: "C-1", reminder: "rem-1", title: "Задача", priority: 5, column: "work")
         let completePlan = RemindersSync.plan(
-            cards: [card("C-1", title: "Задача", column: .work, quadrant: 2)],
+            cards: [testCard("C-1", title: "Задача", column: .work, quadrant: 2)],
             mapping: mapping([base]),
             list: snapshot([DeskReminder(identifier: "rem-1", title: "Задача", completed: true, priority: 5)]),
             today: "2026-12-22",
@@ -458,7 +429,7 @@ struct RemindersTests {
             column: "work"
         )
         let reopenPlan = RemindersSync.plan(
-            cards: [card("C-1", title: "Задача", column: .done, quadrant: 2, closed: "2026-12-20")],
+            cards: [testCard("C-1", title: "Задача", column: .done, quadrant: 2, closed: "2026-12-20")],
             mapping: mapping([doneBase]),
             list: snapshot([DeskReminder(identifier: "rem-1", title: "Задача", completed: false, priority: 5)]),
             today: "2026-12-22",
@@ -474,7 +445,7 @@ struct RemindersTests {
     @Test func planConflictKeepsDeskAndRecordsIt() {
         let base = entry(card: "C-1", reminder: "rem-1", title: "База", column: "new")
         let plan = RemindersSync.plan(
-            cards: [card("C-1", title: "Из стола", column: .new, quadrant: 4)],
+            cards: [testCard("C-1", title: "Из стола", column: .new, quadrant: 4)],
             mapping: mapping([base]),
             list: snapshot([DeskReminder(identifier: "rem-1", title: "Из напоминания", priority: 0)]),
             today: "2026-12-22",
@@ -496,7 +467,7 @@ struct RemindersTests {
     @Test func planSameChangeOnBothSidesDoesNotWrite() {
         let base = entry(card: "C-1", reminder: "rem-1", title: "A", column: "new")
         let plan = RemindersSync.plan(
-            cards: [card("C-1", title: "B", column: .new, quadrant: 4)],
+            cards: [testCard("C-1", title: "B", column: .new, quadrant: 4)],
             mapping: mapping([base]),
             list: snapshot([DeskReminder(identifier: "rem-1", title: "B", priority: 0)]),
             today: "2026-12-22",
@@ -511,7 +482,7 @@ struct RemindersTests {
     @Test func planIgnoresDueBecauseSyncDoesNotOwnIt() {
         let base = entry(card: "C-1", reminder: "rem-1", title: "Задача", priority: 5, column: "work", at: 500)
         let plan = RemindersSync.plan(
-            cards: [card("C-1", title: "Задача", column: .work, quadrant: 2)],
+            cards: [testCard("C-1", title: "Задача", column: .work, quadrant: 2)],
             mapping: mapping([base]),
             list: snapshot([
                 DeskReminder(
@@ -541,7 +512,7 @@ struct RemindersTests {
             at: 500
         )
         let plan = RemindersSync.plan(
-            cards: [card("C-1", title: "Задача", column: .work, quadrant: 2, description: "D")],
+            cards: [testCard("C-1", title: "Задача", column: .work, quadrant: 2, description: "D")],
             mapping: mapping([base]),
             list: snapshot([DeskReminder(identifier: "rem-1", title: "Задача", notes: "D", priority: 5)]),
             today: "2026-12-22",
@@ -555,7 +526,7 @@ struct RemindersTests {
     @Test func planMissingReminderRecreatesFromDesk() {
         let base = entry(card: "C-1", reminder: "rem-gone", title: "Старое", description: "D", priority: 5, column: "work")
         let plan = RemindersSync.plan(
-            cards: [card("C-1", title: "Задача", column: .work, quadrant: 2, description: "D")],
+            cards: [testCard("C-1", title: "Задача", column: .work, quadrant: 2, description: "D")],
             mapping: mapping([base]),
             list: snapshot(),
             today: "2026-12-22",
@@ -642,7 +613,7 @@ struct RemindersTests {
     @Test func planNormalizesUnknownReminderPriority() {
         let base = entry(card: "C-1", reminder: "rem-1", title: "Задача", priority: 1, column: "work")
         let plan = RemindersSync.plan(
-            cards: [card("C-1", title: "Задача", column: .work, quadrant: 1)],
+            cards: [testCard("C-1", title: "Задача", column: .work, quadrant: 1)],
             mapping: mapping([base]),
             list: snapshot([DeskReminder(identifier: "rem-1", title: "Задача", priority: 3)]),
             today: "2026-12-22"
@@ -654,7 +625,7 @@ struct RemindersTests {
     // MARK: - Маппинг: файл, версия, битый JSON, атомарность
 
     @Test func mappingRoundTripAndAtomicWrite() throws {
-        let url = tempMapURL()
+        let url = testTempURL(prefix: "desk-reminders-tests", filename: "reminders-map.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let item = entry(
             card: "C-1",
@@ -688,7 +659,7 @@ struct RemindersTests {
     }
 
     @Test func mappingKeepsLocalListFlagAndDefaultsForOldFiles() throws {
-        let url = tempMapURL()
+        let url = testTempURL(prefix: "desk-reminders-tests", filename: "reminders-map.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         var local = RemindersMapping(listIdentifier: "list-personal", calendarIdentifier: "cal-personal")
         local.listIsLocal = true
@@ -705,7 +676,7 @@ struct RemindersTests {
     }
 
     @Test func corruptOrFutureMappingLoadsAsEmpty() throws {
-        let url = tempMapURL()
+        let url = testTempURL(prefix: "desk-reminders-tests", filename: "reminders-map.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("не json".utf8).write(to: url)
@@ -738,7 +709,7 @@ struct RemindersTests {
     // MARK: - Модель: доступ и отсутствие вызовов без синхронизации
 
     @Test func useDoesNotReadOrRequestRemindersUntilSync() {
-        let (model, store) = makeModel(cards: [card()], section: .today)
+        let (model, store) = makeModel(cards: [testCard("C-1", column: .work, quadrant: 2)], section: .today)
         let fake = FakeReminders()
         model.use(fake)
         model.show(section: .today)
@@ -758,7 +729,7 @@ struct RemindersTests {
     }
 
     @Test func persistedLocalListFlagIsKnownBeforeAnyEventKitRead() throws {
-        let (model, _) = makeModel(cards: [card()], section: .setup)
+        let (model, _) = makeModel(cards: [testCard("C-1", column: .work, quadrant: 2)], section: .setup)
         var local = RemindersMapping(
             listIdentifier: "list-personal",
             calendarIdentifier: "cal-personal",
@@ -776,7 +747,7 @@ struct RemindersTests {
     }
 
     @Test func syncPersistsLocalListSourceForSettings() throws {
-        let (model, _) = makeModel(cards: [card()])
+        let (model, _) = makeModel(cards: [testCard("C-1", column: .work, quadrant: 2)])
         let fake = FakeReminders()
         fake.listIsLocal = true
         model.use(fake)
@@ -790,7 +761,7 @@ struct RemindersTests {
     }
 
     @Test func syncWithICloudListClearsLocalFlag() throws {
-        let (model, _) = makeModel(cards: [card()])
+        let (model, _) = makeModel(cards: [testCard("C-1", column: .work, quadrant: 2)])
         var local = RemindersMapping(
             listIdentifier: "list-personal",
             calendarIdentifier: "cal-personal",
@@ -811,7 +782,7 @@ struct RemindersTests {
 
     @Test func syncWithoutStoreShowsNotice() {
         let model = DeskModel(snapshot: .empty, store: nil)
-        model.remindersMapFileURL = tempMapURL()
+        model.remindersMapFileURL = testTempURL(prefix: "desk-reminders-tests", filename: "reminders-map.json")
         model.syncReminders()
         #expect(model.remindersNotice == "Напоминания не подключены.")
         #expect(!model.remindersSyncing)
@@ -822,7 +793,7 @@ struct RemindersTests {
     }
 
     @Test func deniedAccessShowsNoticeAndLeavesData() {
-        let original = card()
+        let original = testCard("C-1", column: .work, quadrant: 2)
         let (model, store) = makeModel(cards: [original])
         let fake = FakeReminders()
         fake.gate = .denied
@@ -841,7 +812,7 @@ struct RemindersTests {
     }
 
     @Test func loadFailureShowsNoticeAndLeavesData() {
-        let original = card()
+        let original = testCard("C-1", column: .work, quadrant: 2)
         let (model, store) = makeModel(cards: [original])
         let fake = FakeReminders()
         fake.failLoad = true
@@ -866,7 +837,7 @@ struct RemindersTests {
         let branches = [TaskBranch(kind: .customer, name: "ООО Ромашка")]
         let mail = [TaskMail(id: "m-1", title: "Письмо")]
         let letters = [TaskLetterLink(rfcID: "abc@example.com", subject: "Тема")]
-        let open = card(
+        let open = testCard(
             "C-1",
             title: "Открытая",
             column: .work,
@@ -876,7 +847,7 @@ struct RemindersTests {
             mail: mail,
             letters: letters
         )
-        let done = card("C-2", title: "Закрытая", column: .done, quadrant: 1, closed: "2026-12-10")
+        let done = testCard("C-2", title: "Закрытая", column: .done, quadrant: 1, closed: "2026-12-10")
         let (model, store) = makeModel(cards: [open, done])
         let fake = FakeReminders()
         model.use(fake)
@@ -958,7 +929,7 @@ struct RemindersTests {
     }
 
     @Test func deskChangesAreWrittenToReminders() throws {
-        let (model, _) = makeModel(cards: [card("C-1", title: "Старое", column: .work, quadrant: 2, description: "D")])
+        let (model, _) = makeModel(cards: [testCard("C-1", title: "Старое", column: .work, quadrant: 2, description: "D")])
         let fake = FakeReminders()
         model.use(fake)
         model.syncReminders()
@@ -990,7 +961,7 @@ struct RemindersTests {
         let branches = [TaskBranch(kind: .project, name: "Проект")]
         let mail = [TaskMail(id: "m-2", title: "Письмо")]
         let letters = [TaskLetterLink(rfcID: "xyz@example.com", subject: "Тема")]
-        let original = card(
+        let original = testCard(
             "C-1",
             title: "Задача",
             column: .work,
@@ -1036,7 +1007,7 @@ struct RemindersTests {
     }
 
     @Test func reminderCompletionAndReopenApplyToDesk() throws {
-        let (model, _) = makeModel(cards: [card("C-1", title: "Задача", column: .work, quadrant: 2)])
+        let (model, _) = makeModel(cards: [testCard("C-1", title: "Задача", column: .work, quadrant: 2)])
         let fake = FakeReminders()
         model.use(fake)
         model.syncReminders()
@@ -1061,7 +1032,7 @@ struct RemindersTests {
     }
 
     @Test func deskCompletionWritesCompletedReminder() throws {
-        let (model, _) = makeModel(cards: [card("C-1", title: "Задача", column: .work, quadrant: 2)])
+        let (model, _) = makeModel(cards: [testCard("C-1", title: "Задача", column: .work, quadrant: 2)])
         let fake = FakeReminders()
         model.use(fake)
         model.syncReminders()
@@ -1075,7 +1046,7 @@ struct RemindersTests {
     }
 
     @Test func conflictKeepsDeskAndReportsInNotice() throws {
-        let (model, _) = makeModel(cards: [card("C-1", title: "База", column: .new, quadrant: 4)])
+        let (model, _) = makeModel(cards: [testCard("C-1", title: "База", column: .new, quadrant: 4)])
         let fake = FakeReminders()
         model.use(fake)
         model.syncReminders()
@@ -1128,7 +1099,7 @@ struct RemindersTests {
     }
 
     @Test func deletedCardRemovesReminderAndMapping() throws {
-        let (model, store) = makeModel(cards: [card("C-1", title: "Задача")])
+        let (model, store) = makeModel(cards: [testCard("C-1", title: "Задача", column: .work, quadrant: 2)])
         let fake = FakeReminders()
         model.use(fake)
         model.syncReminders()
@@ -1162,7 +1133,7 @@ struct RemindersTests {
     }
 
     @Test func missingReminderIsRecreatedFromDesk() throws {
-        let (model, _) = makeModel(cards: [card("C-1", title: "Задача", column: .work, quadrant: 2)])
+        let (model, _) = makeModel(cards: [testCard("C-1", title: "Задача", column: .work, quadrant: 2)])
         let fake = FakeReminders()
         model.use(fake)
         model.syncReminders()
@@ -1185,7 +1156,7 @@ struct RemindersTests {
     }
 
     @Test func writeFailureKeepsMappingAndRetriesNextSync() throws {
-        let (model, _) = makeModel(cards: [card("C-1", title: "Старое", column: .work, quadrant: 2)])
+        let (model, _) = makeModel(cards: [testCard("C-1", title: "Старое", column: .work, quadrant: 2)])
         let fake = FakeReminders()
         model.use(fake)
         model.syncReminders()
@@ -1213,7 +1184,7 @@ struct RemindersTests {
     }
 
     @Test func syncDoesNotAddUndoSnapshot() throws {
-        let (model, _) = makeModel(cards: [card("C-1", title: "Задача", column: .work, quadrant: 2)])
+        let (model, _) = makeModel(cards: [testCard("C-1", title: "Задача", column: .work, quadrant: 2)])
         let fake = FakeReminders()
         fake.reminders = [DeskReminder(identifier: "rem-x", title: "Из напоминания")]
         model.use(fake)

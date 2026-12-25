@@ -101,10 +101,9 @@ struct AgentRunTests {
         #expect(model.agentSession?.isRunning == true)
         model.askAgent()
         model.beginAgent(probe.commandID)
-        try await Task.sleep(for: .milliseconds(200))
+        let inbox = try await probe.waitInbox()
         #expect(probe.markerText() == "x")
         #expect(model.agentSession?.isRunning == true)
-        let inbox = try await probe.waitInbox()
         #expect(jsonEqual(inbox.split(separator: "\n").first.map(String.init) ?? "", model.placePackage()?.json ?? ""))
     }
 

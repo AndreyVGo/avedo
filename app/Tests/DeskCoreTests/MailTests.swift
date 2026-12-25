@@ -193,44 +193,8 @@ private final class FakeMail: MailStoring {
 
 @MainActor
 struct MailTests {
-    private func inbox() -> DeskMailbox {
-        DeskMailbox(
-            id: MailIdentity.mailbox(account: "iCloud", name: "INBOX"),
-            account: "iCloud",
-            name: "INBOX",
-            inbox: true
-        )
-    }
 
-    private func archive() -> DeskMailbox {
-        DeskMailbox(
-            id: MailIdentity.mailbox(account: "iCloud", name: "Archive"),
-            account: "iCloud",
-            name: "Archive",
-            inbox: false
-        )
-    }
 
-    private func makeLetter(
-        box: DeskMailbox,
-        messageID: String,
-        subject: String,
-        sender: String = "a@b.c",
-        read: Bool = false,
-        flagged: Bool = false,
-        received: TimeInterval? = nil
-    ) -> DeskLetter {
-        DeskLetter(
-            id: MailIdentity.letter(mailboxID: box.id, messageID: messageID),
-            mailboxID: box.id,
-            messageID: messageID,
-            subject: subject,
-            sender: sender,
-            received: Date(timeIntervalSince1970: received ?? TimeInterval(Int(messageID) ?? 0)),
-            read: read,
-            flagged: flagged
-        )
-    }
 
     private func openMail(
         mailboxes: [DeskMailbox] = [],
@@ -240,7 +204,7 @@ struct MailTests {
         indexFile: URL? = nil
     ) -> (model: DeskModel, gate: FakeMail) {
         let model = DeskModel.sample()
-        model.mailIndexFileURL = indexFile ?? temporaryIndexURL()
+        model.mailIndexFileURL = indexFile ?? testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let gate = FakeMail()
         gate.access = access
         gate.mailboxes = mailboxes
@@ -250,29 +214,17 @@ struct MailTests {
         return (model, gate)
     }
 
-    private func temporaryIndexURL() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("desk-mail-tests-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("mail-index.json")
-    }
 
-    private func waitFor(_ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        for _ in 0 ..< 200 {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
 
     @Test func otherSectionDoesNotTouchMail() {
-        let (model, gate) = openMail(mailboxes: [inbox()], section: .today)
+        let (model, gate) = openMail(mailboxes: [testInbox()], section: .today)
         #expect(gate.reads == 0)
         #expect(gate.sends == 0)
         #expect(model.mailLink == .notConnected)
     }
 
     @Test func missingAccessShowsDisconnectedAndDoesNotReadOrSend() {
-        let (model, gate) = openMail(mailboxes: [inbox()], letters: [makeLetter(box: inbox(), messageID: "1", subject: "План")], access: .denied)
+        let (model, gate) = openMail(mailboxes: [testInbox()], letters: [testLetter(box: testInbox(), messageID: "1", subject: "План")], access: .denied)
         #expect(model.mailLink == .notConnected)
         #expect(gate.reads == 0)
         #expect(gate.sends == 0)
@@ -290,7 +242,7 @@ struct MailTests {
         #expect(gate.reads == 0)
         #expect(model.mailLink == .notConnected)
         gate.access = .full
-        gate.mailboxes = [inbox()]
+        gate.mailboxes = [testInbox()]
         model.loadMail()
         #expect(gate.reads == 1)
         guard case .connected(let picture) = model.mailLink else {
@@ -302,8 +254,8 @@ struct MailTests {
     }
 
     @Test func openMailboxShowsTheSameBoxesAndLetters() {
-        let box = inbox()
-        let (model, gate) = openMail(mailboxes: [archive(), box], letters: [makeLetter(box: box, messageID: "1", subject: "План")])
+        let box = testInbox()
+        let (model, gate) = openMail(mailboxes: [testArchive(), box], letters: [testLetter(box: box, messageID: "1", subject: "План")])
         guard case .connected(let picture) = model.mailLink else {
             Issue.record("почта не открылась")
             return
@@ -314,7 +266,7 @@ struct MailTests {
     }
 
     @Test func emptyMailboxDoesNotInventALetter() {
-        let (model, _) = openMail(mailboxes: [inbox()])
+        let (model, _) = openMail(mailboxes: [testInbox()])
         guard case .connected(let picture) = model.mailLink else {
             Issue.record("почта не открылась")
             return
@@ -323,10 +275,10 @@ struct MailTests {
     }
 
     @Test func rereadShowsArrivalFlagAndDeletion() {
-        let box = inbox()
-        let (model, gate) = openMail(mailboxes: [box], letters: [makeLetter(box: box, messageID: "1", subject: "План")])
+        let box = testInbox()
+        let (model, gate) = openMail(mailboxes: [box], letters: [testLetter(box: box, messageID: "1", subject: "План")])
         gate.letters[0].flagged = true
-        gate.letters.append(makeLetter(box: box, messageID: "2", subject: "Новое"))
+        gate.letters.append(testLetter(box: box, messageID: "2", subject: "Новое"))
         model.loadMail(force: true)
         guard case .connected(let flagged) = model.mailLink else {
             Issue.record("почта не открылась")
@@ -344,8 +296,8 @@ struct MailTests {
     }
 
     @Test func openingALetterKeepsTheBodyOutOfTheDeskSnapshot() {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
         gate.bodies[item.id] = "Текст письма"
         let before = model.snapshot
@@ -357,8 +309,8 @@ struct MailTests {
     }
 
     @Test func reopeningALetterComesFromCache() throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
         gate.bodies[item.id] = "Текст письма"
 
@@ -373,8 +325,8 @@ struct MailTests {
     }
 
     @Test func replyAndComposeCreateTheSameOutgoingWithoutWritingTheDesk() {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
         gate.bodies[item.id] = "Текст письма"
         let before = model.snapshot
@@ -393,8 +345,8 @@ struct MailTests {
     }
 
     @Test func deniedReplyDoesNotCreateOrSend() {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
         gate.access = .denied
         model.replyToLetter(item.id)
@@ -442,8 +394,8 @@ struct MailTests {
     }
 
     @Test func letterActionsChangeReadFlagAndDelete() throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
         gate.bodies[item.id] = "Текст письма"
         model.openLetter(item.id)
@@ -463,8 +415,8 @@ struct MailTests {
     }
 
     @Test func failedLetterActionLeavesNoteAndList() throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
 
         gate.access = .denied
@@ -474,9 +426,9 @@ struct MailTests {
     }
 
     @Test func moveLetterLeavesCurrentMailbox() throws {
-        let box = inbox()
-        let target = archive()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let target = testArchive()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [target, box], letters: [item])
 
         model.moveLetter(item.id, to: target.id)
@@ -489,8 +441,8 @@ struct MailTests {
     }
 
     @Test func replyAllAndForwardOpenOutgoingWithRecipients() throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
         gate.bodies[item.id] = "Текст"
 
@@ -502,7 +454,7 @@ struct MailTests {
     }
 
     @Test func composeWritesRecipientsAndSends() throws {
-        let (model, gate) = openMail(mailboxes: [inbox()])
+        let (model, gate) = openMail(mailboxes: [testInbox()])
 
         model.composeLetter()
         model.setOutgoing(subject: "Тема", body: "Текст", to: "one@example.com", cc: "two@example.com", bcc: "three@example.com")
@@ -561,14 +513,14 @@ struct MailTests {
             name: "Notes",
             inbox: false
         )
-        let box = inbox()
+        let box = testInbox()
         let notes = DeskMailbox(
             id: MailIdentity.mailbox(account: "iCloud", name: "Notes"),
             account: "iCloud",
             name: "Notes",
             inbox: false
         )
-        let (model, _) = openMail(mailboxes: [beta, alphaNotes, box, archive(), notes])
+        let (model, _) = openMail(mailboxes: [beta, alphaNotes, box, testArchive(), notes])
         model.mailAccountOrder = []
         model.mailMailboxOrder = []
         model.mailCollapsedAccounts = []
@@ -602,9 +554,9 @@ struct MailTests {
         let now = Date()
         let threeDaysAgo = cal.date(byAdding: .day, value: -3, to: now) ?? now
         let old = cal.date(byAdding: .day, value: -30, to: now) ?? now
-        let box = inbox()
+        let box = testInbox()
         func item(_ id: String, subject: String, sender: String, received: Date, read: Bool, flagged: Bool) -> DeskLetter {
-            makeLetter(
+            testLetter(
                 box: box,
                 messageID: id,
                 subject: subject,
@@ -638,9 +590,9 @@ struct MailTests {
     }
 
     @Test func markAllReadMarksWholeMailbox() throws {
-        let box = inbox()
-        let first = makeLetter(box: box, messageID: "1", subject: "Первый")
-        let second = makeLetter(box: box, messageID: "2", subject: "Второй")
+        let box = testInbox()
+        let first = testLetter(box: box, messageID: "1", subject: "Первый")
+        let second = testLetter(box: box, messageID: "2", subject: "Второй")
         let (model, gate) = openMail(mailboxes: [box], letters: [first, second])
 
         model.markAllRead()
@@ -653,11 +605,11 @@ struct MailTests {
     }
 
     @Test func bulkActionsTouchEverySelectedLetter() throws {
-        let box = inbox()
-        let target = archive()
-        let first = makeLetter(box: box, messageID: "1", subject: "Первый")
-        let second = makeLetter(box: box, messageID: "2", subject: "Второй")
-        let third = makeLetter(box: box, messageID: "3", subject: "Третий")
+        let box = testInbox()
+        let target = testArchive()
+        let first = testLetter(box: box, messageID: "1", subject: "Первый")
+        let second = testLetter(box: box, messageID: "2", subject: "Второй")
+        let third = testLetter(box: box, messageID: "3", subject: "Третий")
         let (model, gate) = openMail(mailboxes: [target, box], letters: [first, second, third])
 
         let pair = [first.id, second.id]
@@ -672,7 +624,7 @@ struct MailTests {
     }
 
     @Test func archiveAndJunkMoveToSpecialMailboxes() throws {
-        let box = inbox()
+        let box = testInbox()
         let archiveBox = DeskMailbox(
             id: MailIdentity.mailbox(account: "iCloud", name: "Archive"),
             account: "iCloud",
@@ -685,8 +637,8 @@ struct MailTests {
             name: "Junk",
             inbox: false
         )
-        let first = makeLetter(box: box, messageID: "1", subject: "Первый")
-        let second = makeLetter(box: box, messageID: "2", subject: "Второй")
+        let first = testLetter(box: box, messageID: "1", subject: "Первый")
+        let second = testLetter(box: box, messageID: "2", subject: "Второй")
         let (model, gate) = openMail(mailboxes: [box, archiveBox, junkBox], letters: [first, second])
 
         model.archiveLetter(first.id)
@@ -696,8 +648,8 @@ struct MailTests {
     }
 
     @Test func attachmentsSaveAndAttachThroughStore() throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "С файлом")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "С файлом")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
         model.openLetter(item.id)
 
@@ -731,9 +683,9 @@ struct MailTests {
     }
 
     @Test func threadsGroupByNormalizedSubject() {
-        let box = inbox()
+        let box = testInbox()
         func item(_ id: String, _ subject: String, received: TimeInterval = 0) -> DeskLetter {
-            makeLetter(
+            testLetter(
                 box: box,
                 messageID: id,
                 subject: subject,
@@ -757,8 +709,8 @@ struct MailTests {
     }
 
     @Test func flagColorIsStoredAndPassedToStore() throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "Тема")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "Тема")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
 
         model.setFlagColor(item.id, index: 4)
@@ -799,8 +751,8 @@ struct MailTests {
     }
 
     @Test func newUnreadLettersRaiseArrivalToken() throws {
-        let box = inbox()
-        let first = makeLetter(box: box, messageID: "1", subject: "Первый")
+        let box = testInbox()
+        let first = testLetter(box: box, messageID: "1", subject: "Первый")
         let (model, gate) = openMail(mailboxes: [box], letters: [first])
         let baseline = model.mailArrivalToken
 
@@ -831,8 +783,8 @@ struct MailTests {
     }
 
     @Test func bodySearchAndSnippetUseLocalIndex() throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "Договор")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "Договор")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
         gate.bodies[item.id] = "Просим прислать подписанный акт сверки."
         model.openLetter(item.id)
@@ -853,10 +805,10 @@ struct MailTests {
     }
 
     @Test func searchCacheReusesAndSeparatesQueries() throws {
-        let box = inbox()
-        let subjectItem = makeLetter(box: box, messageID: "1", subject: "Акт сверки", sender: "buh@example.com", received: 100)
-        let bodyItem = makeLetter(box: box, messageID: "2", subject: "Договор", sender: "boss@example.com", received: 200)
-        let (model, _) = openMail(mailboxes: [box], indexFile: temporaryIndexURL())
+        let box = testInbox()
+        let subjectItem = testLetter(box: box, messageID: "1", subject: "Акт сверки", sender: "buh@example.com", received: 100)
+        let bodyItem = testLetter(box: box, messageID: "2", subject: "Договор", sender: "boss@example.com", received: 200)
+        let (model, _) = openMail(mailboxes: [box], indexFile: testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json"))
         model.recordMailBody(letter: subjectItem, body: "Просто текст", persist: false)
         model.recordMailBody(letter: bodyItem, body: "Просим прислать АКТ сверки.", persist: false)
 
@@ -881,10 +833,10 @@ struct MailTests {
     }
 
     @Test func searchCacheInvalidatesOnRecordChangeAndNewEntry() throws {
-        let box = inbox()
-        let first = makeLetter(box: box, messageID: "1", subject: "Первый", received: 100)
-        let second = makeLetter(box: box, messageID: "2", subject: "Второй", received: 200)
-        let (model, _) = openMail(mailboxes: [box], indexFile: temporaryIndexURL())
+        let box = testInbox()
+        let first = testLetter(box: box, messageID: "1", subject: "Первый", received: 100)
+        let second = testLetter(box: box, messageID: "2", subject: "Второй", received: 200)
+        let (model, _) = openMail(mailboxes: [box], indexFile: testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json"))
         model.recordMailBody(letter: first, body: "старый текст", persist: false)
 
         #expect(model.searchMailIndex(query: "старый", scope: .body).map(\.id) == [first.id])
@@ -910,15 +862,15 @@ struct MailTests {
     }
 
     @Test func searchCacheInvalidatesWhenIndexLoadsFromDisk() async throws {
-        let box = inbox()
-        let url = temporaryIndexURL()
-        let item = makeLetter(box: box, messageID: "1", subject: "Договор", sender: "a@b.c", received: 100)
+        let box = testInbox()
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
+        let item = testLetter(box: box, messageID: "1", subject: "Договор", sender: "a@b.c", received: 100)
         let (model, _) = openMail(mailboxes: [box], indexFile: url)
 
         #expect(model.searchMailIndex(query: "акт", scope: .body).isEmpty)
         #expect(model.mailSearchCache.count == 1)
         let version = model.mailIndexVersion
-        let firstLoadFinished = await waitFor { !model.mailIndexLoading }
+        let firstLoadFinished = await waitUntil { !model.mailIndexLoading }
         #expect(firstLoadFinished)
 
         let stored = [
@@ -935,7 +887,7 @@ struct MailTests {
         try JSONEncoder().encode(stored).write(to: url)
         model.loadMail()
 
-        let loaded = await waitFor { model.mailIndexEntries[item.id] != nil }
+        let loaded = await waitUntil { model.mailIndexEntries[item.id] != nil }
         #expect(loaded)
         #expect(model.mailIndexVersion == version + 1)
         #expect(model.mailSearchCache.isEmpty)
@@ -943,10 +895,10 @@ struct MailTests {
     }
 
     @Test func searchCacheInvalidatesWhenIndexIsTrimmed() throws {
-        let box = inbox()
-        let (model, _) = openMail(mailboxes: [box], indexFile: temporaryIndexURL())
+        let box = testInbox()
+        let (model, _) = openMail(mailboxes: [box], indexFile: testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json"))
         for number in 0 ..< 2000 {
-            let letter = makeLetter(box: box, messageID: "\(number)", subject: "Тема \(number)", received: TimeInterval(number))
+            let letter = testLetter(box: box, messageID: "\(number)", subject: "Тема \(number)", received: TimeInterval(number))
             model.recordMailBody(letter: letter, body: "тело \(number)", persist: false)
         }
         #expect(model.mailIndexEntries.count == 2000)
@@ -955,7 +907,7 @@ struct MailTests {
         #expect(model.mailSearchCache.count == 1)
         let version = model.mailIndexVersion
 
-        let newest = makeLetter(box: box, messageID: "2000", subject: "Тема 2000", received: 2000)
+        let newest = testLetter(box: box, messageID: "2000", subject: "Тема 2000", received: 2000)
         model.recordMailBody(letter: newest, body: "тело 2000", persist: false)
         #expect(model.mailIndexEntries.count == 1500)
         #expect(model.mailIndexEntries[oldestID] == nil)
@@ -966,9 +918,9 @@ struct MailTests {
     }
 
     @Test func searchCacheKeepsOnlyLastEightQueries() throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "Тема", received: 100)
-        let (model, _) = openMail(mailboxes: [box], indexFile: temporaryIndexURL())
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "Тема", received: 100)
+        let (model, _) = openMail(mailboxes: [box], indexFile: testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json"))
         model.recordMailBody(letter: item, body: "альфа бета", persist: false)
         let version = model.mailIndexVersion
 
@@ -997,11 +949,11 @@ struct MailTests {
     }
 
     @Test func cachedSearchMatchesReferenceScanAcrossScopes() throws {
-        let box = inbox()
-        let (model, _) = openMail(mailboxes: [box], indexFile: temporaryIndexURL())
+        let box = testInbox()
+        let (model, _) = openMail(mailboxes: [box], indexFile: testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json"))
         let words = ["акт", "договор", "счёт", "план", "встреча", "отчёт"]
         for number in 0 ..< 300 {
-            let letter = makeLetter(
+            let letter = testLetter(
                 box: box,
                 messageID: "\(number)",
                 subject: "Тема \(number) \(words[number % words.count])",
@@ -1044,33 +996,33 @@ struct MailTests {
     }
 
     @Test func mailIndexTruncatesLongBodiesToTwentyThousandCharacters() throws {
-        let box = inbox()
-        let (model, _) = openMail(mailboxes: [box], indexFile: temporaryIndexURL())
+        let box = testInbox()
+        let (model, _) = openMail(mailboxes: [box], indexFile: testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json"))
 
-        let long = makeLetter(box: box, messageID: "1", subject: "Длинное", received: 100)
+        let long = testLetter(box: box, messageID: "1", subject: "Длинное", received: 100)
         model.recordMailBody(letter: long, body: String(repeating: "я", count: 25_000), persist: false)
         #expect(model.mailIndexEntries[long.id]?.body.count == 20_000)
 
-        let multiByte = makeLetter(box: box, messageID: "2", subject: "Многобайтное", received: 200)
+        let multiByte = testLetter(box: box, messageID: "2", subject: "Многобайтное", received: 200)
         let text = String(repeating: "я", count: 15_000)
         model.recordMailBody(letter: multiByte, body: text, persist: false)
         #expect(model.mailIndexEntries[multiByte.id]?.body == text)
 
-        let exact = makeLetter(box: box, messageID: "3", subject: "Ровно", received: 300)
+        let exact = testLetter(box: box, messageID: "3", subject: "Ровно", received: 300)
         let limit = String(repeating: "a", count: 20_000)
         model.recordMailBody(letter: exact, body: limit, persist: false)
         #expect(model.mailIndexEntries[exact.id]?.body == limit)
     }
 
     @Test func mailIndexRoundTripSavesAndReloadsFromDisk() async throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "Договор", sender: "a@b.c", received: 1_800_000_100)
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "Договор", sender: "a@b.c", received: 1_800_000_100)
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, gate) = openMail(mailboxes: [box], letters: [item], indexFile: url)
         gate.bodies[item.id] = "Просим прислать подписанный акт сверки."
         model.openLetter(item.id)
 
-        let wrote = await waitFor { FileManager.default.fileExists(atPath: url.path) }
+        let wrote = await waitUntil { FileManager.default.fileExists(atPath: url.path) }
         #expect(wrote)
         let saved = try JSONDecoder().decode([String: MailIndexEntry].self, from: Data(contentsOf: url))
         let entry = try #require(saved[item.id])
@@ -1082,7 +1034,7 @@ struct MailTests {
         #expect(entry.body == "Просим прислать подписанный акт сверки.")
 
         let (reloaded, _) = openMail(mailboxes: [box], letters: [item], indexFile: url)
-        let loaded = await waitFor { reloaded.mailIndexEntries == saved }
+        let loaded = await waitUntil { reloaded.mailIndexEntries == saved }
         #expect(loaded)
         #expect(reloaded.mailIndexEntries == saved)
         #expect(reloaded.mailBodies[item.id] == "Просим прислать подписанный акт сверки.")
@@ -1091,9 +1043,9 @@ struct MailTests {
     }
 
     @Test func mailIndexLoadsOlderEntriesWithoutNewFields() async throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "7", subject: "Старое", sender: "old@b.c", received: 100)
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "7", subject: "Старое", sender: "old@b.c", received: 100)
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let payload: [String: [String: Any]] = [
             item.id: [
@@ -1108,7 +1060,7 @@ struct MailTests {
         try JSONSerialization.data(withJSONObject: payload).write(to: url)
 
         let (model, _) = openMail(mailboxes: [box], letters: [item], indexFile: url)
-        let loaded = await waitFor { model.mailIndexEntries[item.id] != nil }
+        let loaded = await waitUntil { model.mailIndexEntries[item.id] != nil }
         #expect(loaded)
         #expect(model.mailIndexEntries[item.id]?.subject == "Старое")
         #expect(model.mailBodies[item.id] == "Текст старого формата")
@@ -1116,13 +1068,13 @@ struct MailTests {
     }
 
     @Test func brokenMailIndexFileIsIgnored() async throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("{не json".utf8).write(to: url)
         let (model, gate) = openMail(mailboxes: [box], letters: [item], indexFile: url)
-        _ = await waitFor { !model.mailIndexLoading }
+        _ = await waitUntil { !model.mailIndexLoading }
         #expect(model.mailIndexEntries.isEmpty)
         #expect(model.mailBodies.isEmpty)
         gate.bodies[item.id] = "Текст"
@@ -1130,28 +1082,28 @@ struct MailTests {
         #expect(model.letterBody?.body == "Текст")
         #expect(model.mailIndexEntries[item.id] != nil)
 
-        let partialURL = temporaryIndexURL()
+        let partialURL = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         try FileManager.default.createDirectory(at: partialURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(#"{"a":{"subject":"только тема"}}"#.utf8).write(to: partialURL)
         let (partial, _) = openMail(mailboxes: [box], letters: [item], indexFile: partialURL)
-        _ = await waitFor { !partial.mailIndexLoading }
+        _ = await waitUntil { !partial.mailIndexLoading }
         #expect(partial.mailIndexEntries.isEmpty)
     }
 
     @Test func mailIndexTrimsToNewest1500Past2000() throws {
-        let box = inbox()
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, _) = openMail(mailboxes: [box], indexFile: url)
         func letterID(_ number: Int) -> String {
             MailIdentity.letter(mailboxID: box.id, messageID: "\(number)")
         }
         for number in 0 ..< 2000 {
-            let letter = makeLetter(box: box, messageID: "\(number)", subject: "Тема \(number)", received: TimeInterval(number))
+            let letter = testLetter(box: box, messageID: "\(number)", subject: "Тема \(number)", received: TimeInterval(number))
             model.recordMailBody(letter: letter, body: "тело \(number)", persist: false)
         }
         #expect(model.mailIndexEntries.count == 2000)
 
-        let newest = makeLetter(box: box, messageID: "2000", subject: "Тема 2000", received: 2000)
+        let newest = testLetter(box: box, messageID: "2000", subject: "Тема 2000", received: 2000)
         model.recordMailBody(letter: newest, body: "тело 2000", persist: false)
         #expect(model.mailIndexEntries.count == 1500)
         #expect(model.mailIndexEntries[newest.id] != nil)
@@ -1170,12 +1122,12 @@ struct MailTests {
     }
 
     @Test func unchangedMailIndexRecordDoesNotRewriteFile() async throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План", received: 100)
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План", received: 100)
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, _) = openMail(mailboxes: [box], letters: [item], indexFile: url)
         model.recordMailBody(letter: item, body: "Текст")
-        let wrote = await waitFor { FileManager.default.fileExists(atPath: url.path) }
+        let wrote = await waitUntil { FileManager.default.fileExists(atPath: url.path) }
         #expect(wrote)
 
         let sentinel = Data("sentinel".utf8)
@@ -1185,9 +1137,9 @@ struct MailTests {
     }
 
     @Test func deferredMailIndexRecordWritesOnlyOnSave() throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План", received: 100)
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План", received: 100)
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, _) = openMail(mailboxes: [box], letters: [item], indexFile: url)
         model.recordMailBody(letter: item, body: "Текст", persist: false)
         #expect(model.mailIndexEntries[item.id] != nil)
@@ -1198,16 +1150,16 @@ struct MailTests {
     }
 
     @Test func indexingFlushesMailIndexOnCompletion() async throws {
-        let box = inbox()
-        let first = makeLetter(box: box, messageID: "1", subject: "Первый")
-        let second = makeLetter(box: box, messageID: "2", subject: "Второй")
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let first = testLetter(box: box, messageID: "1", subject: "Первый")
+        let second = testLetter(box: box, messageID: "2", subject: "Второй")
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, gate) = openMail(mailboxes: [box], letters: [first, second], indexFile: url)
         gate.bodies[first.id] = "Тело первого"
         gate.bodies[second.id] = "Тело второго"
         model.startMailIndexing()
         #expect(model.mailIndexRunning)
-        let finished = await waitFor { !model.mailIndexRunning && model.mailIndexDone == 2 }
+        let finished = await waitUntil { !model.mailIndexRunning && model.mailIndexDone == 2 }
         #expect(finished)
         let saved = try JSONDecoder().decode([String: MailIndexEntry].self, from: Data(contentsOf: url))
         #expect(saved.count == 2)
@@ -1232,7 +1184,7 @@ struct MailTests {
         #expect(MailAddress.address(from: "Иван <Ivan@Example.COM>") == "ivan@example.com")
         #expect(MailAddress.address(from: "plain@example.com") == "plain@example.com")
 
-        let box = inbox()
+        let box = testInbox()
         let junkBox = DeskMailbox(
             id: MailIdentity.mailbox(account: "iCloud", name: "Junk"),
             account: "iCloud",
@@ -1281,13 +1233,13 @@ struct MailTests {
     }
 
     @Test func threadsKeepLatestAndTitleForEverySortOrder() throws {
-        let box = inbox()
+        let box = testInbox()
         let base: TimeInterval = 1_800_000_000
         let letters = [
-            makeLetter(box: box, messageID: "1", subject: "Re: План", sender: "b@example.com", flagged: true, received: base + 100),
-            makeLetter(box: box, messageID: "2", subject: "План", sender: "a@example.com", read: true, received: base + 300),
-            makeLetter(box: box, messageID: "3", subject: "Fwd: План", sender: "c@example.com", read: true, received: base + 200),
-            makeLetter(box: box, messageID: "4", subject: "Другое", sender: "a@example.com", read: true, received: base + 50),
+            testLetter(box: box, messageID: "1", subject: "Re: План", sender: "b@example.com", flagged: true, received: base + 100),
+            testLetter(box: box, messageID: "2", subject: "План", sender: "a@example.com", read: true, received: base + 300),
+            testLetter(box: box, messageID: "3", subject: "Fwd: План", sender: "c@example.com", read: true, received: base + 200),
+            testLetter(box: box, messageID: "4", subject: "Другое", sender: "a@example.com", read: true, received: base + 50),
         ]
         let expected = try #require(letters.first { $0.messageID == "2" })
         for order in MailFilter.SortOrder.allCases {
@@ -1362,8 +1314,8 @@ struct MailTests {
     }
 
     @Test func mailIndexSavesAndLoadsRFCID() async throws {
-        let box = inbox()
-        let base = makeLetter(box: box, messageID: "1", subject: "Договор", received: 100)
+        let box = testInbox()
+        let base = testLetter(box: box, messageID: "1", subject: "Договор", received: 100)
         let withRFC = DeskLetter(
             id: base.id,
             mailboxID: base.mailboxID,
@@ -1375,27 +1327,27 @@ struct MailTests {
             flagged: base.flagged,
             rfcID: "<abc@Example.Ru>"
         )
-        let url = temporaryIndexURL()
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, _) = openMail(mailboxes: [box], indexFile: url)
         model.recordMailBody(letter: withRFC, body: "Текст письма")
 
-        let wrote = await waitFor { FileManager.default.fileExists(atPath: url.path) }
+        let wrote = await waitUntil { FileManager.default.fileExists(atPath: url.path) }
         #expect(wrote)
         let saved = try JSONDecoder().decode([String: MailIndexEntry].self, from: Data(contentsOf: url))
         #expect(saved[base.id]?.rfcID == "abc@Example.Ru")
         #expect(model.searchMailIndex(query: "текст", scope: .body).first?.rfcID == "abc@Example.Ru")
 
         let (reloaded, _) = openMail(mailboxes: [box], indexFile: url)
-        let loaded = await waitFor { reloaded.mailIndexEntries[base.id] != nil }
+        let loaded = await waitUntil { reloaded.mailIndexEntries[base.id] != nil }
         #expect(loaded)
         #expect(reloaded.mailIndexEntries[base.id]?.rfcID == "abc@Example.Ru")
         #expect(reloaded.searchMailIndex(query: "текст", scope: .body).first?.rfcID == "abc@Example.Ru")
     }
 
     @Test func oldMailIndexWithoutRFCIDLoadsAsNilAndNewFieldDecodes() async throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "7", subject: "Старое", received: 100)
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "7", subject: "Старое", received: 100)
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let payload: [String: [String: Any]] = [
             item.id: [
@@ -1410,7 +1362,7 @@ struct MailTests {
         try JSONSerialization.data(withJSONObject: payload).write(to: url)
 
         let (model, _) = openMail(mailboxes: [box], indexFile: url)
-        let loaded = await waitFor { model.mailIndexEntries[item.id] != nil }
+        let loaded = await waitUntil { model.mailIndexEntries[item.id] != nil }
         #expect(loaded)
         #expect(model.mailIndexEntries[item.id]?.rfcID == nil)
         #expect(model.mailBodies[item.id] == "Текст старого формата")
@@ -1447,7 +1399,7 @@ struct MailTests {
     }
 
     @Test func recordedLetterStoresFlagsAndKnownAttachmentCount() async throws {
-        let box = inbox()
+        let box = testInbox()
         let base = DeskLetter(
             id: MailIdentity.letter(mailboxID: box.id, messageID: "8"),
             mailboxID: box.id,
@@ -1458,7 +1410,7 @@ struct MailTests {
             read: true,
             flagged: true
         )
-        let url = temporaryIndexURL()
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, _) = openMail(mailboxes: [box], indexFile: url)
 
         model.recordMailBody(letter: base, body: "Текст", attachments: 2)
@@ -1486,8 +1438,8 @@ struct MailTests {
     }
 
     @Test func emptyAttachmentListFromLetterIsKnownZero() {
-        let box = inbox()
-        let letter = makeLetter(box: box, messageID: "9", subject: "Без вложений")
+        let box = testInbox()
+        let letter = testLetter(box: box, messageID: "9", subject: "Без вложений")
         let body = DeskLetterBody(letter: letter, body: "Текст", attachmentsKnown: true)
         #expect(body.attachmentsKnown)
         #expect(body.attachments.isEmpty)
@@ -1496,8 +1448,8 @@ struct MailTests {
     }
 
     @Test func repeatedRecordWithoutRFCIDKeepsStoredRFCID() async throws {
-        let box = inbox()
-        let base = makeLetter(box: box, messageID: "1", subject: "План", received: 100)
+        let box = testInbox()
+        let base = testLetter(box: box, messageID: "1", subject: "План", received: 100)
         let withRFC = DeskLetter(
             id: base.id,
             mailboxID: base.mailboxID,
@@ -1509,7 +1461,7 @@ struct MailTests {
             flagged: base.flagged,
             rfcID: "keep@host"
         )
-        let url = temporaryIndexURL()
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, _) = openMail(mailboxes: [box], indexFile: url)
         model.recordMailBody(letter: withRFC, body: "Текст")
         #expect(model.mailIndexEntries[base.id]?.rfcID == "keep@host")
@@ -1518,7 +1470,7 @@ struct MailTests {
         #expect(model.mailIndexEntries[base.id]?.rfcID == "keep@host")
         model.recordMailBody(letter: base, body: "Новый текст")
         #expect(model.mailIndexEntries[base.id]?.rfcID == "keep@host")
-        let wrote = await waitFor {
+        let wrote = await waitUntil {
             guard let data = try? Data(contentsOf: url),
                   let saved = try? JSONDecoder().decode([String: MailIndexEntry].self, from: data) else { return false }
             return saved[base.id]?.body == "Новый текст"
@@ -1532,8 +1484,8 @@ struct MailTests {
     }
 
     @Test func openingLetterWithRFCIDStoresItInIndex() async throws {
-        let box = inbox()
-        let base = makeLetter(box: box, messageID: "1", subject: "Письмо", received: 100)
+        let box = testInbox()
+        let base = testLetter(box: box, messageID: "1", subject: "Письмо", received: 100)
         let letter = DeskLetter(
             id: base.id,
             mailboxID: base.mailboxID,
@@ -1545,7 +1497,7 @@ struct MailTests {
             flagged: base.flagged,
             rfcID: "<open@Host>"
         )
-        let url = temporaryIndexURL()
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, gate) = openMail(mailboxes: [box], letters: [letter], indexFile: url)
         gate.bodies[base.id] = "Текст письма"
         model.openLetter(base.id)
@@ -1553,7 +1505,7 @@ struct MailTests {
         #expect(model.letterBody?.letter.rfcID == "<open@Host>")
         #expect(model.letterBody?.letter.messageID == "1")
         #expect(model.mailIndexEntries[base.id]?.rfcID == "open@Host")
-        let wrote = await waitFor { FileManager.default.fileExists(atPath: url.path) }
+        let wrote = await waitUntil { FileManager.default.fileExists(atPath: url.path) }
         #expect(wrote)
         let saved = try JSONDecoder().decode([String: MailIndexEntry].self, from: Data(contentsOf: url))
         #expect(saved[base.id]?.rfcID == "open@Host")
@@ -1563,10 +1515,10 @@ struct MailTests {
         var snapshot = DeskSnapshot.empty
         snapshot.settings.place = Place(section: .mail, taskLayout: .board, cardID: nil)
         let model = DeskModel(snapshot: snapshot, store: nil)
-        model.mailIndexFileURL = temporaryIndexURL()
+        model.mailIndexFileURL = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let gate = FakeMail()
         gate.access = .full
-        gate.mailboxes = [inbox()]
+        gate.mailboxes = [testInbox()]
         model.use(gate)
         #expect(gate.reads == 0)
         #expect(model.mailLink == .notConnected)
@@ -1575,10 +1527,10 @@ struct MailTests {
     }
 
     @Test func mailPictureCacheSkipsRepeatedLoadsWithinTTLAndRefreshesAfterExpiry() {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let model = DeskModel.sample()
-        model.mailIndexFileURL = temporaryIndexURL()
+        model.mailIndexFileURL = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let gate = FakeMail()
         gate.access = .full
         gate.mailboxes = [box]
@@ -1606,9 +1558,9 @@ struct MailTests {
     }
 
     @Test func mailPictureCacheKeepsEveryMailboxWithinTTL() {
-        let box = inbox()
-        let target = archive()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let target = testArchive()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box, target], letters: [item])
         #expect(gate.reads == 1)
 
@@ -1621,8 +1573,8 @@ struct MailTests {
     }
 
     @Test func letterActionsUpdateCachedMailPictureWithoutReload() throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
         #expect(gate.reads == 1)
 
@@ -1640,9 +1592,9 @@ struct MailTests {
     }
 
     @Test func markAllReadUpdatesCachedMailPicture() throws {
-        let box = inbox()
-        let first = makeLetter(box: box, messageID: "1", subject: "Первый")
-        let second = makeLetter(box: box, messageID: "2", subject: "Второй")
+        let box = testInbox()
+        let first = testLetter(box: box, messageID: "1", subject: "Первый")
+        let second = testLetter(box: box, messageID: "2", subject: "Второй")
         let (model, gate) = openMail(mailboxes: [box], letters: [first, second])
         #expect(gate.reads == 1)
         model.markAllRead()
@@ -1657,9 +1609,9 @@ struct MailTests {
     }
 
     @Test func moveDropsLetterFromCacheAndInvalidatesTargetMailbox() throws {
-        let box = inbox()
-        let target = archive()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let target = testArchive()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box, target], letters: [item])
         #expect(gate.reads == 1)
         model.showMailbox(target.id)
@@ -1679,8 +1631,8 @@ struct MailTests {
     }
 
     @Test func sendingMailReloadsMailboxWithForce() throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
         #expect(gate.reads == 1)
         model.replyToLetter(item.id)
@@ -1690,8 +1642,8 @@ struct MailTests {
     }
 
     @Test func mailSnippetCacheUpdatesWhenBodyChanges() {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, _) = openMail(mailboxes: [box], letters: [item])
         model.recordMailBody(letter: item, body: "Первое тело", persist: false)
         #expect(model.mailSnippet(for: item.id) == "Первое тело")
@@ -1701,7 +1653,7 @@ struct MailTests {
     }
 
     @Test func mailProjectionCachesAndRebuildsOnLetterAndCardChanges() throws {
-        let box = inbox()
+        let box = testInbox()
         let first = DeskLetter(
             id: MailIdentity.letter(mailboxID: box.id, messageID: "1"),
             mailboxID: box.id,
@@ -1713,7 +1665,7 @@ struct MailTests {
             flagged: false,
             rfcID: "plan@host"
         )
-        let second = makeLetter(box: box, messageID: "2", subject: "Re: План", received: 100)
+        let second = testLetter(box: box, messageID: "2", subject: "Re: План", received: 100)
         let (model, _) = openMail(mailboxes: [box], letters: [first, second])
 
         let initial = model.mailProjection(filter: MailFilter(), showBlocked: false, searchAllMailboxes: false)
@@ -1737,15 +1689,15 @@ struct MailTests {
     }
 
     @Test func deferredMailIndexSaveWritesAfterDebounce() async throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План", received: 100)
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План", received: 100)
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, _) = openMail(mailboxes: [box], letters: [item], indexFile: url)
         model.mailIndexDebounce = 0.05
         model.recordMailBody(letter: item, body: "Первая версия")
         model.recordMailBody(letter: item, body: "Вторая версия")
         #expect(!FileManager.default.fileExists(atPath: url.path))
-        let wrote = await waitFor {
+        let wrote = await waitUntil {
             guard let data = try? Data(contentsOf: url),
                   let saved = try? JSONDecoder().decode([String: MailIndexEntry].self, from: data) else { return false }
             return saved[item.id]?.body == "Вторая версия"
@@ -1754,9 +1706,9 @@ struct MailTests {
     }
 
     @Test func flushMailIndexWritesLatestSnapshotImmediately() async throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План", received: 100)
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План", received: 100)
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, _) = openMail(mailboxes: [box], letters: [item], indexFile: url)
         model.mailIndexDebounce = 30
         model.recordMailBody(letter: item, body: "Первая версия")
@@ -1769,9 +1721,9 @@ struct MailTests {
     }
 
     @Test func mailIndexDecodesInBackgroundLoadsOnceAndSearchWorks() async throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "Договор", sender: "a@b.c", received: 100)
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "Договор", sender: "a@b.c", received: 100)
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let entry = MailIndexEntry(
             subject: item.subject,
             sender: item.sender,
@@ -1791,13 +1743,13 @@ struct MailTests {
         model.use(fake)
         model.show(section: .mail)
         #expect(model.mailIndexEntries.isEmpty)
-        let started = await waitFor { gate.starts == 1 }
+        let started = await waitUntil { gate.starts == 1 }
         #expect(started)
         model.loadMail()
         model.loadMail(force: true)
         #expect(gate.starts == 1)
         gate.release()
-        let loaded = await waitFor { model.mailIndexEntries[item.id] != nil }
+        let loaded = await waitUntil { model.mailIndexEntries[item.id] != nil }
         #expect(loaded)
         #expect(model.mailBodies[item.id] == "подписанный акт сверки")
         #expect(model.searchMailIndex(query: "акт", scope: .body).map(\.id) == [item.id])
@@ -1805,10 +1757,10 @@ struct MailTests {
     }
 
     @Test func mailIndexLoadMergesEntriesRecordedWhileDecoding() async throws {
-        let box = inbox()
-        let storedItem = makeLetter(box: box, messageID: "1", subject: "Старое", received: 100)
-        let freshItem = makeLetter(box: box, messageID: "2", subject: "Новое", received: 200)
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let storedItem = testLetter(box: box, messageID: "1", subject: "Старое", received: 100)
+        let freshItem = testLetter(box: box, messageID: "2", subject: "Новое", received: 200)
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let storedEntry = MailIndexEntry(
             subject: storedItem.subject,
             sender: storedItem.sender,
@@ -1827,12 +1779,12 @@ struct MailTests {
         fake.letters = [storedItem, freshItem]
         model.use(fake)
         model.show(section: .mail)
-        let started = await waitFor { gate.starts == 1 }
+        let started = await waitUntil { gate.starts == 1 }
         #expect(started)
         model.recordMailBody(letter: freshItem, body: "свежее тело", persist: false)
         #expect(model.mailIndexEntries[freshItem.id] != nil)
         gate.release()
-        let loaded = await waitFor { model.mailIndexEntries[storedItem.id] != nil }
+        let loaded = await waitUntil { model.mailIndexEntries[storedItem.id] != nil }
         #expect(loaded)
         #expect(model.mailIndexEntries[freshItem.id]?.body == "свежее тело")
         #expect(model.mailBodies[storedItem.id] == "старое тело")
@@ -1855,10 +1807,10 @@ struct MailTests {
     }
 
     @Test func indexingBatchesModelPublishingAndKeepsSearchResults() async throws {
-        let box = inbox()
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let letters = (0 ..< 12).map {
-            makeLetter(box: box, messageID: "\($0)", subject: "Тема \($0)", received: TimeInterval($0))
+            testLetter(box: box, messageID: "\($0)", subject: "Тема \($0)", received: TimeInterval($0))
         }
         let (model, gate) = openMail(mailboxes: [box], letters: letters, indexFile: url)
         for letter in letters {
@@ -1867,7 +1819,7 @@ struct MailTests {
         var changes = 0
         let cancellable = model.objectWillChange.sink { _ in changes += 1 }
         model.startMailIndexing()
-        let finished = await waitFor { !model.mailIndexRunning && model.mailIndexDone == letters.count }
+        let finished = await waitUntil { !model.mailIndexRunning && model.mailIndexDone == letters.count }
         #expect(finished)
         #expect(changes <= 4)
         #expect(model.mailBodies[letters[0].id] == "тело письма 0")
@@ -1877,9 +1829,9 @@ struct MailTests {
     }
 
     @Test func flushMailIndexIsRepeatableAndHandlesEmptyPending() async throws {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План", received: 100)
-        let url = temporaryIndexURL()
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План", received: 100)
+        let url = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
         let (model, _) = openMail(mailboxes: [box], letters: [item], indexFile: url)
         #expect(!model.mailIndexNeedsFlush)
         model.mailIndexDebounce = 30
@@ -1915,8 +1867,8 @@ struct MailTests {
     }
 
     @Test func failedReloadKeepsShownLettersAndReportsIssue() {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box], letters: [item])
         guard case .connected(let first) = model.mailLink else {
             Issue.record("почта не открылась")
@@ -1943,7 +1895,7 @@ struct MailTests {
     }
 
     @Test func mailStatusSummarizesAccountsMailboxesUnreadAndTime() {
-        let cloud = inbox()
+        let cloud = testInbox()
         let google = DeskMailbox(
             id: MailIdentity.mailbox(account: "Google", name: "INBOX"),
             account: "Google",
@@ -1965,7 +1917,7 @@ struct MailTests {
             inbox: false,
             unread: 4
         )
-        let (model, _) = openMail(mailboxes: [cloudUnread, cloudArchive, google], letters: [makeLetter(box: cloud, messageID: "1", subject: "План")])
+        let (model, _) = openMail(mailboxes: [cloudUnread, cloudArchive, google], letters: [testLetter(box: cloud, messageID: "1", subject: "План")])
         let status = model.mailStatus
         #expect(status.connected)
         #expect(status.issue == nil)
@@ -1977,8 +1929,8 @@ struct MailTests {
     }
 
     @Test func recheckMailWorksOutsideMailSection() {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, gate) = openMail(mailboxes: [box], letters: [item], section: .setup)
         #expect(gate.reads == 0)
         model.recheckMail()
@@ -1999,8 +1951,8 @@ struct MailTests {
     }
 
     @Test func autoIndexStartsAfterLoadWhenEnabled() {
-        let box = inbox()
-        let item = makeLetter(box: box, messageID: "1", subject: "План")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
         let (model, _) = openMail(mailboxes: [box], letters: [item])
         model.stopMailIndexing()
         model.mailAutoIndexEnabled = true

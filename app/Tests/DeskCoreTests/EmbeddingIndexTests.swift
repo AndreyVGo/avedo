@@ -200,15 +200,11 @@ struct EmbeddingIndexTests {
             modified: 2,
             body: "Новый договор"
         )
-        var updated = false
-        for _ in 0 ..< 100 {
-            if model.embeddingIndexCount == 2, fake.embeddedTexts.contains(where: { $0.contains("Новая") || $0.contains("Вторая") }) {
-                updated = true
-                break
-            }
-            try? await Task.sleep(nanoseconds: 20_000_000)
+        let refreshed = await waitUntil {
+            model.embeddingIndexCount == 2
+                && fake.embeddedTexts.contains(where: { $0.contains("Новая") || $0.contains("Вторая") })
         }
-        #expect(updated)
+        #expect(refreshed)
         #expect(model.semanticHits.isEmpty)
     }
 
@@ -246,13 +242,8 @@ struct EmbeddingIndexTests {
         #expect(notes.map(\.id) == ["n1"])
 
         model.query = "договор"
-        var found = false
-        for _ in 0 ..< 100 {
-            if model.filteredCards.contains(where: { $0.id == "T-1" }) {
-                found = true
-                break
-            }
-            try? await Task.sleep(nanoseconds: 10_000_000)
+        let found = await waitUntil {
+            model.filteredCards.contains { $0.id == "T-1" }
         }
         #expect(found)
         #expect(model.semanticHits.contains { $0.kind == .task && $0.sourceID == "T-1" })
