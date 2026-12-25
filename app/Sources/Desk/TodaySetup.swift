@@ -242,6 +242,7 @@ struct DecisionRow: View {
 
 struct SetupView: View {
     @ObservedObject var model: DeskModel
+    @ObservedObject var updates: AvedoUpdater
     @DeskState private var tab: SetupTab = .general
     @DeskState private var appLanguage = AppLanguage.current
     @DeskState private var showsLanguageRestart = false
@@ -800,6 +801,9 @@ struct SetupView: View {
                     .buttonStyle(.bordered)
                 }
             }
+            if updates.isEnabled {
+                updatesSection
+            }
             settingsSection("Хранилище") {
                 Button("Показать папку данных") {
                     openURL(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -934,8 +938,46 @@ struct SetupView: View {
     }
 
     private var versionText: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
-        return deskLocalized("Версия \(version)")
+        let version = updates.version.isEmpty ? "—" : updates.version
+        return String(format: deskLocalized("Версия %@"), version)
+    }
+
+    /// Блок «Обновления»: версия, состояние, ручная проверка и автообновление.
+    private var updatesSection: some View {
+        settingsSection("Обновления") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(versionText)
+                    .font(.callout.weight(.medium))
+                Text(updates.statusText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-update-status")
+            }
+            HStack(spacing: 8) {
+                Button("Проверить обновления") {
+                    updates.checkForUpdates()
+                }
+                .disabled(!updates.canCheckForUpdates)
+                .accessibilityIdentifier("settings-update-check")
+                if case .ready = updates.phase {
+                    Button("Обновить и перезапустить") {
+                        updates.performPrimaryAction()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("settings-update-install")
+                } else if case .available = updates.phase {
+                    Button("Обновить приложение") {
+                        updates.performPrimaryAction()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("settings-update-download")
+                }
+            }
+            Toggle("Автообновление", isOn: $updates.automaticUpdates)
+                .toggleStyle(.switch)
+                .accessibilityIdentifier("settings-update-automatic")
+        }
     }
 
     private func sectionIcon(_ section: DeskCore.Section) -> String {

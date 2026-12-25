@@ -1,8 +1,15 @@
 #!/bin/zsh
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-"$root/scripts/package-avedo.sh"
+# Релизный скрипт уже собрал пакет и не должен собирать его второй раз.
+if [[ "${AVEDO_SKIP_PACKAGE:-0}" != "1" ]]; then
+  "$root/scripts/package-avedo.sh"
+fi
 app="$root/.build/Avedo.app"
+if [[ ! -d "$app" ]]; then
+  echo "нет готового пакета $app" >&2
+  exit 1
+fi
 version="${AVEDO_VERSION:-$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")}"
 arch="${AVEDO_ARCH:-arm64}"
 top="$(cd "$root/../.." && pwd)"

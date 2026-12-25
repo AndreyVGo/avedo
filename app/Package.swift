@@ -8,7 +8,7 @@ let package = Package(
         .executable(name: "Desk", targets: ["Desk"])
     ],
     dependencies: [
-        // Спайк S1: Sparkle 2.x. В main не мержится.
+        // Автообновление: Sparkle 2.x встраивается в пакет Avedo.app.
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"),
     ],
     targets: [

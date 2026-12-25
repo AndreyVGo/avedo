@@ -37,8 +37,8 @@ fi
 # AVEDO_RELEASE=1 — сборка для выпуска: ad-hoc не допускается, нужен
 # долгоживущий сертификат, иначе designated requirement меняется на каждом
 # билде и macOS сбрасывает выданные приложению доступы.
-# Спайк S1: отдельный bundle id для тестовой сборки, чтобы Sparkle не писал
-# настройки в домен настоящего приложения.
+# Проверочная сборка может задать отдельный bundle id, чтобы Sparkle не
+# писал настройки в домен установленного приложения.
 identifier="${AVEDO_BUNDLE_ID:-com.avedo.mac}"
 if [[ -n "${AVEDO_BUNDLE_ID:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $identifier" "$app/Contents/Info.plist"
@@ -53,10 +53,10 @@ if [[ -n "$identity" ]]; then
 else
   sign_args=(--sign -)
 fi
-# Спайк S1: Sparkle.framework встраивается вручную — swift build не собирает
-# .app. Фреймворк кладётся в Contents/Frameworks, к бинарнику добавляется
-# rpath, вложенные XPC-сервисы, Autoupdate и Updater.app подписываются изнутри
-# наружу, затем сам фреймворк и только потом приложение.
+# Sparkle.framework встраивается вручную — swift build не собирает .app.
+# Фреймворк кладётся в Contents/Frameworks, к бинарнику добавляется rpath,
+# вложенные XPC-сервисы, Autoupdate и Updater.app подписываются изнутри наружу,
+# затем сам фреймворк и только потом приложение.
 sparkle_framework=""
 for candidate in "$root"/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-*/Sparkle.framework; do
   if [[ -d "$candidate" ]]; then

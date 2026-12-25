@@ -43,6 +43,7 @@ final class DeskAppDelegate: NSObject, NSApplicationDelegate {
 struct DeskApp: App {
     @NSApplicationDelegateAdaptor(DeskAppDelegate.self) private var appDelegate
     @StateObject private var model = DeskApp.makeModel()
+    @StateObject private var updates = AvedoUpdater()
 
     @MainActor
     private static func makeModel() -> DeskModel {
@@ -77,12 +78,8 @@ struct DeskApp: App {
         observeRemindersActivation(for: model)
         model.useArtifacts(SpotlightArtifactSearch())
         UNUserNotificationCenter.current().delegate = DeskNotificationDelegate.shared
-        // Спайк Sparkle: запуск без запроса разрешения на уведомления, чтобы
-        // проверка обновления не показывала системных диалогов.
-        if !SparkleSpike.isRequested {
-            Task {
-                await NotificationPermission.requestIfNeeded()
-            }
+        Task {
+            await NotificationPermission.requestIfNeeded()
         }
         return model
     }
@@ -117,18 +114,22 @@ struct DeskApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(model: model)
+            RootView(model: model, updates: updates)
                 .frame(minWidth: 1100, minHeight: 680)
                 .onAppear {
                     appDelegate.model = model
                     DeskRender.writeIfRequested()
-                    if SparkleSpike.isRequested {
-                        SparkleSpike.shared.start()
-                    }
+                    updates.start()
                 }
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Проверить обновления…") {
+                    updates.checkForUpdates()
+                }
+                .disabled(!updates.canCheckForUpdates)
+            }
             CommandGroup(replacing: .undoRedo) {
                 Button("Отменить") { model.undo() }
                     .keyboardShortcut("z", modifiers: .command)

@@ -284,7 +284,10 @@ enum DeskRender {
         let saved = NSApp.appearance
         let resolved = NSAppearance(named: appearance)
         NSApp.appearance = resolved
-        let host = NSHostingView(rootView: RootView(model: model).frame(width: 1280, height: 800))
+        let host = NSHostingView(
+            rootView: RootView(model: model, updates: AvedoUpdater.disabled())
+                .frame(width: 1280, height: 800)
+        )
         host.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
         host.appearance = resolved
         let window = NSWindow(

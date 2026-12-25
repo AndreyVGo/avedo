@@ -5,6 +5,7 @@ import SwiftUI
 
 struct RootView: View {
     @ObservedObject var model: DeskModel
+    @ObservedObject var updates: AvedoUpdater
     @Environment(\.openWindow) private var openWindow
     @DeskState private var newTaskName = ""
     @DeskState private var searchText = ""
@@ -56,6 +57,21 @@ struct RootView: View {
         }
         .sheet(isPresented: $showIntro) {
             IntroView(model: model)
+        }
+        .sheet(isPresented: $updates.showsReleaseNotes) {
+            if let notes = updates.notes {
+                UpdateReleaseNotesView(notes: notes) {
+                    updates.dismissReleaseNotes()
+                }
+            }
+        }
+        .alert("Обновление", isPresented: $updates.showsNotice) {
+            Button("ОК") { updates.dismissNotice() }
+        } message: {
+            Text(updates.notice ?? "")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            updates.appDidBecomeActive()
         }
         .onChange(of: model.mailUnreadTotal) { total in
             updateDockBadge(total)
@@ -114,6 +130,7 @@ struct RootView: View {
                 .accessibilityLabel(drawerHidden ? "Показать инспектор" : "Скрыть инспектор")
                 .accessibilityIdentifier("drawer-toggle")
                 Spacer(minLength: 8)
+                UpdateHeaderControl(updates: updates)
                 TextField("Поиск по задачам, заметкам, письмам и чатам", text: $searchText)
                     .textFieldStyle(.roundedBorder)
                     .focused($searchFocused)
@@ -323,7 +340,7 @@ struct RootView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DeskSpacing.section) {
                     SearchHits(model: model)
-                    SetupView(model: model)
+                    SetupView(model: model, updates: updates)
                 }
                 .padding(DeskSpacing.page)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
