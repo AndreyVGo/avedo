@@ -4,7 +4,7 @@ import Foundation
 import AppKit
 import Sparkle
 
-/// Спайк S1 (ветка bionic/sparkle-spike, в main не мержится).
+/// Спайк Sparkle (ветки bionic/sparkle-spike и bionic/auto-update, в main не мержатся).
 ///
 /// Включается аргументом `--sparkle-spike`: поднимает SPUUpdater, проверяет
 /// обновление по SUFeedURL из Info.plist и пишет каждый шаг в файл журнала,
@@ -13,8 +13,12 @@ import Sparkle
 /// Переменные окружения:
 /// - `AVEDO_SPIKE_LOG` — путь журнала (по умолчанию /tmp/avedo-spike/sparkle-log.txt);
 /// - `AVEDO_SPIKE_CHECK_DELAY` — задержка перед проверкой, секунды (по умолчанию 3);
+/// - `AVEDO_SPIKE_BACKGROUND=1` — проверка в фоне: без диалога «доступно обновление»,
+///   скачивание и установка идут сами; без переменной вызывается видимая проверка;
 /// - `AVEDO_SPIKE_AUTO_QUIT=1` — после загрузки обновления закрыть приложение,
-///   чтобы Sparkle попытался установить обновление при выходе.
+///   чтобы Sparkle попытался установить обновление при выходе;
+/// - `AVEDO_SPIKE_NOTES_OUT` — путь файла, куда до перезапуска сохраняются
+///   release notes из appcast item (`<description>`).
 @MainActor
 final class SparkleSpike: NSObject, @preconcurrency SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDelegate {
     static let shared = SparkleSpike()
