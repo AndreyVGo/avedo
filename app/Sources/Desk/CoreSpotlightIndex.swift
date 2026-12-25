@@ -12,8 +12,8 @@ final class CoreSpotlightIndex: SpotlightIndexing {
 
     private let index: CSSearchableIndex
 
-    init(index: CSSearchableIndex = .default()) {
-        self.index = index
+    init(index: CSSearchableIndex? = nil) {
+        self.index = index ?? CSSearchableIndex(name: "com.avedo.mac.items")
     }
 
     var isAvailable: Bool { CSSearchableIndex.isIndexingAvailable() }
