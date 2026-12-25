@@ -152,6 +152,7 @@
 "Впишите название проекта" = "Enter a project name";
 "Впишите название связи" = "Enter a link name";
 "Впишите название эпика" = "Enter an epic name";
+"Впишите название." = "Enter a title.";
 "Впишите номер или название документа" = "Enter a document number or name";
 "Впишите почту" = "Enter an email address";
 "Все" = "All";
@@ -171,6 +172,7 @@
 "Выберите папку или сущность." = "Choose a folder or entity.";
 "Выберите письмо" = "Select a message";
 "Выберите сервис и укажите свои адрес и модель. Инструкция — по кнопке «?» рядом с провайдером." = "Choose a service and enter your own URL and model. For instructions, click the “?” button next to the provider.";
+"Выберите участников проекта." = "Select project participants.";
 "Выберите файлы или папки для артефактов" = "Choose files or folders for artifacts";
 "Выбор" = "Selection";
 "Выбранный язык применится после перезапуска приложения." = "The selected language will apply after you restart the app.";
@@ -286,6 +288,7 @@
 "Заметок пока нет" = "No notes yet";
 "Заметок пока нет." = "No notes yet.";
 "Запись вне памяти personal." = "The record is outside the personal memory.";
+"Заполните условия." = "Fill in the conditions.";
 "Заполнить из" = "Fill from";
 "Запоминать нечего." = "Nothing to remember.";
 "Запомнено." = "Remembered.";
@@ -409,6 +412,7 @@
 "Не записалось:" = "Not saved:";
 "Не записалось: \\(error)" = "Not saved: \\(error)";
 "Не привязан" = "Not linked";
+"Не сохранено" = "Not saved";
 "Не срочно" = "Not urgent";
 "Не срочно и не важно" = "Not urgent and not important";
 "Не удалось взять выделение Finder. Попробуйте «Выбрать в Finder…»." = "Couldn't take the Finder selection. Try “Choose in Finder…”.";
@@ -419,6 +423,7 @@
 "Не удалось изменить заметку — попробуйте ещё раз." = "Could not change the note — please try again.";
 "Не удалось обновить индекс Spotlight." = "Couldn’t update the Spotlight index.";
 "Не удалось открыть заметку в «Заметках»." = "Could not open the note in Notes.";
+"Не удалось отменить." = "Could not undo.";
 "Не удалось переместить заметку — попробуйте ещё раз." = "Could not move the note — please try again.";
 "Не удалось подготовить папку для заметки — попробуйте ещё раз." = "Could not prepare a folder for the note — please try again.";
 "Не удалось проиндексировать заметки — попробуйте ещё раз." = "Could not index the notes — please try again.";
@@ -745,6 +750,8 @@
 "Состав" = "Contents";
 "Сотрудник" = "Employee";
 "Сотрудники" = "Employees";
+"Сохранение…" = "Saving…";
+"Сохранено" = "Saved";
 "Сохранить вложение…" = "Save Attachment…";
 "Специалист" = "Specialist";
 "Список «Avedo»" = "Avedo list";

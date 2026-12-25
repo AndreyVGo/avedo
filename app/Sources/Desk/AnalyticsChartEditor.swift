@@ -7,7 +7,7 @@ struct AnalyticsChartEditor: View {
     @ObservedObject var model: DeskModel
     @Environment(\.dismiss) private var dismiss
     @DeskState private var draft: AnalyticsChartDraft
-    @DeskState private var autosave = DeskAutosave()
+    @StateObject private var autosave = DeskAutosave()
 
     private static let limits: [Int] = [3, 5, 8, 12, 20]
 
@@ -28,8 +28,14 @@ struct AnalyticsChartEditor: View {
         (report?.columns ?? []).compactMap { fields[$0] }
     }
 
+    private var validationReason: String? {
+        draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? deskLocalized("Впишите название.")
+            : nil
+    }
+
     private var canSave: Bool {
-        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        validationReason == nil
     }
 
     private var needsSave: Bool {
@@ -56,6 +62,12 @@ struct AnalyticsChartEditor: View {
             Divider()
             HStack(spacing: 8) {
                 Spacer(minLength: 8)
+                DeskAutosaveFeedback(
+                    state: autosave.state,
+                    canUndo: autosave.canUndo,
+                    identifier: "analytics-chart-editor",
+                    onUndo: { undo() }
+                )
                 Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("analytics-chart-editor-close")
@@ -65,10 +77,11 @@ struct AnalyticsChartEditor: View {
         }
         .frame(width: 560, height: 640)
         .accessibilityIdentifier("analytics-chart-editor")
-        .onChange(of: draft) { _ in
-            autosave.schedule(check: { needsSave }, write: { saveNow() })
+        .onChange(of: draft) { _ in schedule() }
+        .onDisappear {
+            _ = flush()
+            autosave.clearUndo()
         }
-        .onDisappear { flush() }
     }
 
     // MARK: - Превью
@@ -231,18 +244,43 @@ struct AnalyticsChartEditor: View {
 
     // MARK: - Сохранение
 
-    private func saveNow() {
-        let chart = draft.chart()
-        guard !chart.title.isEmpty else { return }
-        model.saveAnalyticsChart(chart)
+    private func schedule() {
+        autosave.schedule(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveNow() }
+        )
     }
 
-    private func flush() {
-        autosave.flush(check: { needsSave }, write: { saveNow() })
+    private func saveNow() -> DeskAutosaveOutcome {
+        guard validationReason == nil else { return .failed(validationReason ?? "") }
+        let chart = draft.chart()
+        let previous = model.analyticsChart(chart.id)
+        model.saveAnalyticsChart(chart)
+        guard let previous else { return .saved() }
+        let snapshot = DeskAutosaveSnapshot(before: previous, after: chart)
+        return .saved(undo: {
+            let restored = snapshot.undo(current: model.analyticsChart(chart.id)) { saved in
+                model.saveAnalyticsChart(saved)
+            }
+            if restored { draft = AnalyticsChartDraft(chart: previous) }
+            return restored
+        })
+    }
+
+    private func undo() {
+        autosave.undo(failureReason: deskLocalized("Не удалось отменить."))
+    }
+
+    private func flush() -> Bool {
+        autosave.flush(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveNow() }
+        )
     }
 
     private func close() {
-        flush()
-        dismiss()
+        if flush() { dismiss() }
     }
 }

@@ -26,6 +26,8 @@ struct NotesView: View {
     @DeskState private var editPending: [String: NoteEditDraft] = [:]
     @DeskState private var editToken = 0
     @DeskState private var editError: String?
+    @DeskState private var editHasSaved = false
+    @DeskState private var editUndo: NoteEditDraft?
     @DeskState private var editAutosave = DeskAutosave(delay: .milliseconds(800))
     @DeskState private var deleteID: String?
     @DeskState private var showsDeleteConfirm = false
@@ -1029,6 +1031,8 @@ struct NotesView: View {
         editSavedTitle = body.title
         editSavedBody = body.plaintext
         editError = nil
+        editHasSaved = false
+        editUndo = nil
         activeSheet = .edit
     }
 
@@ -1060,25 +1064,32 @@ struct NotesView: View {
 
     /// Одна запись за раз: пока идёт сохранение, последнее состояние
     /// запоминается и уходит следующим после ответа «Заметок».
-    private func saveNote(_ draft: NoteEditDraft) {
+    private func saveNote(_ draft: NoteEditDraft, recordsUndo: Bool = true) {
         guard let id = editID ?? model.notesNote?.id else { return }
         guard noteEditNeedsSave(draft) else { return }
         if editSaving {
             editPending[id] = draft
             return
         }
-        writeNote(draft, id: id)
+        writeNote(draft, id: id, recordsUndo: recordsUndo)
     }
 
-    private func writeNote(_ draft: NoteEditDraft, id: String) {
+    private func writeNote(_ draft: NoteEditDraft, id: String, recordsUndo: Bool = true) {
         editSaving = true
         let token = editToken
         model.updateNote(id: id, title: draft.title, body: draft.body) { ok in
             editSaving = false
             if token == editToken, editID == id {
                 if ok {
+                    let previous = NoteEditDraft(title: editSavedTitle, body: editSavedBody)
                     editSavedTitle = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
                     editSavedBody = draft.body
+                    editHasSaved = true
+                    editError = nil
+                    if recordsUndo {
+                        let saved = NoteEditDraft(title: editSavedTitle, body: editSavedBody)
+                        editUndo = previous == saved ? nil : previous
+                    }
                 } else {
                     editError = deskLocalized(
                         model.notesNoteNotice ?? "Не удалось изменить заметку — попробуйте ещё раз."
@@ -1087,6 +1098,43 @@ struct NotesView: View {
             }
             drainPendingNotes()
         }
+    }
+
+    /// Короткий статус листа правки: причина недопустимого черновика,
+    /// ожидание записи, сохранённое состояние или ошибка «Заметок».
+    private var notesAutoState: DeskAutosaveState {
+        if editTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .invalid(deskLocalized("Впишите заголовок заметки."))
+        }
+        if let editError { return .failed(editError) }
+        if editSaving || noteEditNeedsSave(currentNoteEdit) { return .pending }
+        return editHasSaved ? .saved : .idle
+    }
+
+    /// Один шаг отмены: возвращает предыдущее сохранённое состояние в поля и
+    /// записывает его заново, не записывая новый шаг отмены.
+    private func undoNoteEdit() {
+        guard let undo = editUndo, !editSaving else { return }
+        // Отменяем только свою последнюю запись: если заметку успели изменить
+        // снаружи, чужое состояние не затираем.
+        guard let note = model.notesNote, note.id == editID else {
+            editUndo = nil
+            editError = deskLocalized("Не удалось отменить.")
+            return
+        }
+        let storedTitle = note.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard storedTitle == editSavedTitle, note.plaintext == editSavedBody else {
+            editUndo = nil
+            editError = deskLocalized("Не удалось отменить.")
+            return
+        }
+        editAutosave.cancel()
+        editPending.removeAll()
+        editUndo = nil
+        editError = nil
+        editTitle = undo.title
+        editBody = undo.body
+        saveNote(undo, recordsUndo: false)
     }
 
     /// Следующая отложенная запись уходит только после ответа «Заметок».
@@ -1359,18 +1407,13 @@ struct NotesView: View {
                 .frame(minHeight: 220)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
                 .accessibilityIdentifier("notes-edit-body")
-            if let editError {
-                Text(verbatim: editError)
-                    .font(.caption)
-                    .foregroundStyle(Color(nsColor: .systemRed))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("notes-edit-error")
-            }
             HStack(spacing: 8) {
-                if editSaving {
-                    ProgressView()
-                        .controlSize(.small)
-                }
+                DeskAutosaveFeedback(
+                    state: notesAutoState,
+                    canUndo: editUndo != nil && !editSaving,
+                    identifier: "notes",
+                    onUndo: { undoNoteEdit() }
+                )
                 Spacer(minLength: 0)
                 Button("Закрыть") {
                     closeNoteEditor()
@@ -1387,6 +1430,7 @@ struct NotesView: View {
     }
 
     private func closeNoteEditor() {
+        guard !editTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         flushNoteAutosave()
         activeSheet = nil
     }

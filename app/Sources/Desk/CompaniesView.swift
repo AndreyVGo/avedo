@@ -162,7 +162,7 @@ private struct CompanyForm: View {
     @DeskState private var email: String
     @DeskState private var phone: String
     @DeskState private var note: String
-    @DeskState private var autosave = DeskAutosave()
+    @StateObject private var autosave = DeskAutosave()
 
     init(model: DeskModel, company: Company?) {
         self.model = model
@@ -182,15 +182,37 @@ private struct CompanyForm: View {
         DeskValidation.phoneError(phone)
     }
 
+    private var validationReason: String? {
+        if let emailError { return emailError }
+        if let phoneError { return phoneError }
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return deskLocalized("Впишите название компании")
+        }
+        return nil
+    }
+
     private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && emailError == nil
-            && phoneError == nil
+        validationReason == nil
     }
 
     /// Изменение любого поля формы взводит автосохранение.
     private var draftKey: [String] {
         [name, kind.rawValue, email, phone, note]
+    }
+
+    private var storedDraftKey: [String]? {
+        guard let id = company?.id, let stored = model.company(id) else { return nil }
+        return [
+            stored.name,
+            stored.kind.rawValue,
+            stored.email ?? "",
+            stored.phone ?? "",
+            stored.note ?? "",
+        ]
+    }
+
+    private var needsSave: Bool {
+        company != nil && canSave && storedDraftKey != draftKey
     }
 
     var body: some View {
@@ -224,6 +246,12 @@ private struct CompanyForm: View {
                     .accessibilityIdentifier("company-form-add")
                 } else {
                     Spacer()
+                    DeskAutosaveFeedback(
+                        state: autosave.state,
+                        canUndo: autosave.canUndo,
+                        identifier: "company-form",
+                        onUndo: { undo() }
+                    )
                     Button("Закрыть") {
                         close()
                     }
@@ -236,9 +264,12 @@ private struct CompanyForm: View {
         .frame(minWidth: 420, minHeight: 360)
         .onChange(of: draftKey) { _ in
             guard company != nil else { return }
-            autosave.schedule(check: { canSave }, write: { saveExisting() })
+            schedule()
         }
-        .onDisappear { flush() }
+        .onDisappear {
+            _ = flush()
+            autosave.clearUndo()
+        }
     }
 
     private func add() {
@@ -247,19 +278,60 @@ private struct CompanyForm: View {
         dismiss()
     }
 
-    private func saveExisting() {
-        guard let company, canSave else { return }
-        model.updateCompany(company.id, name: name, kind: kind, email: email, phone: phone, note: note)
+    private func schedule() {
+        autosave.schedule(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveExisting() }
+        )
     }
 
-    private func flush() {
-        guard company != nil else { return }
-        autosave.flush(check: { canSave }, write: { saveExisting() })
+    private func saveExisting() -> DeskAutosaveOutcome {
+        guard let company, validationReason == nil else { return .failed(validationReason ?? "") }
+        guard let previous = model.company(company.id) else { return .saved() }
+        model.updateCompany(company.id, name: name, kind: kind, email: email, phone: phone, note: note)
+        guard let after = model.company(company.id) else { return .saved() }
+        guard after != previous else { return .saved() }
+        let snapshot = DeskAutosaveSnapshot(before: previous, after: after)
+        return .saved(undo: {
+            let restored = snapshot.undo(current: model.company(company.id)) { saved in
+                model.updateCompany(
+                    saved.id,
+                    name: saved.name,
+                    kind: saved.kind,
+                    email: saved.email,
+                    phone: saved.phone,
+                    note: saved.note
+                )
+            }
+            if restored { apply(previous) }
+            return restored
+        })
+    }
+
+    private func apply(_ company: Company) {
+        name = company.name
+        kind = company.kind
+        email = company.email ?? ""
+        phone = company.phone ?? ""
+        note = company.note ?? ""
+    }
+
+    private func undo() {
+        autosave.undo(failureReason: deskLocalized("Не удалось отменить."))
+    }
+
+    private func flush() -> Bool {
+        guard company != nil else { return true }
+        return autosave.flush(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveExisting() }
+        )
     }
 
     private func close() {
-        flush()
-        dismiss()
+        if flush() { dismiss() }
     }
 }
 
@@ -273,7 +345,7 @@ private struct CompanyPage: View {
     @DeskState private var phone: String
     @DeskState private var note: String
     @DeskState private var avatarName: String?
-    @DeskState private var autosave = DeskAutosave()
+    @StateObject private var autosave = DeskAutosave()
 
     init(model: DeskModel, company: Company) {
         self.model = model
@@ -294,15 +366,37 @@ private struct CompanyPage: View {
         DeskValidation.phoneError(phone)
     }
 
+    private var validationReason: String? {
+        if let emailError { return emailError }
+        if let phoneError { return phoneError }
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return deskLocalized("Впишите название компании")
+        }
+        return nil
+    }
+
     private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && emailError == nil
-            && phoneError == nil
+        validationReason == nil
     }
 
     /// Изменение любого поля формы взводит автосохранение.
     private var draftKey: [String] {
         [name, kind.rawValue, email, phone, note]
+    }
+
+    private var storedDraftKey: [String]? {
+        guard let stored = model.company(company.id) else { return nil }
+        return [
+            stored.name,
+            stored.kind.rawValue,
+            stored.email ?? "",
+            stored.phone ?? "",
+            stored.note ?? "",
+        ]
+    }
+
+    private var needsSave: Bool {
+        canSave && storedDraftKey != draftKey
     }
 
     var body: some View {
@@ -332,6 +426,12 @@ private struct CompanyPage: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                DeskAutosaveFeedback(
+                    state: autosave.state,
+                    canUndo: autosave.canUndo,
+                    identifier: "company-page",
+                    onUndo: { undo() }
+                )
                 Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("company-page-close")
@@ -407,24 +507,66 @@ private struct CompanyPage: View {
         .padding(16)
         .frame(minWidth: 560, minHeight: 560, alignment: .topLeading)
         .accessibilityIdentifier("company-page-\(company.id)")
-        .onChange(of: draftKey) { _ in
-            autosave.schedule(check: { canSave }, write: { saveNow() })
+        .onChange(of: draftKey) { _ in schedule() }
+        .onDisappear {
+            _ = flush()
+            autosave.clearUndo()
         }
-        .onDisappear { flush() }
     }
 
-    private func saveNow() {
-        guard canSave else { return }
+    private func schedule() {
+        autosave.schedule(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveNow() }
+        )
+    }
+
+    private func saveNow() -> DeskAutosaveOutcome {
+        guard validationReason == nil else { return .failed(validationReason ?? "") }
+        guard let previous = model.company(company.id) else { return .saved() }
         model.updateCompany(company.id, name: name, kind: kind, email: email, phone: phone, note: note)
+        guard let after = model.company(company.id) else { return .saved() }
+        guard after != previous else { return .saved() }
+        let snapshot = DeskAutosaveSnapshot(before: previous, after: after)
+        return .saved(undo: {
+            let restored = snapshot.undo(current: model.company(company.id)) { saved in
+                model.updateCompany(
+                    saved.id,
+                    name: saved.name,
+                    kind: saved.kind,
+                    email: saved.email,
+                    phone: saved.phone,
+                    note: saved.note
+                )
+            }
+            if restored { apply(previous) }
+            return restored
+        })
     }
 
-    private func flush() {
-        autosave.flush(check: { canSave }, write: { saveNow() })
+    private func apply(_ company: Company) {
+        name = company.name
+        kind = company.kind
+        email = company.email ?? ""
+        phone = company.phone ?? ""
+        note = company.note ?? ""
+    }
+
+    private func undo() {
+        autosave.undo(failureReason: deskLocalized("Не удалось отменить."))
+    }
+
+    private func flush() -> Bool {
+        autosave.flush(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveNow() }
+        )
     }
 
     private func close() {
-        flush()
-        dismiss()
+        if flush() { dismiss() }
     }
 
     private func uploadAvatar() {

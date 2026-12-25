@@ -6,7 +6,7 @@ struct AnalyticsReportEditor: View {
     @ObservedObject var model: DeskModel
     @Environment(\.dismiss) private var dismiss
     @DeskState private var draft: AnalyticsReportDraft
-    @DeskState private var autosave = DeskAutosave()
+    @StateObject private var autosave = DeskAutosave()
 
     init(model: DeskModel, report: AnalyticsReport) {
         self.model = model
@@ -38,8 +38,14 @@ struct AnalyticsReportEditor: View {
         }
     }
 
+    private var validationReason: String? {
+        if trimmedTitle.isEmpty { return deskLocalized("Впишите название.") }
+        if !conditionsAreValid { return deskLocalized("Заполните условия.") }
+        return nil
+    }
+
     private var canSave: Bool {
-        !trimmedTitle.isEmpty && conditionsAreValid
+        validationReason == nil
     }
 
     private var nextReport: AnalyticsReport {
@@ -78,6 +84,12 @@ struct AnalyticsReportEditor: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("analytics-editor-rows")
                 Spacer(minLength: 8)
+                DeskAutosaveFeedback(
+                    state: autosave.state,
+                    canUndo: autosave.canUndo,
+                    identifier: "analytics-editor",
+                    onUndo: { undo() }
+                )
                 Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("analytics-editor-close")
@@ -87,10 +99,11 @@ struct AnalyticsReportEditor: View {
         }
         .frame(width: 520, height: 600)
         .accessibilityIdentifier("analytics-editor")
-        .onChange(of: draft) { _ in
-            autosave.schedule(check: { needsSave }, write: { saveNow() })
+        .onChange(of: draft) { _ in schedule() }
+        .onDisappear {
+            _ = flush()
+            autosave.clearUndo()
         }
-        .onDisappear { flush() }
     }
 
     // MARK: - Данные
@@ -458,17 +471,46 @@ struct AnalyticsReportEditor: View {
 
     // MARK: - Сохранение
 
-    private func saveNow() {
-        guard canSave else { return }
-        model.updateAnalyticsReport(nextReport)
+    private func schedule() {
+        autosave.schedule(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveNow() }
+        )
     }
 
-    private func flush() {
-        autosave.flush(check: { needsSave }, write: { saveNow() })
+    private func saveNow() -> DeskAutosaveOutcome {
+        guard validationReason == nil else { return .failed(validationReason ?? "") }
+        let next = nextReport
+        guard let previous = model.analyticsReport(next.id) else { return .saved() }
+        model.updateAnalyticsReport(next)
+        let snapshot = DeskAutosaveSnapshot(
+            before: previous,
+            after: next,
+            equals: { $0.sameContent(as: $1) }
+        )
+        return .saved(undo: {
+            let restored = snapshot.undo(current: model.analyticsReport(next.id)) { report in
+                model.updateAnalyticsReport(report)
+            }
+            if restored { draft = AnalyticsReportDraft(report: previous) }
+            return restored
+        })
+    }
+
+    private func undo() {
+        autosave.undo(failureReason: deskLocalized("Не удалось отменить."))
+    }
+
+    private func flush() -> Bool {
+        autosave.flush(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveNow() }
+        )
     }
 
     private func close() {
-        flush()
-        dismiss()
+        if flush() { dismiss() }
     }
 }

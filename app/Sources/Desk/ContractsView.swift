@@ -114,7 +114,7 @@ struct ContractPage: View {
     @DeskState private var newDocumentTitle = ""
     @DeskState private var newEpicTitle = ""
     @DeskState private var artifactsTarget = ""
-    @DeskState private var autosave = DeskAutosave()
+    @StateObject private var autosave = DeskAutosave()
 
     init(model: DeskModel, node: ContractNode, initialArtifactsTarget: String = "") {
         self.model = model
@@ -132,9 +132,16 @@ struct ContractPage: View {
         title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var validationReason: String? {
+        if trimmedTitle.isEmpty { return deskLocalized("Впишите название проекта") }
+        if model.cleanedProjectParticipants(participants).count != participants.count {
+            return deskLocalized("Выберите участников проекта.")
+        }
+        return nil
+    }
+
     private var canSave: Bool {
-        !trimmedTitle.isEmpty
-            && model.cleanedProjectParticipants(participants).count == participants.count
+        validationReason == nil
     }
 
     private var needsSave: Bool {
@@ -162,6 +169,12 @@ struct ContractPage: View {
                     .padding(.vertical, 3)
                     .background(.quaternary, in: Capsule())
                 Spacer(minLength: 8)
+                DeskAutosaveFeedback(
+                    state: autosave.state,
+                    canUndo: autosave.canUndo,
+                    identifier: "contract-page",
+                    onUndo: { undo() }
+                )
                 Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("contract-page-close")
@@ -188,27 +201,54 @@ struct ContractPage: View {
         .padding(16)
         .frame(minWidth: 620, minHeight: 620, alignment: .topLeading)
         .accessibilityIdentifier("contract-page-\(node.id)")
-        .onChange(of: title) { _ in
-            autosave.schedule(check: { needsSave }, write: { saveNow() })
+        .onChange(of: title) { _ in schedule() }
+        .onChange(of: participants) { _ in schedule() }
+        .onDisappear {
+            _ = flush()
+            autosave.clearUndo()
         }
-        .onChange(of: participants) { _ in
-            autosave.schedule(check: { needsSave }, write: { saveNow() })
-        }
-        .onDisappear { flush() }
     }
 
-    private func saveNow() {
-        guard canSave else { return }
-        model.updateContract(current.id, title: trimmedTitle, participants: participants)
+    private func schedule() {
+        autosave.schedule(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveNow() }
+        )
     }
 
-    private func flush() {
-        autosave.flush(check: { needsSave }, write: { saveNow() })
+    private func saveNow() -> DeskAutosaveOutcome {
+        guard validationReason == nil else { return .failed(validationReason ?? "") }
+        let previous = current
+        guard model.updateContract(current.id, title: trimmedTitle, participants: participants),
+              let after = model.contractCard(current.id) else { return .saved() }
+        let snapshot = DeskAutosaveSnapshot(before: previous, after: after)
+        return .saved(undo: {
+            let restored = snapshot.undo(current: model.contractCard(current.id)) { node in
+                model.updateContract(node.id, title: node.title, participants: node.participants)
+            }
+            if restored {
+                title = previous.title
+                participants = previous.participants
+            }
+            return restored
+        })
+    }
+
+    private func undo() {
+        autosave.undo(failureReason: deskLocalized("Не удалось отменить."))
+    }
+
+    private func flush() -> Bool {
+        autosave.flush(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveNow() }
+        )
     }
 
     private func close() {
-        flush()
-        dismiss()
+        if flush() { dismiss() }
     }
 
     /// Все вложенные узлы договора (документы, эпики и их потомки) для выбора цели секции «Артефакты».

@@ -245,7 +245,7 @@ struct AnalyticsDashboardEditor: View {
     var dashboard: AnalyticsDashboard
     @Environment(\.dismiss) private var dismiss
     @DeskState private var title: String
-    @DeskState private var autosave = DeskAutosave()
+    @StateObject private var autosave = DeskAutosave()
 
     init(model: DeskModel, dashboard: AnalyticsDashboard) {
         self.model = model
@@ -257,8 +257,12 @@ struct AnalyticsDashboardEditor: View {
         title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var validationReason: String? {
+        trimmed.isEmpty ? deskLocalized("Впишите название.") : nil
+    }
+
     private var needsSave: Bool {
-        guard !trimmed.isEmpty else { return false }
+        guard validationReason == nil else { return false }
         return model.analyticsDashboard(dashboard.id)?.title != trimmed
     }
 
@@ -270,6 +274,12 @@ struct AnalyticsDashboardEditor: View {
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 Spacer(minLength: 8)
+                DeskAutosaveFeedback(
+                    state: autosave.state,
+                    canUndo: autosave.canUndo,
+                    identifier: "analytics-dashboard",
+                    onUndo: { undo() }
+                )
                 Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("analytics-dashboard-close")
@@ -278,26 +288,51 @@ struct AnalyticsDashboardEditor: View {
         .padding(16)
         .frame(width: 380, height: 150)
         .accessibilityIdentifier("analytics-dashboard-editor")
-        .onChange(of: title) { _ in
-            autosave.schedule(check: { needsSave }, write: { saveNow() })
+        .onChange(of: title) { _ in schedule() }
+        .onDisappear {
+            _ = flush()
+            autosave.clearUndo()
         }
-        .onDisappear { flush() }
     }
 
-    private func saveNow() {
-        guard !trimmed.isEmpty else { return }
-        var next = model.analyticsDashboard(dashboard.id) ?? dashboard
+    private func schedule() {
+        autosave.schedule(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveNow() }
+        )
+    }
+
+    private func saveNow() -> DeskAutosaveOutcome {
+        guard validationReason == nil else { return .failed(validationReason ?? "") }
+        guard let previous = model.analyticsDashboard(dashboard.id) else { return .saved() }
+        var next = previous
         next.title = trimmed
         model.updateAnalyticsDashboard(next)
+        let snapshot = DeskAutosaveSnapshot(before: previous, after: next)
+        return .saved(undo: {
+            let restored = snapshot.undo(current: model.analyticsDashboard(dashboard.id)) { saved in
+                model.updateAnalyticsDashboard(saved)
+            }
+            if restored { title = previous.title }
+            return restored
+        })
     }
 
-    private func flush() {
-        autosave.flush(check: { needsSave }, write: { saveNow() })
+    private func undo() {
+        autosave.undo(failureReason: deskLocalized("Не удалось отменить."))
+    }
+
+    private func flush() -> Bool {
+        autosave.flush(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { saveNow() }
+        )
     }
 
     private func close() {
-        flush()
-        dismiss()
+        if flush() { dismiss() }
     }
 }
 
