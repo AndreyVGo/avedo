@@ -57,6 +57,33 @@ struct NoteEditSafetyTests {
         }
     }
 
+    @Test func titleHeadingDoesNotProtectPlainNote() {
+        #expect(
+            NoteEditSafety.classify(
+                html: "<h1>План</h1>\n<div>Текст</div>",
+                attachments: 0, protected: false, title: "План"
+            ) == .editable
+        )
+        #expect(
+            NoteEditSafety.classify(
+                html: "<h1>План</h1>\n<div><b>Текст</b></div>",
+                attachments: 0, protected: false, title: "План"
+            ) == .protected(.formatting)
+        )
+        #expect(
+            NoteEditSafety.classify(
+                html: "<h1>Другой заголовок</h1>\n<div>Текст</div>",
+                attachments: 0, protected: false, title: "План"
+            ) == .protected(.formatting)
+        )
+        #expect(
+            NoteEditSafety.classify(
+                html: "<div>Текст</div>\n<h1>План</h1>",
+                attachments: 0, protected: false, title: "План"
+            ) == .protected(.formatting)
+        )
+    }
+
     @Test func refusalTextsAreSpecific() {
         #expect(NoteEditSafety.editable.refusalText == nil)
         #expect(NoteEditSafety.locked.refusalText?.contains("парол") == true)

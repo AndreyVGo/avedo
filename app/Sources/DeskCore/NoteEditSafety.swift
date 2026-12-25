@@ -66,14 +66,46 @@ public enum NoteEditSafety: Equatable, Sendable {
         } else {
             html = body?.html
         }
-        return classify(html: html, attachments: attachments, protected: protected)
+        let title = body?.title ?? summary?.title ?? entry?.title ?? ""
+        return classify(html: html, attachments: attachments, protected: protected, title: title)
     }
 
-    public static func classify(html: String?, attachments: Int, protected: Bool) -> NoteEditSafety {
+    public static func classify(
+        html: String?,
+        attachments: Int,
+        protected: Bool,
+        title: String = ""
+    ) -> NoteEditSafety {
         if protected { return .locked }
         if attachments > 0 { return .protected(.attachments) }
         guard let html else { return .unknown }
-        return containsFormatting(html) ? .protected(.formatting) : .editable
+        let bodyHTML = strippingTitleHeading(html, title: title) ?? html
+        return containsFormatting(bodyHTML) ? .protected(.formatting) : .editable
+    }
+
+    /// Apple Notes хранит заголовок обычной заметки первой строкой `<h1>…</h1>`.
+    /// Снимаем его только если это действительно первая строка и она совпадает
+    /// с заголовком; заголовок в теле заметки и любые другие h1 остаются
+    /// форматированием и защищают заметку от плоской перезаписи.
+    private static func strippingTitleHeading(_ html: String, title: String) -> String? {
+        let trimmed = html.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = "<h1>"
+        guard trimmed.hasPrefix(prefix),
+              let close = trimmed.range(of: "</h1>") else { return nil }
+        let content = String(trimmed[trimmed.index(trimmed.startIndex, offsetBy: prefix.count)..<close.lowerBound])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let expected = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !expected.isEmpty, decodeEntities(content) == expected else { return nil }
+        return String(trimmed[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func decodeEntities(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&amp;", with: "&")
     }
 
     /// Есть ли в HTML разметка сверх простого текста.
