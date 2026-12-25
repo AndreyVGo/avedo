@@ -1,185 +1,187 @@
 # Avedo
 
-Нативное приложение для macOS, которое собирает работу в одном окне: ежедневные задачи и планы, проекты с участниками, компании и контакты, заметки, почта, календарь, напоминания, смысловой поиск, настраиваемая аналитика (отчёты, диаграммы и дашборды) и артефакты Finder. Приложение локальное: данные лежат файлами на этом Mac, собственного облака и внешней базы данных нет.
+English | [Русский](README.ru.md)
 
-Текущая версия — **0.4.1** (macOS 13 Ventura или новее, Apple Silicon). История изменений — в [CHANGELOG.md](CHANGELOG.md), готовый образ — в [Releases](https://github.com/AndreyVGo/avedo/releases).
+A native macOS app that brings your work into one window: daily tasks and plans, projects with participants, companies and contacts, notes, mail, calendar, reminders, semantic search, customizable analytics (reports, charts, and dashboards), and Finder artifacts. The app is local: data lives in files on this Mac, with no proprietary cloud or external database.
 
-## Возможности
+Current version — **0.4.1** (macOS 13 Ventura or later, Apple Silicon). See [CHANGELOG.md](CHANGELOG.md) for the history and [Releases](https://github.com/AndreyVGo/avedo/releases) for the ready-made installer.
 
-- **Сегодня** — сводка на день: ближайшие дела, письма и события в одном экране.
-- **Задачи** — доска, матрица и дерево («Депо») показывают один список карточек задач: дерево строится по родителю задачи (`parent:`), подзадачи создаются в дереве, а удаление задачи оставляет её подзадачи в корне. Есть ветки, комментарии, ссылки на письма, заметки и артефакты, закрытые задачи и история изменений с отменой.
-- **Разобрать** — новые задачи, пришедшие из списка «Avedo» в «Напоминаниях», ждут разбора: строку можно сделать подзадачей выбранной задачи или оставить в корне, после чего она уходит из списка. Счётчик ждущих разбора виден у раздела в боковом меню; пустой раздел говорит «Новых задач нет» и объясняет, откуда они появятся.
-- **Проекты** — иерархия проектов (договоров), доп. соглашений, приложений, эпиков и работ; у проектов и их узлов есть секция артефактов. У проекта есть участники с ролями; компания контакта добавляется автоматически, удаление можно отменить, а список проектов показывает колонку «Участники».
-- **Компании** — справочник заказчиков, подрядчиков и вендоров, связанный с контактами и проектами; поиск и создание компании прямо при выборе.
-- **Контакты** — люди синхронизируются с приложением «Контакты»: имя, почта, телефон и поле «Организация»; организация находит или создаёт компанию в справочнике, а выбранная в Avedo компания записывается в контакт. Типы: Личный, Сотрудник, Подрядчик, Вендор, Заказчик, Другое. При удалении человека удаляется связанный контакт. Если адресная книга Apple «Контактов» пуста при непустом маппинге, синхронизация останавливается с ошибкой и не пересоздаёт контакты массово. Справочники компаний, контактов и проектов отдаются страницами с поиском и догрузкой.
-- **Статистика** — список сохранённых отчётов и таблица по колонкам отчёта: источник данных, условия «поле / оператор / значение» с «И» и «ИЛИ», выбор и порядок колонок, сортировка по клику на заголовок. Отчёты можно создавать, изменять, дублировать и удалять; они сохраняются в `analytics.json` и восстанавливаются после перезапуска. Под таблицей — диаграммы этого отчёта: KPI, полосы, колонки, линия, круг, воронка и таблица, с группировкой только по колонкам отчёта, значением (количество, уникальные, сумма, среднее, минимум, максимум, доля), сортировкой и лимитом топ-N. Диаграмма данных не хранит: она обновляется вместе с отчётом, а удалённый отчёт или поле показывает «Нет отчёта.» или «Нет поля.». Режим «Дашборды» собирает несколько дашбордов из виджетов: виджет — таблица отчёта или диаграмма, ширина на половину или во всю ширину, высота от маленькой до большой и порядок в сетке. Дашборды можно создавать, переименовывать, дублировать и удалять; `Править` включает размеры, порядок и действия с виджетом. Виджет данных не хранит и обновляется вместе с отчётом или диаграммой. Источники — задачи, проекты, компании, люди, артефакты, загруженные дни календаря, снимок напоминаний и локальные индексы почты и заметок; у напоминаний доступен срок, у писем — снимок «прочитано»/«помечено» и число вложений, а неизвестные значения остаются пустыми.
-- **Календарь** — календари и события из системного приложения «Календарь» через EventKit: отдельные состояния «нет доступа», «нет календарей» и ошибка с причиной, сохранение последнего показанного дня, сводка и кнопки проверки в настройках.
-- **Почта** — ящики и письма из системного приложения «Почта»: фоновый запуск Mail.app, точные причины ошибок вместо общего «не подключено», сохранение показанных писем при сбое, поиск по локальному индексу и по всем ящикам, создание исходящего письма, привязка переписок к задачам. В «Настройки → Интеграции» — статус, сводка, проверка и переключатель локальной индексации.
-- **Заметки** — заметки из системного приложения «Заметки»: чтение из всех папок, правка, папки, вложения (показывается число и список имён), поиск по локальному индексу. Папка «Avedo» создаётся при создании заметки; в «Настройки → Интеграции» есть короткая справка и кнопка «Открыть Заметки».
-- **Смысловой поиск** — индекс заметок, писем и задач: гибридный поиск, переход к найденной задаче, заметке или письму. Индекс строится по кнопке, а затем обновляется в фоне по мере изменений.
-- **Напоминания** — задачи синхронизируются со списком «Avedo» в приложении «Напоминания» и показывают изменения из него; новые напоминания приходят в раздел «Разобрать». При создании список выбирает iCloud, если в нём есть напоминания, иначе локальный источник; в «Настройки → Интеграции» видно список «Avedo» и предупреждение, что локальный список не попадёт на телефон.
-- **Артефакты Finder** — ссылки на файлы и папки в окне задачи и у проектов: поиск по имени через Spotlight, а если индекс ещё не обновился — резервный поиск по имени в «Документах», «Загрузках» и на «Рабочем столе»; выбор в Finder, «Взять из Finder» (пустое выделение или отсутствие окна объясняется сообщением, Finder не запускается), перетаскивание из Finder, открытие, показ в Finder, «Найти заново» для пропавшего файла. Сами файлы не копируются в приложение и не читаются для индексации.
-- **Язык интерфейса** — русский и английский, переключатель в настройках.
-- **Автообновление** — Sparkle тихо проверяет ленту раз в 24 часа и сам скачивает новую версию. При включённом автообновлении готовая версия ставится при выходе из Avedo — без окон, кнопки в шапке и перезапуска посреди работы; после следующего запуска один раз показывается окно «Что изменилось». С выключенным автообновлением проверка и установка — только вручную, по кнопкам.
+## Features
 
-Оформление окна только системное: элементы SwiftUI и AppKit, тема берётся у macOS. Разделы открываются из бокового меню и меню «Раздел», у окна есть горячие клавиши.
+- **Today** — a daily overview: upcoming items, mail, and events on one screen.
+- **Tasks** — board, matrix, and tree views show the same list of task cards: the tree is built from each task's parent (`parent:`), subtasks are created in the tree, and deleting a task leaves its subtasks at the root. Branches, comments, links to mail, notes, and artifacts, closed tasks, and change history with undo are supported.
+- **Triage** — new tasks arriving from the "Avedo" list in Reminders wait for triage: each row can become a subtask of the selected task or stay at the root, after which it leaves the list. A counter of items awaiting triage is shown next to the section in the sidebar; an empty section says "No new tasks" and explains where they come from.
+- **Projects** — a hierarchy of projects (contracts), amendments, appendices, epics, and work items; projects and their nodes have an artifacts section. A project has participants with roles; a contact's company is added automatically, deletion can be undone, and the projects list shows a "Participants" column.
+- **Companies** — a directory of customers, contractors, and vendors linked to contacts and projects; search for and create a company directly while selecting one.
+- **Contacts** — people sync with the Contacts app: name, email, phone, and the "Organization" field; the organization finds or creates a company in the directory, and a company selected in Avedo is written to the contact. Types: Personal, Employee, Contractor, Vendor, Customer, Other. Deleting a person deletes the linked contact. If the Apple Contacts address book is empty while the mapping is not, sync stops with an error and does not recreate contacts en masse. Company, contact, and project directories are returned in pages with search and load-more.
+- **Statistics** — a list of saved reports and a table based on the report's columns: data source, "field / operator / value" conditions with AND/OR, column selection and order, and sorting by clicking a header. Reports can be created, edited, duplicated, and deleted; they are stored in `analytics.json` and restored after a restart. Below the table are the report's charts: KPI, bars, columns, line, pie, funnel, and table, grouped only by report columns, with a value (count, unique, sum, average, minimum, maximum, share), sorting, and a top-N limit. A chart stores no data: it updates with the report, and a deleted report or field shows "No report." or "No field.". Dashboards mode builds multiple dashboards from widgets: a widget is a report table or chart, half or full width, with a height from small to large and an order in the grid. Dashboards can be created, renamed, duplicated, and deleted; Edit enables sizes, order, and widget actions. A widget stores no data and updates with its report or chart. Sources include tasks, projects, companies, people, artifacts, loaded calendar days, a reminders snapshot, and local mail and notes indexes; reminders expose a due date, mail exposes a read/flagged snapshot and attachment count, and unknown values stay empty.
+- **Calendar** — calendars and events from the system Calendar app via EventKit: separate states for "no access", "no calendars", and an error with a reason, saving the last shown day, a summary, and test buttons in Settings.
+- **Mail** — mailboxes and messages from the system Mail app: launches Mail.app in the background, gives exact error reasons instead of a generic "not connected", preserves shown messages on failure, searches the local index and all mailboxes, composes outgoing mail, and links threads to tasks. Settings → Integrations shows status, summary, a test button, and a local indexing toggle.
+- **Notes** — notes from the system Notes app: reads all folders, edits, folders, attachments (shows a count and a list of names), and searches the local index. The "Avedo" folder is created when creating a note; Settings → Integrations has a short guide and an "Open Notes" button.
+- **Semantic search** — an index of notes, mail, and tasks: hybrid search and navigation to a found task, note, or message. The index is built by a button and then updated in the background as changes occur.
+- **Reminders** — tasks sync with the "Avedo" list in the Reminders app and show changes from it; new reminders arrive in Triage. When creating the list, Avedo chooses iCloud if it contains reminders, otherwise the local source; Settings → Integrations shows the "Avedo" list and a warning that the local list will not reach the phone.
+- **Finder artifacts** — links to files and folders in the task window and on projects: search by name via Spotlight, and if the index has not updated yet, a fallback name search in Documents, Downloads, and Desktop; choosing in Finder, "Take from Finder" (an empty selection or missing window is explained in a message, and Finder is not launched), dragging from Finder, opening, revealing in Finder, and "Locate again" for a missing file. Files themselves are not copied into the app or read for indexing.
+- **Interface language** — Russian and English, with a switch in Settings.
+- **Automatic updates** — Sparkle quietly checks the feed every 24 hours and downloads the new version itself. With automatic updates on, a ready version is installed when quitting Avedo — with no windows, header button, or mid-work restart; the next launch shows the "What's New" window once. With automatic updates off, checking and installation are manual only, via buttons.
 
-## Требования
+The window uses only system styling: SwiftUI and AppKit components, with the macOS theme. Sections open from the sidebar and the Section menu, and the window has keyboard shortcuts.
 
-- macOS 13 Ventura или новее.
-- Command Line Tools (`xcode-select --install`) — Xcode не нужен: приложение собирается через `swift build`, а `@State` заменён совместимой обёрткой `DeskState`, чтобы не зависеть от макросов SwiftUI из Xcode.
-- Swift 5.9 / SwiftPM (входит в Command Line Tools на Ventura и новее).
-- Для запуска тестов (`swift test`) нужен Xcode 16+ из-за Swift Testing; для сборки и запуска приложения Xcode не требуется.
+## Requirements
 
-## Сборка и установка
+- macOS 13 Ventura or later.
+- Command Line Tools (`xcode-select --install`) — Xcode is not required: the app builds with `swift build`, and `@State` is replaced by the compatible `DeskState` wrapper to avoid depending on SwiftUI macros from Xcode.
+- Swift 5.9 / SwiftPM (included in Command Line Tools on Ventura and later).
+- Running tests (`swift test`) requires Xcode 16+ because of Swift Testing; Xcode is not required to build and run the app.
 
-### Готовый образ
+## Build and install
 
-Скачайте `Avedo-0.4.1-macOS-arm64.dmg` из раздела Releases, откройте его и перетащите `Avedo.app` на ярлык «Программы».
-При первом запуске из-за подписи без Developer ID macOS попросит подтверждение: правой кнопкой по `Avedo.app` в «Программах» → «Открыть».
-Нужна только Apple Silicon (M1 и новее), arm64.
+### Ready-made image
 
-### Из исходников
+Download `Avedo-0.4.1-macOS-arm64.dmg` from Releases, open it, and drag `Avedo.app` onto the Applications shortcut.
+On first launch, because the signature is not a Developer ID, macOS will ask for confirmation: right-click `Avedo.app` in Applications → Open.
+Apple Silicon only (M1 and later), arm64.
 
-Из корня репозитория:
+### From source
+
+From the repository root:
 
 ```sh
-# Собрать пакет Avedo.app в app/.build/Avedo.app (подпись ad-hoc)
+# Build the Avedo.app bundle in app/.build/Avedo.app (ad-hoc signature)
 app/scripts/package-avedo.sh
 
-# Собрать DMG с ярлыком «Программы» в ../avedo-release
+# Build a DMG with an Applications shortcut in ../avedo-release
 app/scripts/package-dmg.sh
 
-# Собрать выпуск: пакет, ZIP, DMG, SHA256SUMS и appcast.xml
+# Build a release: bundle, ZIP, DMG, SHA256SUMS, and appcast.xml
 AVEDO_SIGN_IDENTITY="Avedo Local Signer" AVEDO_RELEASE=1 app/scripts/release-avedo.sh
 
-# Собрать и установить в /Applications, записать путь хранилища
+# Build and install into /Applications, record the store path
 app/scripts/install-avedo.sh
 
-# Собрать и открыть окно (без установки)
+# Build and open the window (without installing)
 app/scripts/open-avedo.sh
 ```
 
-Переменные окружения скриптов:
+Script environment variables:
 
-- `AVEDO_INSTALL_DIR` — куда установить `Avedo.app` (по умолчанию `/Applications`).
-- `AVEDO_STORE_DIR` — каталог данных для установки и открытия (по умолчанию `~/Library/Application Support/Avedo/Store`). Если задан, установка не перезаписывает указатель `store-path`.
-- `AVEDO_SIGN_IDENTITY` и `AVEDO_SIGN_KEYCHAIN` — свой сертификат подписи и keychain. Без них пакет подписывается ad-hoc.
-- `AVEDO_RELEASE=1` — сборка для выпуска: без `AVEDO_SIGN_IDENTITY` скрипт останавливается, ad-hoc подпись не допускается.
-- `AVEDO_VERSION` и `AVEDO_BUILD` — версия и номер сборки только для проверочной сборки; в `Info.plist`, `CHANGELOG.md` и README версия меняется при выпуске.
-- `AVEDO_RELEASE_DIR`, `AVEDO_VERSION`, `AVEDO_ARCH` — каталог и имя версии/архитектуры для `package-dmg.sh` (по умолчанию `~/Projects/30-Tooling/avedo-release`, версия из `Info.plist`, `arm64`).
-- `AVEDO_SKIP_PACKAGE=1` — не пересобирать пакет в `package-dmg.sh`, если он уже собран (так делает `release-avedo.sh`).
+- `AVEDO_INSTALL_DIR` — where to install `Avedo.app` (default `/Applications`).
+- `AVEDO_STORE_DIR` — data directory for installing and opening (default `~/Library/Application Support/Avedo/Store`). When set, installation does not overwrite the `store-path` pointer.
+- `AVEDO_SIGN_IDENTITY` and `AVEDO_SIGN_KEYCHAIN` — a custom signing certificate and keychain. Without them, the bundle is signed ad-hoc.
+- `AVEDO_RELEASE=1` — release build: without `AVEDO_SIGN_IDENTITY`, the script stops; an ad-hoc signature is not allowed.
+- `AVEDO_VERSION` and `AVEDO_BUILD` — version and build number for test builds only; `Info.plist`, `CHANGELOG.md`, and README versions change at release time.
+- `AVEDO_RELEASE_DIR`, `AVEDO_VERSION`, `AVEDO_ARCH` — directory and version/architecture name for `package-dmg.sh` (default `~/Projects/30-Tooling/avedo-release`, version from `Info.plist`, `arm64`).
+- `AVEDO_SKIP_PACKAGE=1` — do not rebuild the bundle in `package-dmg.sh` if it is already built (this is what `release-avedo.sh` does).
 
-`install-avedo.sh` не открывает окно сам. Готовый пакет можно запустить из «Программ»: сборка при этом не выполняется.
+`install-avedo.sh` does not open the window itself. A ready bundle can be launched from Applications; no build is performed in that case.
 
-### Подпись релиза
+### Release signing
 
-Пакет из `package-avedo.sh` подписывается ad-hoc, и это годится только для разработки: ad-hoc подпись опирается на cdhash, а cdhash меняется на каждом билде, поэтому macOS считает обновлённое приложение новым и сбрасывает выданные доступы.
+The bundle built by `package-avedo.sh` is signed ad-hoc, and that is only suitable for development: an ad-hoc signature relies on the cdhash, and the cdhash changes on every build, so macOS treats the updated app as new and resets granted permissions.
 
-Для выпуска нужен один долгоживущий сертификат в связке ключей: он даёт одинаковый designated requirement (DR) во всех сборках, и доступы сохраняются при обновлении. Сейчас это свой сертификат, позже — Developer ID.
+A release needs one long-lived certificate in the keychain: it produces the same designated requirement (DR) across all builds, and permissions survive updates. Currently this is a custom certificate; later it should be a Developer ID.
 
 ```sh
-# сборка для выпуска: без подписи скрипт остановится
+# release build: without a signature, the script stops
 AVEDO_RELEASE=1 AVEDO_SIGN_IDENTITY="Avedo Release" app/scripts/package-avedo.sh
 
-# проверка подписи и DR нового пакета
+# verify the signature and DR of the new bundle
 app/scripts/check-avedo-requirement.sh app/.build/Avedo.app
 
-# сравнение DR с уже установленным приложением
+# compare the DR with the already installed app
 app/scripts/check-avedo-requirement.sh --expect /Applications/Avedo.app app/.build/Avedo.app
 ```
 
-`package-avedo.sh` печатает DR каждой сборки строкой `DR: ...`. Установщик обновляет приложение только тогда, когда DR нового пакета совпадает с DR установленного; ad-hoc подпись и DR по cdhash проверка считает ошибкой.
+`package-avedo.sh` prints each build's DR as a `DR: ...` line. The installer updates the app only when the new bundle's DR matches the installed one; an ad-hoc signature and a cdhash-based DR are treated as an error by the check.
 
-### Автообновление Sparkle
+### Sparkle automatic updates
 
-Avedo обновляется через Sparkle 2.11. `Sparkle.framework` встраивается в пакет при сборке, проверка идёт по `SUFeedURL` = `https://github.com/AndreyVGo/avedo/releases/latest/download/appcast.xml`, а архив обновления подписан ключом EdDSA из `SUPublicEDKey` в `Info.plist`.
+Avedo updates via Sparkle 2.11. `Sparkle.framework` is embedded in the bundle at build time; checking uses `SUFeedURL` = `https://github.com/AndreyVGo/avedo/releases/latest/download/appcast.xml`, and the update archive is signed with the EdDSA key from `SUPublicEDKey` in `Info.plist`.
 
-- Проверка идёт раз в 24 часа при запуске и возврате в окно, а также по пункту меню **Avedo → Проверить обновления…**.
-- Тумблер «Автообновление» включён по умолчанию. С ним Sparkle тихо проверяет ленту, сам скачивает архив и готовит установку; готовая версия ставится при выходе из Avedo штатным установщиком Sparkle, без модальных окон, кнопки в шапке и перезапуска посреди работы. В «Настройки → О Avedo» виден спокойный статус «Обновление X готово · установится при выходе».
-- С выключенным автообновлением фоновая проверка не запускается: владелец проверяет обновление сам и ставит его кнопкой «Обновить» в шапке или «Обновить и перезапустить» в настройках. В ручном режиме Avedo скачивает архив сам и хранит его в `~/Library/Application Support/Avedo/updates` между запусками; при нажатии кнопки установки Sparkle получает его короткой локальной лентой, проверяет EdDSA-подпись и ставит без повторной загрузки из сети.
-- После первого запуска новой сборки один раз показывается окно «Что изменилось» с заметками из appcast на языке интерфейса. Заметки сохраняются до установки в `~/Library/Application Support/Avedo/updates/pending-release-notes.json` вместе с номером сборки, отметка «версия/сборка» — в настройках. Пока запущена другая сборка (в том числе после выхода до установки), окно не открывается, а установленная сборка при запуске убирает из `updates/` свой архив и заметки.
-- Проверка отключается для `--render-dir` и при `AVEDO_UPDATE_DISABLED=1`.
+- Checking runs every 24 hours on launch and on returning to the window, and also via **Avedo → Check for Updates…**.
+- The "Automatic Updates" toggle is on by default. With it, Sparkle quietly checks the feed, downloads the archive itself, and prepares the installation; a ready version is installed when quitting Avedo by Sparkle's standard installer, with no modal windows, header button, or mid-work restart. Settings → About Avedo shows a calm status: "Update X is ready · will install on quit".
+- With automatic updates off, no background check runs: you check manually and install with the "Update" button in the header or "Update and Relaunch" in Settings. In manual mode, Avedo downloads the archive itself and keeps it in `~/Library/Application Support/Avedo/updates` between launches; when the install button is pressed, Sparkle receives it through a short-lived local feed, verifies the EdDSA signature, and installs it without downloading from the network again.
+- After the first launch of a new build, the "What's New" window is shown once with the appcast notes in the interface language. Notes are saved before installation to `~/Library/Application Support/Avedo/updates/pending-release-notes.json` together with the build number, and the "version/build" mark is saved in settings. While a different build is running (including after quitting before installation), the window does not open, and the installed build removes its archive and notes from `updates/` at launch.
+- Checking is disabled for `--render-dir` and with `AVEDO_UPDATE_DISABLED=1`.
 
-Приватный ключ EdDSA лежит вне репозитория в `~/Library/Application Support/Avedo/signing/sparkle-eddsa.key` с правами 0600; публичный ключ записан в `Info.plist`. Потеря приватного ключа означает, что обновить уже установленную копию нельзя, поэтому его надо сохранить отдельно и не класть в git.
+The EdDSA private key lives outside the repository at `~/Library/Application Support/Avedo/signing/sparkle-eddsa.key` with permissions 0600; the public key is written to `Info.plist`. Losing the private key means an already installed copy cannot be updated, so keep it backed up separately and never put it in git.
 
-Выпуск собирается одним скриптом:
+A release is built by one script:
 
 ```sh
 AVEDO_SIGN_IDENTITY="Avedo Local Signer" AVEDO_RELEASE=1 app/scripts/release-avedo.sh
 ```
 
-Скрипт собирает пакет с постоянной подписью, кладёт `Avedo-0.4.1-macOS-arm64.zip` (`ditto -c -k --sequesterRsrc --keepParent`), `Avedo-0.4.1-macOS-arm64.dmg`, `SHA256SUMS` и `appcast.xml` с EdDSA-подписью архива в `../avedo-release`. Заметки о выпуске берутся из `app/Support/ReleaseNotes/<версия>.md` с разделами `### English` и `### Русский`. ZIP, DMG и `appcast.xml` выкладываются в GitHub Release с тегом `v0.4.1` (лента ищет файл `appcast.xml` в последнем релизе).
+The script builds the bundle with a permanent signature and places `Avedo-0.4.1-macOS-arm64.zip` (`ditto -c -k --sequesterRsrc --keepParent`), `Avedo-0.4.1-macOS-arm64.dmg`, `SHA256SUMS`, and an EdDSA-signed `appcast.xml` in `../avedo-release`. Release notes come from `app/Support/ReleaseNotes/<version>.md` with `### English` and `### Русский` sections. The ZIP, DMG, and `appcast.xml` are uploaded to a GitHub Release tagged `v0.4.1` (the feed looks for `appcast.xml` in the latest release).
 
-Переменные выпуска: `AVEDO_SPARKLE_KEY_FILE` — файл ключа EdDSA, `AVEDO_RELEASE_NOTES` — файл заметок, `AVEDO_RELEASE_DIR` — каталог выпуска, `AVEDO_SIGN_KEYCHAIN` — keychain сертификата, `AVEDO_ARCH` — архитектура в именах файлов.
+Release variables: `AVEDO_SPARKLE_KEY_FILE` — the EdDSA key file, `AVEDO_RELEASE_NOTES` — the notes file, `AVEDO_RELEASE_DIR` — the release directory, `AVEDO_SIGN_KEYCHAIN` — the certificate keychain, `AVEDO_ARCH` — the architecture in file names.
 
-Ограничения: выпуск подписан своим сертификатом `Avedo Local Signer`, и `spctl` его отклоняет — для распространения нужны Developer ID и notarization; у сертификата нет team ID, поэтому Sparkle не проверяет XPC-соединения по team ID; установка в `/Applications` на macOS 13+ может запросить подтверждение «Управление приложениями». Выключение тумблера после того, как Sparkle уже подготовил установку при выходе, не отменяет эту установку: отменить её публичным API нельзя, а тумблер действует на следующие проверки.
+Limitations: the release is signed with the custom `Avedo Local Signer` certificate and `spctl` rejects it — distribution requires a Developer ID and notarization; the certificate has no team ID, so Sparkle does not verify XPC connections by team ID; installing into `/Applications` on macOS 13+ may ask for an "App Management" confirmation. Turning the toggle off after Sparkle has already prepared an install-on-quit does not cancel that installation: there is no public API to cancel it, and the toggle affects subsequent checks.
 
-Сборка вручную (Xcode не нужен, достаточно Command Line Tools):
+Manual build (Xcode is not required; Command Line Tools are enough):
 
 ```sh
 cd app
 swift build
 ```
 
-## Где хранятся данные
+## Where data is stored
 
-По умолчанию приложение читает и пишет каталог:
+By default, the app reads and writes the directory:
 
 ```
 ~/Library/Application Support/Avedo/Store
 ```
 
-Внутри — обычные файлы:
+Inside are plain files:
 
-- `settings.json` — раздел, вид задач, раскрытые узлы и настройки;
-- `analytics.json` — сохранённые отчёты, их диаграммы, дашборды, выбранный отчёт и выбранный дашборд;
-- `tree.json` — старое дерево узлов: читается один раз для переноса в задачи и больше не перезаписывается;
-- `people.json`, `companies.json`, `contracts.json` — справочники и договоры;
-- `tasks/*.md` — задачи в Markdown с шапкой;
-- `decisions/*.md` — решения и ответы; группа решения всегда `manage`, а старая группа `money` из прежних версий читается как `manage` и перезаписывается при сохранении.
+- `settings.json` — section, task layout, expanded nodes, and settings;
+- `analytics.json` — saved reports, their charts and dashboards, the selected report and dashboard;
+- `tree.json` — the legacy node tree: read once to migrate into tasks and never written again;
+- `people.json`, `companies.json`, `contracts.json` — directories and contracts;
+- `tasks/*.md` — tasks in Markdown with a header;
+- `decisions/*.md` — decisions and answers; a decision's group is always `manage`, while the legacy `money` group from earlier versions is read as `manage` and rewritten on save.
 
-`analytics.json` пишется атомарно с правами 0600. Битый или отсутствующий файл читается как пустая конфигурация: раздел открывается с пустым списком, а файл создаётся при первом сохранении отчёта, диаграммы или дашборда. Неизвестные ключи файла, отчёта, диаграммы, дашборда и виджета, отчёты неизвестных источников, диаграммы удалённых отчётов и виджеты удалённых отчётов или диаграмм сохраняются без потерь. Диаграммы и дашборды не входят в undo-историю задач и не пишут `settings.json`.
+`analytics.json` is written atomically with 0600 permissions. A corrupt or missing file is read as an empty configuration: the section opens with an empty list, and the file is created on the first save of a report, chart, or dashboard. Unknown keys in the file, report, chart, dashboard, and widget, reports from unknown sources, charts of deleted reports, and widgets of deleted reports or charts are preserved without loss. Charts and dashboards are not part of the task undo history and do not write `settings.json`.
 
-Дерево задач живёт в самих задачах: у карточки в шапке файла есть необязательное поле `parent: <id>`, а задача без него — корень. Новая задача из «Напоминаний» до разбора помечена в шапке файла полем `needsTriage: true`; поле пишется только при пометке, а карточки без него читаются как разобранные. При первом запуске со старым `tree.json` его узлы один раз переносятся в задачи с сохранением вложенности, названий и статуса, признак переноса записывается в `settings.json`, а сам `tree.json` остаётся на диске без изменений. Повторный запуск дублей не создаёт.
+The task tree lives in the tasks themselves: a card's file header has an optional `parent: <id>` field, and a task without it is a root. A new task from Reminders is marked in its file header with `needsTriage: true` before triage; the field is written only on marking, and cards without it are read as triaged. On the first launch with a legacy `tree.json`, its nodes are migrated once into tasks preserving nesting, titles, and status; a migration flag is written to `settings.json`, and `tree.json` itself stays unchanged on disk. Subsequent launches do not create duplicates.
 
-Старый файл `rates.json`, если он остался от прежних версий, больше не читается и не записывается: приложение его не трогает.
+The legacy `rates.json`, if left from earlier versions, is no longer read or written; the app does not touch it.
 
-Путь можно задать явно аргументом запуска `--store <каталог>` или переменной `AVEDO_STORE_DIR` для скриптов. Установленная копия берёт путь из `~/Library/Application Support/Avedo/store-path`, если он записан. При первом запуске без готового хранилища приложение создаёт каталог и минимальный пустой стол, не перезаписывая существующие файлы. Если по пути нет `settings.json`, для явного `--store` создаётся пустой стол; битые файлы не чинятся автоматически — приложение сообщит, что файлы не прочитаны.
+The path can be set explicitly with the launch argument `--store <directory>` or the `AVEDO_STORE_DIR` environment variable for scripts. An installed copy takes the path from `~/Library/Application Support/Avedo/store-path` if it is written. On first launch without an existing store, the app creates the directory and a minimal empty desk without overwriting existing files. If there is no `settings.json` at the path, an explicit `--store` gets an empty desk; corrupt files are not repaired automatically — the app reports that files could not be read.
 
-Локальные индексы и служебные файлы (индекс почты, заметок, карта артефактов, сопоставление напоминаний и контактов) лежат рядом, в `~/Library/Application Support/Avedo`, вне каталога данных и вне репозитория.
+Local indexes and service files (mail index, notes index, artifact map, reminders and contacts mapping) live alongside, in `~/Library/Application Support/Avedo`, outside the data directory and the repository.
 
-## Apple-сервисы и разрешения
+## Apple services and permissions
 
-Приложение использует системные приложения и запрашивает доступ только при первом обращении к соответствующему разделу:
+The app uses system apps and requests access only on the first visit to the relevant section:
 
-- **Календарь** — доступ к календарям и событиям (EventKit).
-- **Напоминания** — полный доступ к напоминаниям для синхронизации списка «Avedo» (EventKit).
-- **Контакты** — доступ к адресной книге для синхронизации людей с приложением «Контакты» (Contacts).
-- **Автоматизация** — управление приложениями «Почта», «Заметки» и Finder через Apple Events/JXA: чтение писем и заметок, создание исходящего письма, взятие файлов из Finder.
-- **Папки «Документы», «Загрузки», «Рабочий стол»** — доступ к выбранным вами файлам для артефактов.
-- **Spotlight** — поиск файлов по имени для артефактов: сначала метаданные Spotlight, а при нулевой выдаче — обход имён в «Документах», «Загрузках» и на «Рабочем столе» без чтения содержимого файлов.
+- **Calendar** — access to calendars and events (EventKit).
+- **Reminders** — full access to reminders to sync the "Avedo" list (EventKit).
+- **Contacts** — access to the address book to sync people with the Contacts app (Contacts).
+- **Automation** — control of Mail, Notes, and Finder via Apple Events/JXA: reading mail and notes, composing outgoing mail, taking files from Finder.
+- **Documents, Downloads, and Desktop folders** — access to files you select for artifacts.
+- **Spotlight** — finding files by name for artifacts: Spotlight metadata first, and when the result is empty, a name walk in Documents, Downloads, and Desktop without reading file contents.
 
-Разрешения выдаются в «Системные настройки → Конфиденциальность и безопасность». Отказ в доступе не ломает остальные разделы: сервис просто останется недоступен.
+Permissions are granted in System Settings → Privacy & Security. Denying access does not break other sections: the service simply remains unavailable.
 
-## Приватность
+## Privacy
 
-- Все данные хранятся локально на вашем Mac в файлах JSON и Markdown; собственного облака, сервера и базы данных у приложения нет.
-- Письма, заметки, события календаря и напоминания остаются в системных приложениях; приложение читает их по разрешению и хранит только локальные индексы в `Application Support/Avedo`.
-- Ключи, токены, пароли, письма и личные данные не должны попадать в репозиторий. Каталоги данных, артефактов, прототипов и внутренние заметки исключены из git через `.gitignore`.
-- Содержимое артефактов не копируется в приложение и не отправляется наружу; в файлах задач хранятся только идентификатор и название ссылки.
-- Приложение не собирает телеметрию и не отправляет данные во внешние сервисы. Единственное сетевое обращение — проверка обновлений и загрузка новой версии по адресу GitHub Releases из `SUFeedURL`; автообновление отключается в настройках, а проверочные запуски (`--render-dir`, `AVEDO_UPDATE_DISABLED`) его не делают.
+- All data is stored locally on your Mac in JSON and Markdown files; the app has no proprietary cloud, server, or database.
+- Mail, notes, calendar events, and reminders stay in the system apps; the app reads them with permission and stores only local indexes in `Application Support/Avedo`.
+- Keys, tokens, passwords, mail, and personal data must not enter the repository. Data directories, artifacts, prototypes, and internal notes are excluded from git via `.gitignore`.
+- Artifact contents are not copied into the app or sent anywhere; task files store only a link identifier and title.
+- The app collects no telemetry and sends no data to external services. The only network access is checking for updates and downloading a new version from GitHub Releases via `SUFeedURL`; automatic updates can be disabled in Settings, and test launches (`--render-dir`, `AVEDO_UPDATE_DISABLED`) do not perform it.
 
-## Тесты
+## Tests
 
-Тесты используют Swift Testing, поэтому их запуск требует Xcode 16+ (для сборки и запуска приложения Xcode не нужен):
+Tests use Swift Testing, so running them requires Xcode 16+ (Xcode is not required to build and run the app):
 
 ```sh
 cd app
 swift test
 ```
 
-Отдельный набор или фильтр:
+A single suite or filter:
 
 ```sh
 cd app
@@ -188,10 +190,10 @@ swift test --filter DeskDataTests
 
 ## OpenSpec
 
-Изменения поведения описываются через OpenSpec: спецификации лежат в `openspec/specs`, активные предложения — в `openspec/changes`, правила проекта — в `openspec/config.yaml`.
+Behavior changes are described through OpenSpec: specifications live in `openspec/specs`, active proposals in `openspec/changes`, and project rules in `openspec/config.yaml`.
 
 ```sh
 openspec validate --all
 ```
 
-Архив завершённых изменений хранится локально и не входит в репозиторий.
+The archive of completed changes is stored locally and is not part of the repository.
