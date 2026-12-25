@@ -2,7 +2,7 @@
 
 Нативное приложение для macOS, которое собирает работу в одном окне: ежедневные задачи и планы, проекты с участниками, компании и контакты, заметки, почта, календарь, напоминания, смысловой поиск, настраиваемая аналитика (отчёты, диаграммы и дашборды) и артефакты Finder. Приложение локальное: данные лежат файлами на этом Mac, собственного облака и внешней базы данных нет.
 
-Текущая версия — **0.4.0** (macOS 13 Ventura или новее, Apple Silicon). История изменений — в [CHANGELOG.md](CHANGELOG.md), готовый образ — в [Releases](https://github.com/AndreyVGo/avedo/releases).
+Текущая версия — **0.4.1** (macOS 13 Ventura или новее, Apple Silicon). История изменений — в [CHANGELOG.md](CHANGELOG.md), готовый образ — в [Releases](https://github.com/AndreyVGo/avedo/releases).
 
 ## Возможности
 
@@ -35,7 +35,7 @@
 
 ### Готовый образ
 
-Скачайте `Avedo-0.4.0-macOS-arm64.dmg` из раздела Releases, откройте его и перетащите `Avedo.app` на ярлык «Программы».
+Скачайте `Avedo-0.4.1-macOS-arm64.dmg` из раздела Releases, откройте его и перетащите `Avedo.app` на ярлык «Программы».
 При первом запуске из-за подписи без Developer ID macOS попросит подтверждение: правой кнопкой по `Avedo.app` в «Программах» → «Открыть».
 Нужна только Apple Silicon (M1 и новее), arm64.
 
@@ -109,7 +109,7 @@ Avedo обновляется через Sparkle 2.11. `Sparkle.framework` вст
 AVEDO_SIGN_IDENTITY="Avedo Local Signer" AVEDO_RELEASE=1 app/scripts/release-avedo.sh
 ```
 
-Скрипт собирает пакет с постоянной подписью, кладёт `Avedo-0.4.0-macOS-arm64.zip` (`ditto -c -k --sequesterRsrc --keepParent`), `Avedo-0.4.0-macOS-arm64.dmg`, `SHA256SUMS` и `appcast.xml` с EdDSA-подписью архива в `../avedo-release`. Заметки о выпуске берутся из `app/Support/ReleaseNotes/<версия>.md` с разделами `### English` и `### Русский`. ZIP, DMG и `appcast.xml` выкладываются в GitHub Release с тегом `v0.4.0` (лента ищет файл `appcast.xml` в последнем релизе).
+Скрипт собирает пакет с постоянной подписью, кладёт `Avedo-0.4.1-macOS-arm64.zip` (`ditto -c -k --sequesterRsrc --keepParent`), `Avedo-0.4.1-macOS-arm64.dmg`, `SHA256SUMS` и `appcast.xml` с EdDSA-подписью архива в `../avedo-release`. Заметки о выпуске берутся из `app/Support/ReleaseNotes/<версия>.md` с разделами `### English` и `### Русский`. ZIP, DMG и `appcast.xml` выкладываются в GitHub Release с тегом `v0.4.1` (лента ищет файл `appcast.xml` в последнем релизе).
 
 Переменные выпуска: `AVEDO_SPARKLE_KEY_FILE` — файл ключа EdDSA, `AVEDO_RELEASE_NOTES` — файл заметок, `AVEDO_RELEASE_DIR` — каталог выпуска, `AVEDO_SIGN_KEYCHAIN` — keychain сертификата, `AVEDO_ARCH` — архитектура в именах файлов.
 
