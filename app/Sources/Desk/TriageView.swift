@@ -9,7 +9,12 @@ struct TriageView: View {
         let cards = model.triageCards()
         Group {
             if cards.isEmpty {
-                DeskPlaceholder(title: "Разбирать нечего", systemImage: "tray")
+                DeskPlaceholder(
+                    title: "Новых задач нет",
+                    systemImage: "tray",
+                    message: "Напоминания из списка «Avedo» появятся здесь."
+                )
+                .accessibilityIdentifier("triage-empty")
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {

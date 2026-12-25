@@ -75,17 +75,68 @@ public struct RemindersListSnapshot: Equatable, Sendable {
     public var listTitle: String
     public var calendarIdentifier: String
     public var reminders: [DeskReminder]
+    /// Список лежит в локальном хранилище EventKit и не синхронизируется с телефоном.
+    public var sourceIsLocal: Bool
 
     public init(
         listIdentifier: String,
         listTitle: String,
         calendarIdentifier: String,
-        reminders: [DeskReminder]
+        reminders: [DeskReminder],
+        sourceIsLocal: Bool = false
     ) {
         self.listIdentifier = listIdentifier
         self.listTitle = listTitle
         self.calendarIdentifier = calendarIdentifier
         self.reminders = reminders
+        self.sourceIsLocal = sourceIsLocal
+    }
+}
+
+/// Вид аккаунта EventKit, в котором создаётся список «Avedo».
+public enum RemindersSourceKind: String, Equatable, Sendable {
+    case local
+    case iCloud
+    case other
+}
+
+/// Источник EventKit в объёме выбора места для списка «Avedo».
+public struct RemindersSourceInfo: Equatable, Sendable {
+    public var identifier: String
+    public var title: String
+    public var kind: RemindersSourceKind
+    /// В источнике уже есть хотя бы один список напоминаний.
+    public var hasReminders: Bool
+
+    public init(
+        identifier: String,
+        title: String,
+        kind: RemindersSourceKind,
+        hasReminders: Bool
+    ) {
+        self.identifier = identifier
+        self.title = title
+        self.kind = kind
+        self.hasReminders = hasReminders
+    }
+}
+
+/// Выбор источника для нового списка «Avedo»: iCloud, иначе локальный.
+public enum RemindersListSource {
+    /// Предпочитает iCloud, если в нём есть напоминания; иначе локальный источник,
+    /// даже без готового списка напоминаний. Другие источники идут после локального.
+    public static func choose(from sources: [RemindersSourceInfo]) -> RemindersSourceInfo? {
+        let usable = sources.filter(\.hasReminders)
+        if let iCloud = usable.first(where: { $0.kind == .iCloud }) {
+            return iCloud
+        }
+        if let local = sources.first(where: { $0.kind == .local }) {
+            return local
+        }
+        if let other = usable.first {
+            return other
+        }
+        return sources.first(where: { $0.kind == .iCloud }) ?? sources.first
     }
 }
 
@@ -156,6 +207,8 @@ public struct RemindersMapping: Codable, Equatable, Sendable {
     public var listIdentifier: String
     public var listTitle: String
     public var calendarIdentifier: String
+    /// Список создан в локальном источнике и не попадёт на телефон.
+    public var listIsLocal: Bool
     public var entries: [String: RemindersMappingEntry]
 
     public init(
@@ -163,12 +216,14 @@ public struct RemindersMapping: Codable, Equatable, Sendable {
         listIdentifier: String = "",
         listTitle: String = RemindersMapping.defaultListTitle,
         calendarIdentifier: String = "",
+        listIsLocal: Bool = false,
         entries: [String: RemindersMappingEntry] = [:]
     ) {
         self.version = version
         self.listIdentifier = listIdentifier
         self.listTitle = listTitle
         self.calendarIdentifier = calendarIdentifier
+        self.listIsLocal = listIsLocal
         self.entries = entries
     }
 
@@ -178,6 +233,7 @@ public struct RemindersMapping: Codable, Equatable, Sendable {
         listIdentifier = try container.decodeIfPresent(String.self, forKey: .listIdentifier) ?? ""
         listTitle = try container.decodeIfPresent(String.self, forKey: .listTitle) ?? Self.defaultListTitle
         calendarIdentifier = try container.decodeIfPresent(String.self, forKey: .calendarIdentifier) ?? ""
+        listIsLocal = try container.decodeIfPresent(Bool.self, forKey: .listIsLocal) ?? false
         entries = try container.decodeIfPresent([String: RemindersMappingEntry].self, forKey: .entries) ?? [:]
     }
 

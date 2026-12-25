@@ -17,11 +17,25 @@ extension DeskModel {
         remindersAccessRefused = false
         remindersAutoSyncGeneration += 1
         remindersStore = reminders
+        remindersListInfoLoaded = false
         startRemindersObservingIfNeeded()
         startRemindersFallbackTimerIfNeeded()
     }
 
     public var remindersHasStore: Bool { remindersStore != nil }
+
+    /// Признак локального списка для «Настроек»: последний снимок важнее
+    /// сохранённого маппинга. Файлы читаются через модель, не из вида,
+    /// и только когда они действительно нужны — при открытии настроек.
+    public func loadRemindersListInfoIfNeeded() {
+        guard !remindersListInfoLoaded else { return }
+        remindersListInfoLoaded = true
+        if let snapshot = remindersSnapshot {
+            remindersListIsLocal = snapshot.sourceIsLocal
+        } else {
+            remindersListIsLocal = RemindersMapping.load(from: remindersMapFile).listIsLocal
+        }
+    }
 
     public var remindersMapFile: URL? {
         if let remindersMapFileURL { return remindersMapFileURL }
@@ -373,6 +387,9 @@ extension DeskModel {
             if !snapshot.calendarIdentifier.isEmpty {
                 mapping.calendarIdentifier = snapshot.calendarIdentifier
             }
+            mapping.listIsLocal = snapshot.sourceIsLocal
+            model.remindersListIsLocal = snapshot.sourceIsLocal
+            model.remindersListInfoLoaded = true
             for (cardID, var entry) in plan.entries where !failedCardIDs.contains(cardID) {
                 if entry.reminderIdentifier.isEmpty {
                     guard let identifier = createdIdentifiers[cardID], !identifier.isEmpty else { continue }

@@ -308,6 +308,7 @@ struct SetupView: View {
         }
         .onAppear {
             showArguments(for: model.editingCommandID)
+            model.loadRemindersListInfoIfNeeded()
             embeddingBaseURLText = model.embeddingBaseURL
             embeddingText = model.embeddingName
             embeddingAPIKey = EmbeddingKeychain.load(provider: model.embeddingProvider)
@@ -552,6 +553,8 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: DeskSpacing.section) {
             calendarSettingsSection
             mailSettingsSection
+            remindersSettingsSection
+            notesSettingsSection
         }
     }
 
@@ -701,6 +704,51 @@ struct SetupView: View {
                 }
                 .buttonStyle(.bordered)
             }
+        }
+    }
+
+    // MARK: - Напоминания в настройках
+
+    /// Список «Avedo»: где он лежит и как задачи с телефона попадают в «Разобрать».
+    private var remindersSettingsSection: some View {
+        settingsSection("Напоминания") {
+            Label("Список «Avedo»", systemImage: "list.bullet")
+                .accessibilityIdentifier("settings-reminders-list")
+            if model.remindersListIsLocal {
+                Label("Список локальный: на телефон он не попадёт.", systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("settings-reminders-local")
+            }
+            Text("Задачи с телефона из списка «Avedo» попадают в „Разобрать“.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("settings-reminders-triage")
+            Button("Открыть Напоминания") {
+                SystemApp.open(bundleIdentifier: SystemApp.remindersBundleIdentifier)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("settings-reminders-open")
+        }
+    }
+
+    // MARK: - Заметки в настройках
+
+    private var notesSettingsSection: some View {
+        settingsSection("Заметки") {
+            Text("Заметки читаются из всех папок.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("settings-notes-folders")
+            Text("Папка «Avedo» создаётся при создании заметки.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("settings-notes-folder")
+            Button("Открыть Заметки") {
+                SystemApp.open(bundleIdentifier: SystemApp.notesBundleIdentifier)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("settings-notes-open")
         }
     }
 

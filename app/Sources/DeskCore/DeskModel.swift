@@ -297,6 +297,10 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var remindersNotice: String?
     @Published public internal(set) var remindersSyncing = false
     @Published public internal(set) var remindersOutcome: RemindersSyncOutcome?
+    /// Список «Avedo» лежит в локальном хранилище и не попадёт на телефон.
+    /// Известно из последнего снимка или из `reminders-map.json`; до первого чтения — `false`.
+    @Published public internal(set) var remindersListIsLocal = false
+    var remindersListInfoLoaded = false
     @Published public internal(set) var contactsStatus = ContactsStatus.idle
     @Published public internal(set) var contactsNotice: String?
     @Published public internal(set) var contactsSyncing = false

@@ -250,7 +250,8 @@ final class EventKitRemindersStore: RemindersStoring {
             listIdentifier: calendar.calendarIdentifier,
             listTitle: calendar.title,
             calendarIdentifier: calendar.calendarIdentifier,
-            reminders: rows
+            reminders: rows,
+            sourceIsLocal: calendar.source?.sourceType == .local
         ))
     }
 
@@ -270,11 +271,7 @@ final class EventKitRemindersStore: RemindersStoring {
     private nonisolated static func createList(named name: String, store: EKEventStore) -> EKCalendar? {
         let calendar = EKCalendar(for: .reminder, eventStore: store)
         calendar.title = name
-        let sources = store.sources
-        let source = store.defaultCalendarForNewReminders()?.source
-            ?? sources.first { !$0.calendars(for: .reminder).isEmpty }
-            ?? sources.first
-        guard let source else { return nil }
+        guard let source = sourceForNewList(store: store) else { return nil }
         calendar.source = source
         do {
             try store.saveCalendar(calendar, commit: true)
@@ -282,6 +279,30 @@ final class EventKitRemindersStore: RemindersStoring {
         } catch {
             return nil
         }
+    }
+
+    /// Место для нового списка: iCloud с напоминаниями, иначе локальный источник.
+    /// Default calendar не используется: он часто и есть локальный, а список
+    /// в локальном источнике не попадёт на телефон.
+    private nonisolated static func sourceForNewList(store: EKEventStore) -> EKSource? {
+        let sources = store.sources
+        let infos = sources.map { source in
+            RemindersSourceInfo(
+                identifier: source.sourceIdentifier,
+                title: source.title,
+                kind: sourceKind(source),
+                hasReminders: !source.calendars(for: .reminder).isEmpty
+            )
+        }
+        guard let chosen = RemindersListSource.choose(from: infos) else { return nil }
+        return sources.first { $0.sourceIdentifier == chosen.identifier }
+    }
+
+    private nonisolated static func sourceKind(_ source: EKSource) -> RemindersSourceKind {
+        if source.sourceType == .local { return .local }
+        if source.sourceType == .calDAV || source.sourceType == .mobileMe { return .iCloud }
+        if source.title.caseInsensitiveCompare("iCloud") == .orderedSame { return .iCloud }
+        return .other
     }
 
     private nonisolated static func row(_ reminder: EKReminder) -> DeskReminder? {

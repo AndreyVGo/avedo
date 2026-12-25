@@ -241,6 +241,7 @@
 "Задачи исчезнут, их подзадачи останутся в дереве." = "The tasks will disappear; their subtasks will stay in the tree.";
 "Задачи" = "Tasks";
 "Задачи не найдены" = "No tasks found";
+"Задачи с телефона из списка «Avedo» попадают в „Разобрать“." = "Tasks from the Avedo list on your phone appear in Triage.";
 "Задачи, где ждём ответа." = "Tasks where we are waiting for a reply.";
 "Задачи, которые делаем мы. Перенесите сюда карточку." = "Tasks we do ourselves. Drag a card here.";
 "Задачи, почта, календарь, заметки, файлы, проекты и контакты — в одном месте. Не нужно быть менеджером или руководителем: включите только те разделы, которыми пользуетесь." = "Tasks, mail, calendar, notes, files, projects, and contacts in one place. You don't have to be a manager or a lead: enable only the sections you use.";
@@ -265,6 +266,7 @@
 "Заметки не подключены" = "Notes not connected";
 "Заметки не подключены." = "Notes is not connected.";
 "Заметки не прочитаны" = "Notes not read";
+"Заметки читаются из всех папок." = "Notes are read from all folders.";
 "Заметки читаются через Apple Events. Разрешите Avedo доступ к «Заметкам»: Системные настройки → Конфиденциальность и безопасность → Автоматизация → Avedo → Заметки." = "Notes are read via Apple Events. Grant Avedo access to Notes: System Settings → Privacy & Security → Automation → Avedo → Notes.";
 "Заметок нет" = "No notes";
 "Заметок по запросу нет." = "No notes match the query.";
@@ -376,6 +378,7 @@
 "Найти заново" = "Find again";
 "Найти файл заново" = "Find file again";
 "Найти файл через Spotlight, выбрать в Finder или взять выделение Finder" = "Find a file via Spotlight, choose it in Finder, or take the Finder selection";
+"Напоминания из списка «Avedo» появятся здесь." = "Reminders from the Avedo list will appear here.";
 "Напоминания не подключены." = "Reminders is not connected.";
 "Напоминания: не синхронизировано" = "Reminders: not synced";
 "Напоминания: нет доступа" = "Reminders: no access";
@@ -444,6 +447,7 @@
 "Новое поле задачи" = "New task field";
 "Новое событие" = "New event";
 "Новые" = "New";
+"Новых задач нет" = "No new tasks";
 "Номер в письме: \\(card.id)" = "Number in message: \\(card.id)";
 "Номер в письме: \\(contract.id)" = "Number in message: \\(contract.id)";
 "Номер в письме: \\(node.id)" = "Number in message: \\(node.id)";
@@ -475,7 +479,9 @@
 "Ответственный: \\(personName)" = "Owner: \\(personName)";
 "Откройте это решение в списке «Сегодня»." = "Open this decision in the Today list.";
 "Открыть" = "Open";
+"Открыть Заметки" = "Open Notes";
 "Открыть Интернет-аккаунты…" = "Open Internet Accounts…";
+"Открыть Напоминания" = "Open Reminders";
 "Открыть в Заметках" = "Open in Notes";
 "Открыть в Почте" = "Open in Mail";
 "Открыть вложение" = "Open attachment";
@@ -511,6 +517,7 @@
 "Память" = "Memory";
 "Память personal не найдена." = "The personal memory was not found.";
 "Папка" = "Folder";
+"Папка «Avedo» создаётся при создании заметки." = "The Avedo folder is created when you create a note.";
 "Папка «Заметок»" = "Notes folder";
 "Папка в «Заметках» создастся при первой заметке." = "The folder in Notes is created with the first note.";
 "Папка по умолчанию" = "Default folder";
@@ -638,7 +645,6 @@
 "Работа" = "Work";
 "Работы" = "Work";
 "Рабочее задание" = "Work order";
-"Разбирать нечего" = "Nothing to triage";
 "Разблокировать отправителя" = "Unblock sender";
 "Развернуть" = "Expand";
 "Развернуть переписку" = "Expand thread";
@@ -726,7 +732,9 @@
 "Сохранить название" = "Save Name";
 "Сохранить человека" = "Save Contact";
 "Специалист" = "Specialist";
+"Список «Avedo»" = "Avedo list";
 "Список вложений защищённой паролем заметки не показывается." = "The attachment list of a password-protected note isn’t shown.";
+"Список локальный: на телефон он не попадёт." = "The list is local: it will not appear on your phone.";
 "Список команд пуст." = "No commands.";
 "Список пуст" = "The list is empty";
 "Справочник компаний пуст — добавьте компанию типа «Заказчик»" = "The company directory is empty — add a company of type “Customer”";

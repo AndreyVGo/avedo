@@ -22,6 +22,7 @@ final class FakeReminders: RemindersStoring {
     var listIdentifier = "list-personal"
     var listTitle = RemindersMapping.defaultListTitle
     var calendarIdentifier = "cal-personal"
+    var listIsLocal = false
     var reminders: [DeskReminder] = []
     var foreignReminders: [DeskReminder] = []
 
@@ -98,6 +99,7 @@ final class FakeReminders: RemindersStoring {
             let listTitle = self.listTitle
             let calendarIdentifier = self.calendarIdentifier
             let reminders = self.reminders
+            let listIsLocal = self.listIsLocal
             pendingLoads.append { [weak self] in
                 if gate != .ready {
                     update(.denied)
@@ -111,7 +113,8 @@ final class FakeReminders: RemindersStoring {
                     listIdentifier: listIdentifier,
                     listTitle: listTitle,
                     calendarIdentifier: calendarIdentifier,
-                    reminders: reminders
+                    reminders: reminders,
+                    sourceIsLocal: listIsLocal
                 )))
             }
             return
@@ -137,7 +140,8 @@ final class FakeReminders: RemindersStoring {
             listIdentifier: listIdentifier,
             listTitle: listTitle,
             calendarIdentifier: calendarIdentifier,
-            reminders: reminders
+            reminders: reminders,
+            sourceIsLocal: listIsLocal
         )))
     }
 
@@ -274,6 +278,50 @@ struct RemindersTests {
             letters: letters,
             closed: closed
         )
+    }
+
+    // MARK: - Источник списка «Avedo»
+
+    @Test func listSourcePrefersICloudWithReminders() {
+        let sources = [
+            RemindersSourceInfo(identifier: "local", title: "On My Mac", kind: .local, hasReminders: true),
+            RemindersSourceInfo(identifier: "work", title: "Работа", kind: .other, hasReminders: true),
+            RemindersSourceInfo(identifier: "cloud", title: "iCloud", kind: .iCloud, hasReminders: true),
+        ]
+        #expect(RemindersListSource.choose(from: sources)?.identifier == "cloud")
+    }
+
+    @Test func listSourceFallsBackToLocalWithoutICloudReminders() {
+        let sources = [
+            RemindersSourceInfo(identifier: "cloud", title: "iCloud", kind: .iCloud, hasReminders: false),
+            RemindersSourceInfo(identifier: "local", title: "On My Mac", kind: .local, hasReminders: true),
+        ]
+        #expect(RemindersListSource.choose(from: sources)?.identifier == "local")
+    }
+
+    @Test func listSourceFallsBackToAnySourceWithoutLocal() {
+        let sources = [
+            RemindersSourceInfo(identifier: "cloud", title: "iCloud", kind: .iCloud, hasReminders: false),
+            RemindersSourceInfo(identifier: "work", title: "Работа", kind: .other, hasReminders: true),
+        ]
+        #expect(RemindersListSource.choose(from: sources)?.identifier == "work")
+    }
+
+    @Test func listSourceFallsBackToLocalWhenNothingHasReminders() {
+        let sources = [
+            RemindersSourceInfo(identifier: "cloud", title: "iCloud", kind: .iCloud, hasReminders: false),
+            RemindersSourceInfo(identifier: "local", title: "On My Mac", kind: .local, hasReminders: false),
+        ]
+        #expect(RemindersListSource.choose(from: sources)?.identifier == "local")
+    }
+
+    @Test func listSourceFallsBackToFirstSourceWithoutReminders() {
+        let sources = [
+            RemindersSourceInfo(identifier: "cloud", title: "iCloud", kind: .iCloud, hasReminders: false),
+            RemindersSourceInfo(identifier: "work", title: "Работа", kind: .other, hasReminders: false),
+        ]
+        #expect(RemindersListSource.choose(from: sources)?.identifier == "cloud")
+        #expect(RemindersListSource.choose(from: []) == nil)
     }
 
     // MARK: - Чистый планировщик и маппинг полей
@@ -639,6 +687,23 @@ struct RemindersTests {
         #expect(RemindersMapping.load(from: url).entries["C-1"]?.lastSyncedTitle == "Новое")
     }
 
+    @Test func mappingKeepsLocalListFlagAndDefaultsForOldFiles() throws {
+        let url = tempMapURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var local = RemindersMapping(listIdentifier: "list-personal", calendarIdentifier: "cal-personal")
+        local.listIsLocal = true
+        local.save(to: url)
+        #expect(RemindersMapping.load(from: url).listIsLocal)
+
+        let legacy = """
+        {"version": 1, "listIdentifier": "list-personal", "listTitle": "Avedo", "calendarIdentifier": "cal-personal", "entries": {}}
+        """
+        try Data(legacy.utf8).write(to: url)
+        let decoded = RemindersMapping.load(from: url)
+        #expect(!decoded.listIsLocal)
+        #expect(decoded.listIdentifier == "list-personal")
+    }
+
     @Test func corruptOrFutureMappingLoadsAsEmpty() throws {
         let url = tempMapURL()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
@@ -690,6 +755,58 @@ struct RemindersTests {
         #expect(!model.remindersSyncing)
         #expect(store.fullSaves == 0)
         #expect(model.remindersHasStore)
+    }
+
+    @Test func persistedLocalListFlagIsKnownBeforeAnyEventKitRead() throws {
+        let (model, _) = makeModel(cards: [card()], section: .setup)
+        var local = RemindersMapping(
+            listIdentifier: "list-personal",
+            calendarIdentifier: "cal-personal",
+            listIsLocal: true
+        )
+        local.save(to: try #require(model.remindersMapFileURL))
+
+        let fake = FakeReminders()
+        model.use(fake)
+        model.loadRemindersListInfoIfNeeded()
+
+        #expect(model.remindersListIsLocal)
+        #expect(fake.loadCalls == 0)
+        #expect(fake.requestCalls == 0)
+    }
+
+    @Test func syncPersistsLocalListSourceForSettings() throws {
+        let (model, _) = makeModel(cards: [card()])
+        let fake = FakeReminders()
+        fake.listIsLocal = true
+        model.use(fake)
+        #expect(!model.remindersListIsLocal)
+
+        model.syncReminders()
+
+        #expect(model.remindersListIsLocal)
+        let saved = RemindersMapping.load(from: try #require(model.remindersMapFileURL))
+        #expect(saved.listIsLocal)
+    }
+
+    @Test func syncWithICloudListClearsLocalFlag() throws {
+        let (model, _) = makeModel(cards: [card()])
+        var local = RemindersMapping(
+            listIdentifier: "list-personal",
+            calendarIdentifier: "cal-personal",
+            listIsLocal: true
+        )
+        local.save(to: try #require(model.remindersMapFileURL))
+        let fake = FakeReminders()
+        model.use(fake)
+        model.loadRemindersListInfoIfNeeded()
+        #expect(model.remindersListIsLocal)
+
+        model.syncReminders()
+
+        #expect(!model.remindersListIsLocal)
+        let saved = RemindersMapping.load(from: try #require(model.remindersMapFileURL))
+        #expect(!saved.listIsLocal)
     }
 
     @Test func syncWithoutStoreShowsNotice() {
