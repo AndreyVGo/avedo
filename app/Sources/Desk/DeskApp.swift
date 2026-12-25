@@ -5,7 +5,7 @@ import SwiftUI
 import UserNotifications
 
 extension Notification.Name {
-    /// Перевод фокуса в глобальный поиск по `⌘K`.
+    /// Открытие панели глобального поиска по `⌘K` и из шапки.
     static let avedoFocusSearch = Notification.Name("avedo.focusSearch")
     /// Повторно открыть короткое знакомство из настроек.
     static let avedoShowIntro = Notification.Name("avedo.showIntro")
@@ -47,6 +47,7 @@ struct DeskApp: App {
     @NSApplicationDelegateAdaptor(DeskAppDelegate.self) private var appDelegate
     @StateObject private var model = DeskApp.makeModel()
     @StateObject private var updates = AvedoUpdater()
+    @StateObject private var searchPanel = SearchPanelController()
 
     @MainActor
     private static func makeModel() -> DeskModel {
@@ -121,6 +122,7 @@ struct DeskApp: App {
                 .frame(minWidth: 1100, minHeight: 680)
                 .onAppear {
                     appDelegate.model = model
+                    searchPanel.attach(model: model)
                     DeskRender.writeIfRequested()
                     updates.start()
                 }

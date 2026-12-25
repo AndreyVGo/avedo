@@ -8,11 +8,9 @@ struct RootView: View {
     @ObservedObject var updates: AvedoUpdater
     @Environment(\.openWindow) private var openWindow
     @DeskState private var newTaskName = ""
-    @DeskState private var searchText = ""
     @DeskState private var sidebarCollapsed = false
     @DeskState private var drawerUserChoice: Bool?
     @DeskState private var showIntro = false
-    @FocusState private var searchFocused: Bool
     @AppStorage("avedo.intro.seen") private var introSeen = false
 
     var body: some View {
@@ -48,9 +46,6 @@ struct RootView: View {
             if !introSeen && !CommandLine.arguments.contains("--render-dir") {
                 showIntro = true
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .avedoFocusSearch)) { _ in
-            searchFocused = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .avedoShowIntro)) { _ in
             showIntro = true
@@ -133,41 +128,32 @@ struct RootView: View {
                     Spacer(minLength: 8)
                     UpdateHeaderControl(updates: updates)
                 }
-                searchField
+                searchButton
             }
         }
         .padding(.horizontal, DeskSpacing.page)
         .padding(.vertical, DeskSpacing.row)
     }
 
-    /// Поле поиска стоит по центру шапки: ZStack центрирует его по ширине окна,
-    /// а кнопки разделов и обновление остаются по краям.
-    private var searchField: some View {
-        TextField("Поиск по задачам, заметкам и письмам", text: $searchText)
-            .textFieldStyle(.roundedBorder)
-            .focused($searchFocused)
-            .onExitCommand {
-                if !searchText.isEmpty {
-                    searchText = ""
-                } else {
-                    searchFocused = false
-                }
+    /// Компактная кнопка по центру шапки открывает панель поиска (⌘K).
+    private var searchButton: some View {
+        Button {
+            NotificationCenter.default.post(name: .avedoFocusSearch, object: nil)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                Text("Поиск…")
+                Spacer(minLength: 8)
+                Text("⌘K")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
             }
-            .accessibilityLabel("Поиск по задачам, заметкам и письмам")
-            .accessibilityIdentifier("search-field")
-            .frame(minWidth: 220, maxWidth: 440)
-            .task(id: searchText) {
-                if searchText == model.query { return }
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled, searchText != model.query else { return }
-                model.query = searchText
-            }
-            .onChange(of: model.query) { value in
-                if searchText != value { searchText = value }
-            }
-            .onAppear {
-                if searchText != model.query { searchText = model.query }
-            }
+            .frame(width: 260, alignment: .leading)
+        }
+        .buttonStyle(.bordered)
+        .help("Поиск по задачам, заметкам и письмам (⌘K)")
+        .accessibilityLabel("Поиск по задачам, заметкам и письмам")
+        .accessibilityIdentifier("search-open")
     }
 
     private var taskLayoutControls: some View {
@@ -328,7 +314,6 @@ struct RootView: View {
         case .today:
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    SearchHits(model: model)
                     TodayView(model: model)
                 }
                 .padding(DeskSpacing.page)
@@ -336,8 +321,6 @@ struct RootView: View {
             }
         case .tasks:
             VStack(alignment: .leading, spacing: DeskSpacing.section) {
-                SearchHits(model: model)
-                    .padding(.horizontal, DeskSpacing.page)
                 taskLayoutControls
                     .padding(.horizontal, DeskSpacing.page)
                 TasksView(model: model)
@@ -357,7 +340,6 @@ struct RootView: View {
         case .setup:
             ScrollView {
                 VStack(alignment: .leading, spacing: DeskSpacing.section) {
-                    SearchHits(model: model)
                     SetupView(model: model, updates: updates)
                 }
                 .padding(DeskSpacing.page)

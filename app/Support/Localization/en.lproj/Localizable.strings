@@ -117,6 +117,7 @@
 "Важность и срочность задаёт владелец, квадрант сам не переставляется." = "Importance and urgency are set by the owner; the quadrant never moves on its own.";
 "Варианты через запятую" = "Comma-separated options";
 "Ваш ответ" = "Your answer";
+"Введите запрос." = "Enter a query.";
 "Введите число, например 120000 или 12.5" = "Enter a number, for example 120000 or 12.5";
 "Везде" = "Everywhere";
 "Вендор" = "Vendor";
@@ -309,6 +310,7 @@
 "Изображения" = "Images";
 "Имя" = "Name";
 "Имя модели" = "Model name";
+"Индекс не построен." = "The index is not built.";
 "Индексировать ящик для поиска" = "Index the mailbox for search";
 "Инспектор" = "Inspector";
 "Инструкция по подключению модели эмбеддингов" = "How to connect an embeddings model";
@@ -444,6 +446,7 @@
 "Ничего не изменено." = "Nothing changed.";
 "Ничего не изменено. \\(details)" = "Nothing changed. \\(details)";
 "Ничего не найдено" = "Nothing found";
+"Ничего не найдено." = "Nothing found.";
 "Новая задача" = "New task";
 "Новая заметка" = "New note";
 "Новая папка" = "New folder";
@@ -664,6 +667,8 @@
 "Редактирование заметки" = "Editing Note";
 "Редактировать" = "Edit";
 "Редактировать заголовок и текст" = "Edit title and text";
+"Решение" = "Decision";
+"Решения" = "Decisions";
 "Решено" = "Resolved";
 "Решить по балансу" = "Resolve by balance";
 "Родитель" = "Parent";
@@ -817,7 +822,6 @@
 "Хранилище" = "Storage";
 "Хранится в связке ключей macOS и не попадает в файлы настроек." = "Stored in the macOS Keychain and never written to settings files.";
 "Чат" = "Chat";
-"Чаты" = "Chats";
 "Человек" = "Contact";
 "Черновик лежит в «Почте»." = "The draft is saved in Mail.";
 "Число" = "Number";
@@ -1017,7 +1021,8 @@
 "Индекс: %d из %d" = "Index: %d of %d";
 "Построить смысловой индекс заметок, писем и задач" = "Build semantic index of notes, mail and tasks";
 "Укажите адрес сервиса и имя модели в настройках." = "Enter the service URL and model name in settings.";
-"Смысловой поиск" = "Semantic search";
+"Смысл" = "Semantic";
+"Смысловой поиск не настроен." = "Semantic search is not set up.";
 "Смысловой поиск недоступен:" = "Semantic search unavailable:";
 "Не удалось построить индекс:" = "Could not build index:";
 "Сервис эмбеддингов не подключён." = "Embedding service is not connected.";

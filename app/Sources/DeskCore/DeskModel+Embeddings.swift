@@ -310,6 +310,35 @@ extension DeskModel {
         return text
     }
 
+    /// Настроены ли адрес и модель эмбеддингов.
+    public var semanticSearchIsConfigured: Bool {
+        !embeddingBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !embeddingName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Готов ли смысловой индекс к запросу без пересборки.
+    public var semanticSearchIsReady: Bool {
+        loadEmbeddingIndexIfNeeded()
+        guard embeddingCalculator != nil,
+              let index = embeddingIndex,
+              index.isCurrent(for: embeddingChoice) else {
+            return false
+        }
+        return true
+    }
+
+    /// Спокойное пояснение, почему смысловая часть сейчас не работает;
+    /// `nil` — индекс готов и его можно спрашивать.
+    public var semanticSearchNotice: String? {
+        guard semanticSearchIsConfigured else {
+            return deskLocalized("Смысловой поиск не настроен.")
+        }
+        guard semanticSearchIsReady else {
+            return deskLocalized("Индекс не построен.")
+        }
+        return nil
+    }
+
     /// Смысловой поиск по построенному индексу текущей модели. Если индекса нет,
     /// возвращает пустой список и не обращается к сервису.
     public func semanticSearch(query raw: String, limit: Int = 12) async -> [SemanticHit] {
