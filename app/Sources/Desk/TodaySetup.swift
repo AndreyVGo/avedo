@@ -960,18 +960,25 @@ struct SetupView: View {
                 }
                 .disabled(!updates.canCheckForUpdates)
                 .accessibilityIdentifier("settings-update-check")
-                if case .ready = updates.phase {
+                // В автообновлении кнопок нет: готовая версия ставится при выходе.
+                switch UpdatePresentation.manualAction(
+                    automaticUpdates: updates.automaticUpdates,
+                    phase: updates.phase
+                ) {
+                case .install:
                     Button("Обновить и перезапустить") {
                         updates.performPrimaryAction()
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("settings-update-install")
-                } else if case .available = updates.phase {
+                case .download:
                     Button("Обновить приложение") {
                         updates.performPrimaryAction()
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("settings-update-download")
+                case .none:
+                    EmptyView()
                 }
             }
             Toggle("Автообновление", isOn: $updates.automaticUpdates)

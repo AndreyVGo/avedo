@@ -40,6 +40,17 @@ struct UpdatePhaseTests {
         #expect(UpdatePhase.downloading(version: "0.4.0", received: 10, expected: 0).downloadProgress == nil)
     }
 
+    @Test func installOnQuitIsCalmAndHasNoAction() {
+        let phase = UpdatePhase.installOnQuit(version: "0.5.0")
+        #expect(phase.isReadyOnQuit)
+        #expect(phase.version == "0.5.0")
+        #expect(!phase.isActive)
+        #expect(!phase.isUpdateAvailable)
+        #expect(!phase.isBusy)
+        #expect(!phase.canCancel)
+        #expect(phase.downloadProgress == nil)
+    }
+
     @Test func finishedPhasesAreQuiet() {
         for phase in [UpdatePhase.idle, .upToDate, .failed(message: "offline")] {
             #expect(!phase.isActive)

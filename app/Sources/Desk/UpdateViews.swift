@@ -3,13 +3,15 @@ import SwiftUI
 
 /// Кнопка «Обновить» в шапке окна.
 ///
-/// Появляется только когда есть доступное обновление или идёт его загрузка;
-/// во время проверки, загрузки и подготовки показывает прогресс и отмену.
+/// Появляется только в ручном режиме и только когда есть доступное
+/// обновление или идёт его загрузка; во время проверки, загрузки и
+/// подготовки показывает прогресс и отмену. В автообновлении шапка молчит:
+/// готовая версия ставится при выходе.
 struct UpdateHeaderControl: View {
     @ObservedObject var updates: AvedoUpdater
 
     var body: some View {
-        if updates.isEnabled && updates.phase.isActive {
+        if updates.showsHeaderControl {
             HStack(spacing: 6) {
                 if let progress = updates.phase.downloadProgress {
                     ProgressView(value: progress)
@@ -55,7 +57,7 @@ struct UpdateHeaderControl: View {
             deskLocalized("Готовлю…")
         case .installing:
             deskLocalized("Установка…")
-        case .idle, .upToDate, .failed:
+        case .idle, .installOnQuit, .upToDate, .failed:
             deskLocalized("Обновить приложение")
         }
     }

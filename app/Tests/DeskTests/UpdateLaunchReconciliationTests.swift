@@ -6,7 +6,9 @@ import Testing
 
 /// Запуск приложения приводит служебные файлы обновления к запущенной сборке:
 /// заметки ждут установки и показываются один раз после неё, а уже
-/// установленный или устаревший архив удаляется.
+/// установленный или устаревший архив удаляется. Скачанный архив и кнопка
+/// установки — принадлежность ручного режима, поэтому помощник выключает
+/// автообновление.
 @MainActor
 struct UpdateLaunchReconciliationTests {
     private struct Sandbox {
@@ -75,9 +77,12 @@ struct UpdateLaunchReconciliationTests {
         _ sandbox: Sandbox,
         version: String = "0.4.0",
         build: String,
-        enabled: Bool = true
+        enabled: Bool = true,
+        automaticUpdates: Bool = false
     ) -> AvedoUpdater {
-        AvedoUpdater(
+        // Скачанный архив и кнопка установки относятся к ручному режиму.
+        sandbox.preferences.automaticUpdates = automaticUpdates
+        return AvedoUpdater(
             enabled: enabled,
             preferences: sandbox.preferences,
             notesStore: sandbox.notesStore,

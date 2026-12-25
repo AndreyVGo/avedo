@@ -1135,6 +1135,7 @@
 "Обновить приложение" = "Update";
 "Обновление" = "Update";
 "Обновление %@ готово" = "Update %@ is ready";
+"Обновление %@ готово · установится при выходе" = "Update %@ is ready and will install when you quit";
 "Обновление не подходит для этого Mac" = "This update does not fit this Mac";
 "Обновления" = "Updates";
 "Обновлений нет" = "You're up to date";

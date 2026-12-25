@@ -26,6 +26,9 @@ final class DeskNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
 final class DeskAppDelegate: NSObject, NSApplicationDelegate {
     weak var model: DeskModel?
 
+    /// Выход дописывает индекс почты. Подготовленное автообновление ставит
+    /// установщик Sparkle: он ждёт завершения процесса, а выход до готовности
+    /// обновления ничего не устанавливает и не перезапускает приложение.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model, model.mailIndexNeedsFlush else { return .terminateNow }
         if model.mailIndexRunning {

@@ -7,10 +7,12 @@ import Sparkle
 
 /// Состояние и действия автообновления Avedo.
 ///
-/// Sparkle проверяет боевую ленту и сообщает о доступной версии. Avedo сам
+/// В режиме автообновления Sparkle сам раз в 24 часа проверяет боевую ленту,
+/// тихо скачивает архив и готовит установку: обновление ставится при выходе из
+/// Avedo, без модальных окон, кнопки в шапке и перезапуска посреди работы.
+/// В ручном режиме проверка, загрузка и установка идут по кнопкам: Avedo
 /// скачивает архив, хранит его между запусками и отдаёт Sparkle короткой
-/// локальной лентой только после нажатия кнопки установки. Так приложение не
-/// ставит обновление в фоне и не перезапускается без действия владельца.
+/// локальной лентой только после нажатия «Обновить и перезапустить».
 /// В `--render-dir` и при `AVEDO_UPDATE_DISABLED` обновление выключено.
 @MainActor
 final class AvedoUpdater: NSObject, ObservableObject {
@@ -23,12 +25,13 @@ final class AvedoUpdater: NSObject, ObservableObject {
     @Published private(set) var notice: String?
     @Published var showsNotice = false
 
-    /// Автообновление: фоновая проверка и загрузка. Установка — по кнопке.
+    /// Автообновление: тихая проверка, фоновая загрузка и установка при выходе.
+    /// Выключено — проверка, загрузка и установка только по кнопкам.
     @Published var automaticUpdates: Bool {
         didSet {
             guard automaticUpdates != oldValue else { return }
             preferences.automaticUpdates = automaticUpdates
-            updater?.automaticallyChecksForUpdates = automaticUpdates
+            applyAutomaticMode()
         }
     }
 
@@ -114,9 +117,18 @@ final class AvedoUpdater: NSObject, ObservableObject {
     /// заметок делаются только вместе с показом окна.
     private func reconcileLaunchState() {
         if let stored = packageStore.load() {
-            if UpdateLaunchPlanner.cachedPackageAction(stored.package, running: runningBuild) == .keep {
-                cached = stored.package
-            } else {
+            switch UpdateLaunchPlanner.cachedPackageAction(stored.package, running: runningBuild) {
+            case .keep:
+                // Проверочный запуск ничего не удаляет и не готовит.
+                guard isEnabled else { break }
+                if automaticUpdates {
+                    // Ручной архив нужен только ручному режиму: при автообновлении
+                    // Sparkle скачивает и готовит установку при выходе сам.
+                    packageStore.clear()
+                } else {
+                    cached = stored.package
+                }
+            case .discard:
                 packageStore.clear()
             }
         }
@@ -153,7 +165,9 @@ final class AvedoUpdater: NSObject, ObservableObject {
         self.updater = updater
         updater.updateCheckInterval = Self.checkInterval
         updater.automaticallyChecksForUpdates = automaticUpdates
-        updater.automaticallyDownloadsUpdates = false
+        // В автообновлении Sparkle скачивает архив и готовит установку
+        // при выходе; в ручном режиме архив скачивает само Avedo.
+        updater.automaticallyDownloadsUpdates = automaticUpdates
         do {
             try updater.start()
         } catch {
@@ -162,7 +176,10 @@ final class AvedoUpdater: NSObject, ObservableObject {
         lastCheckDate = updater.lastUpdateCheckDate
     }
 
-    /// Ручная проверка из меню и настроек.
+    /// Проверка из меню, из настроек и по расписанию.
+    ///
+    /// В автообновлении даже явная проверка тихая: Sparkle сам скачивает
+    /// архив и готовит установку при выходе.
     func checkForUpdates() {
         guard isEnabled else { return }
         if !started {
@@ -173,7 +190,11 @@ final class AvedoUpdater: NSObject, ObservableObject {
         ignoreNextError = false
         ignoreNextDismiss = false
         phase = .checking
-        updater.checkForUpdates()
+        if automaticUpdates {
+            updater.checkForUpdatesInBackground()
+        } else {
+            updater.checkForUpdates()
+        }
     }
 
     /// Возврат в приложение: фоновая проверка, если прошли сутки.
@@ -182,23 +203,67 @@ final class AvedoUpdater: NSObject, ObservableObject {
         switch phase {
         case .idle, .upToDate, .failed:
             break
-        case .checking, .available, .downloading, .preparing, .ready, .installing:
+        case .checking, .available, .downloading, .preparing, .ready, .installOnQuit, .installing:
             return
         }
         guard let last = updater.lastUpdateCheckDate,
               Date().timeIntervalSince(last) >= Self.checkInterval else { return }
+        phase = .checking
         updater.checkForUpdatesInBackground()
     }
 
-    /// Кнопка в шапке: скачать доступное обновление или установить готовое.
+    /// Кнопка ручного режима: скачать доступное обновление или установить готовое.
     func performPrimaryAction() {
-        switch phase {
-        case .available:
+        switch UpdatePresentation.manualAction(automaticUpdates: automaticUpdates, phase: phase) {
+        case .download:
             beginDownload()
-        case .ready:
-            installCached()
-        default:
+        case .install:
+            installReady()
+        case .none:
             break
+        }
+    }
+
+    /// Установка готового обновления из ручного режима.
+    ///
+    /// Обычно это свой скачанный архив; если Sparkle уже подготовил установку
+    /// (например, до выключения автообновления), достаточно подтвердить её.
+    private func installReady() {
+        if cached != nil {
+            installCached()
+        } else if let choice = pendingChoice {
+            pendingChoice = nil
+            phase = .installing(version: phase.version ?? "")
+            choice(.install)
+        } else {
+            fail(UpdateFailure.missingArchive)
+        }
+    }
+
+    /// Режим обновления сменился тумблером.
+    private func applyAutomaticMode() {
+        updater?.automaticallyChecksForUpdates = automaticUpdates
+        updater?.automaticallyDownloadsUpdates = automaticUpdates
+        guard automaticUpdates else {
+            // Уже подготовленная Sparkle установка при выходе остаётся в силе:
+            // отменить её нельзя, а тумблер действует на следующие проверки.
+            return
+        }
+        if cached != nil {
+            packageStore.clear()
+            cached = nil
+        }
+        // Установка уже подготовлена — новая проверка не нужна.
+        if phase.isReadyOnQuit { return }
+        switch phase {
+        case .ready, .available:
+            phase = .idle
+        case .idle, .checking, .downloading, .preparing, .installOnQuit, .installing, .upToDate, .failed:
+            break
+        }
+        if isEnabled, let updater, updater.canCheckForUpdates, !phase.isBusy {
+            phase = .checking
+            updater.checkForUpdatesInBackground()
         }
     }
 
@@ -257,6 +322,21 @@ final class AvedoUpdater: NSObject, ObservableObject {
         isEnabled && (updater?.canCheckForUpdates ?? false) && !phase.isBusy
     }
 
+    /// Шапка окна показывает кнопку обновления только в ручном режиме.
+    var showsHeaderControl: Bool {
+        UpdatePresentation.showsHeaderControl(automaticUpdates: automaticUpdates, phase: phase)
+    }
+
+    /// «Настройки → О Avedo» показывают кнопки только в ручном режиме.
+    var showsManualInstallControls: Bool {
+        UpdatePresentation.showsManualInstallControls(automaticUpdates: automaticUpdates, phase: phase)
+    }
+
+    /// Готовое обновление установится при выходе без кнопок.
+    var installsOnQuit: Bool {
+        UpdatePresentation.installsOnQuit(automaticUpdates: automaticUpdates, phase: phase)
+    }
+
     var statusText: String {
         switch phase {
         case .idle:
@@ -277,6 +357,8 @@ final class AvedoUpdater: NSObject, ObservableObject {
             return deskLocalized("Готовлю обновление…")
         case .ready(let version):
             return String(format: deskLocalized("Обновление %@ готово"), version)
+        case .installOnQuit(let version):
+            return String(format: deskLocalized("Обновление %@ готово · установится при выходе"), version)
         case .installing:
             return deskLocalized("Устанавливаю обновление…")
         case .upToDate:
@@ -481,13 +563,28 @@ final class AvedoUpdater: NSObject, ObservableObject {
     /// Сохранить заметки до установки вместе с номером сборки: окно
     /// «Что изменилось» покажется только после запуска этой сборки.
     private func rememberNotes(_ item: SUAppcastItem, text: String?) {
+        rememberNotes(version: item.displayVersionString, build: item.versionString, text: text)
+    }
+
+    private func rememberNotes(version: String, build: String, text: String?) {
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let build = item.versionString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let buildVersion = build.trimmingCharacters(in: .whitespacesAndNewlines)
         try? notesStore.save(UpdateReleaseNotes(
-            version: item.displayVersionString,
+            version: version,
             text: text,
-            buildVersion: build.isEmpty ? nil : build
+            buildVersion: buildVersion.isEmpty ? nil : buildVersion
         ))
+    }
+
+    /// Sparkle подготовил установку при выходе: сохранить заметки для
+    /// следующего запуска новой сборки и показать спокойное состояние.
+    ///
+    /// Сама установка идёт при завершении Avedo, без окна, кнопки в шапке
+    /// и перезапуска посреди работы; заметки до этого момента не показываются.
+    func installOnQuitScheduled(version: String, build: String, notes: String?) {
+        guard isEnabled, automaticUpdates else { return }
+        rememberNotes(version: version, build: build, text: notes)
+        phase = .installOnQuit(version: version)
     }
 
     // MARK: - Обратные вызовы Sparkle
@@ -508,6 +605,22 @@ final class AvedoUpdater: NSObject, ObservableObject {
         cancelCheck = nil
         ignoreNextError = false
         ignoreNextDismiss = false
+        if automaticUpdates && !installFromCache {
+            // В автообновлении окна и кнопки не нужны: Sparkle скачивает
+            // и готовит установку при выходе сам. Если установка уже готова,
+            // отказ сохраняет её до завершения приложения.
+            let prepared = state.stage == .installing
+            let version = item.displayVersionString
+            reply(.dismiss)
+            if prepared {
+                installOnQuitScheduled(
+                    version: version,
+                    build: item.versionString,
+                    notes: item.itemDescription
+                )
+            }
+            return
+        }
         rememberNotes(item, text: item.itemDescription)
         if installFromCache {
             pendingChoice = reply
@@ -517,6 +630,12 @@ final class AvedoUpdater: NSObject, ObservableObject {
                 expected: item.contentLength > 0 ? Int64(clamping: item.contentLength) : nil
             )
             reply(.install)
+            return
+        }
+        if state.stage == .installing {
+            // Sparkle уже подготовил установку: владельцу остаётся её подтвердить.
+            pendingChoice = reply
+            phase = .ready(version: item.displayVersionString)
             return
         }
         if let cached,
@@ -534,11 +653,7 @@ final class AvedoUpdater: NSObject, ObservableObject {
             return
         }
         pendingChoice = reply
-        if automaticUpdates && !state.userInitiated {
-            beginDownload()
-        } else {
-            phase = .available(version: item.displayVersionString)
-        }
+        phase = .available(version: item.displayVersionString)
     }
 
     func releaseNotesDownloaded(_ data: SPUDownloadData) {
@@ -665,6 +780,12 @@ final class AvedoUpdater: NSObject, ObservableObject {
             ignoreNextDismiss = false
             return
         }
+        // Подготовленная установка при выходе остаётся в силе.
+        if phase.isReadyOnQuit {
+            pendingChoice = nil
+            pendingInstall = nil
+            return
+        }
         cancelCheck = nil
         cancelDownload = nil
         pendingChoice = nil
@@ -688,12 +809,20 @@ final class AvedoUpdater: NSObject, ObservableObject {
     private func fail(_ error: Error) {
         let message = error.localizedDescription
         let wasActive = phase.isActive
-        if let cached {
+        // Установка уже подготовлена к выходу: ошибка новой проверки её не отменяет.
+        if phase.isReadyOnQuit {
+            if manualCheck {
+                presentNotice(message)
+            }
+            return
+        }
+        if let cached, !automaticUpdates {
             phase = .ready(version: cached.shortVersion)
         } else {
             phase = .failed(message: message)
         }
-        if manualCheck || wasActive {
+        // Автообновление идёт тихо: ошибка видна в состоянии, без окна.
+        if manualCheck || (wasActive && !automaticUpdates) {
             presentNotice(message)
         }
     }
@@ -743,10 +872,32 @@ extension AvedoUpdater: SPUUpdaterDelegate {
         rememberNotes(item, text: item.itemDescription)
     }
 
+    /// Sparkle подготовил тихую установку при выходе.
+    ///
+    /// Ответ `false` оставляет установку за Sparkle: приложение завершится
+    /// обычным порядком, обновление встанет после выхода и само не
+    /// перезапустится. Подтверждать установку окном не нужно.
+    func updater(
+        _ updater: SPUUpdater,
+        willInstallUpdateOnQuit item: SUAppcastItem,
+        immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
+    ) -> Bool {
+        installOnQuitScheduled(
+            version: item.displayVersionString,
+            build: item.versionString,
+            notes: item.itemDescription
+        )
+        return false
+    }
+
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
         lastCheckDate = updater.lastUpdateCheckDate ?? Date()
-        if error == nil {
-            manualCheck = false
+        guard error == nil else { return }
+        manualCheck = false
+        // Автоматический драйвер Sparkle не сообщает об отсутствии обновления,
+        // поэтому тихая проверка закрывает своё состояние сама.
+        if case .checking = phase, !installFromCache {
+            phase = cached == nil ? .upToDate : .ready(version: cached?.shortVersion ?? "")
         }
     }
 

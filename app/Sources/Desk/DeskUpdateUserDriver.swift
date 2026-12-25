@@ -3,9 +3,10 @@ import Sparkle
 
 /// Свой драйвер Sparkle: окна и диалоги Sparkle не показываются.
 ///
-/// Драйвер только передаёт события контроллеру и ждёт решения владельца.
-/// Установка начинается, когда владелец нажимает «Обновить» или
-/// «Обновить и перезапустить», — тихой установки и перезапуска нет.
+/// Драйвер только передаёт события контроллеру. В ручном режиме установка
+/// начинается, когда владелец нажимает «Обновить» или «Обновить и
+/// перезапустить». В автообновлении Sparkle сам скачивает и готовит
+/// установку, а ставит её при выходе — без окон и перезапуска посреди работы.
 @MainActor
 final class AvedoUpdateUserDriver: NSObject, SPUUserDriver {
     private weak var owner: AvedoUpdater?
@@ -22,7 +23,7 @@ final class AvedoUpdateUserDriver: NSObject, SPUUserDriver {
         let automatic = owner?.automaticUpdates ?? true
         reply(SUUpdatePermissionResponse(
             automaticUpdateChecks: automatic,
-            automaticUpdateDownloading: false,
+            automaticUpdateDownloading: automatic ? NSNumber(value: true) : NSNumber(value: false),
             sendSystemProfile: false
         ))
     }

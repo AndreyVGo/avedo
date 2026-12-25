@@ -12,6 +12,8 @@ public enum UpdatePhase: Equatable, Sendable {
     case downloading(version: String, received: Int64, expected: Int64?)
     case preparing(version: String, progress: Double?)
     case ready(version: String)
+    /// Обновление подготовлено Sparkle и установится при выходе из Avedo.
+    case installOnQuit(version: String)
     case installing(version: String)
     case upToDate
     case failed(message: String)
@@ -23,6 +25,7 @@ public enum UpdatePhase: Equatable, Sendable {
              .downloading(let version, _, _),
              .preparing(let version, _),
              .ready(let version),
+             .installOnQuit(let version),
              .installing(let version):
             return version
         case .idle, .checking, .upToDate, .failed:
@@ -35,9 +38,15 @@ public enum UpdatePhase: Equatable, Sendable {
         switch self {
         case .available, .ready:
             return true
-        case .idle, .checking, .downloading, .preparing, .installing, .upToDate, .failed:
+        case .idle, .checking, .downloading, .preparing, .installOnQuit, .installing, .upToDate, .failed:
             return false
         }
+    }
+
+    /// Обновление готово и установится при выходе без действий владельца.
+    public var isReadyOnQuit: Bool {
+        if case .installOnQuit = self { return true }
+        return false
     }
 
     /// Идёт проверка, загрузка или установка.
@@ -45,7 +54,7 @@ public enum UpdatePhase: Equatable, Sendable {
         switch self {
         case .checking, .downloading, .preparing, .installing:
             return true
-        case .idle, .available, .ready, .upToDate, .failed:
+        case .idle, .available, .ready, .installOnQuit, .upToDate, .failed:
             return false
         }
     }
@@ -56,12 +65,13 @@ public enum UpdatePhase: Equatable, Sendable {
     }
 
     /// Действие можно отменить: проверку, загрузку или ожидание установки.
-    /// После начала распаковки Sparkle отмену не поддерживает.
+    /// После начала распаковки Sparkle отмену не поддерживает, а установку
+    /// при выходе отменять нечего — её готовит Sparkle.
     public var canCancel: Bool {
         switch self {
         case .checking, .downloading, .available, .ready:
             return true
-        case .idle, .preparing, .installing, .upToDate, .failed:
+        case .idle, .preparing, .installOnQuit, .installing, .upToDate, .failed:
             return false
         }
     }
