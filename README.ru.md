@@ -31,7 +31,7 @@
 - macOS 13 Ventura или новее.
 - Command Line Tools (`xcode-select --install`) — Xcode не нужен: приложение собирается через `swift build`, а `@State` заменён совместимой обёрткой `DeskState`, чтобы не зависеть от макросов SwiftUI из Xcode.
 - Swift 5.9 / SwiftPM (входит в Command Line Tools на Ventura и новее).
-- Для запуска тестов (`swift test`) нужен Xcode 16+ из-за Swift Testing; для сборки и запуска приложения Xcode не требуется.
+- Для запуска тестов (`swift test`) нужен Xcode 16+ из-за Swift Testing; для сборки и запуска приложения Xcode не требуется. Для метаданных App Intents (Shortcuts/Siri) в `package-avedo.sh` и релизной сборке используется `appintentsmetadataprocessor` из Xcode: без Xcode dev-сборка запускается с предупреждением, а релизная сборка требует Xcode; в сборке без метаданных интент Shortcuts/Siri недоступен.
 
 ## Сборка и установка
 

@@ -12,6 +12,8 @@ final class SearchPanelController: NSObject, ObservableObject {
 
     private weak var model: DeskModel?
     private var session: GlobalSearchSession?
+    /// Запрос из Siri/Shortcuts/URL, пришедший до готовности модели.
+    private var pendingQuery: String?
     private var panel: SearchPanel?
     private var keyMonitor: Any?
     private var observer: NSObjectProtocol?
@@ -36,10 +38,19 @@ final class SearchPanelController: NSObject, ObservableObject {
     func attach(model: DeskModel) {
         self.model = model
         session?.attach(model: model)
+        if let query = pendingQuery {
+            pendingQuery = nil
+            show(query: query)
+        }
     }
 
-    func show() {
-        guard let model else { return }
+    /// Открывает панель; `query` подставляется в поле (пустая строка — пустое поле).
+    /// Если модели ещё нет, запрос ждёт `attach(model:)`.
+    func show(query: String? = nil) {
+        guard let model else {
+            if let query { pendingQuery = query }
+            return
+        }
         let session: GlobalSearchSession
         if let current = self.session {
             current.attach(model: model)
@@ -56,6 +67,9 @@ final class SearchPanelController: NSObject, ObservableObject {
         panel.makeKeyAndOrderFront(nil)
         installMonitor()
         session.begin()
+        if let query {
+            session.query = query
+        }
     }
 
     func hide() {

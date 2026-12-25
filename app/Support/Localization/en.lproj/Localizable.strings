@@ -289,6 +289,7 @@
 "Заполнить из" = "Fill from";
 "Запоминать нечего." = "Nothing to remember.";
 "Запомнено." = "Remembered.";
+"Запрос" = "Query";
 "Запрос доступа к «Контактам» уже открыт." = "The request for Contacts access is already open.";
 "Запрос доступа к «Напоминаниям» уже открыт." = "The request for Reminders access is already open.";
 "Запросить доступ" = "Request access";
@@ -389,6 +390,7 @@
 "Название поля" = "Field name";
 "Название эпика" = "Epic name";
 "Найти" = "Find";
+"Найти в Avedo" = "Find in Avedo";
 "Найти заново" = "Find again";
 "Найти файл заново" = "Find file again";
 "Найти файл через Spotlight, выбрать в Finder или взять выделение Finder" = "Find a file via Spotlight, choose it in Finder, or take the Finder selection";
@@ -501,6 +503,7 @@
 "Открыть вложение" = "Open attachment";
 "Открыть задачу" = "Open task";
 "Открыть заметку в Заметках" = "Open note in Notes";
+"Открыть поиск Avedo с запросом." = "Open Avedo search with a query.";
 "Открыть заметку в приложении «Заметки», чтобы посмотреть вложения" = "Open the note in the Notes app to view attachments";
 "Открыть заметку в разделе «Заметки»" = "Open note in Notes";
 "Открыть календарь" = "Open Calendar";

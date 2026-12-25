@@ -39,6 +39,20 @@ final class DeskAppDelegate: NSObject, NSApplicationDelegate {
         spotlightRouter.handle(userActivity)
     }
 
+    /// Ссылка `avedo://search?q=...` из Shortcuts/браузера: запрос уходит в
+    /// мост, панель поиска откроется после готовности модели.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        var handled = false
+        for url in urls {
+            guard let query = SearchURL.query(from: url) else { continue }
+            handled = true
+            SearchRequestBridge.shared.submit(query)
+        }
+        if handled {
+            spotlightRouter.activateMainWindow()
+        }
+    }
+
     /// Выход дописывает индекс почты. Подготовленное автообновление ставит
     /// установщик Sparkle: он ждёт завершения процесса, а выход до готовности
     /// обновления ничего не устанавливает и не перезапускает приложение.
@@ -136,6 +150,9 @@ struct DeskApp: App {
                 .onAppear {
                     appDelegate.model = model
                     searchPanel.attach(model: model)
+                    SearchRequestBridge.shared.attach { query in
+                        searchPanel.show(query: query)
+                    }
                     appDelegate.spotlightRouter.attach(model: model)
                     if !CommandLine.arguments.contains("--render-dir") {
                         appDelegate.spotlightIndexer.attach(model: model)

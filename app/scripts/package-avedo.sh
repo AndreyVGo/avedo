@@ -31,6 +31,59 @@ fi
 if [[ -n "${AVEDO_BUILD:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $AVEDO_BUILD" "$app/Contents/Info.plist"
 fi
+# SwiftPM не запускает штатный процессор App Intents, поэтому метаданные для
+# Shortcuts/Siri генерируются здесь. Без Metadata.appintents система не увидит
+# интент «Найти в Avedo». Процессор живёт в toolchain Xcode (не в CLT).
+developer="${DEVELOPER_DIR:-}"
+if [[ -z "$developer" ]]; then
+  selected="$(xcode-select -p 2>/dev/null || true)"
+  if [[ "$selected" == */Xcode.app/Contents/Developer ]]; then
+    developer="$selected"
+  elif [[ -d /Applications/Xcode.app/Contents/Developer ]]; then
+    developer=/Applications/Xcode.app/Contents/Developer
+  fi
+fi
+appintents_processor="$developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor"
+if [[ -n "$developer" && -x "$appintents_processor" ]]; then
+  work="$(mktemp -d "${TMPDIR:-/tmp}/avedo-appintents.XXXXXX")"
+  find "$root/Sources/Desk" -name "*.swift" -type f > "$work/sources.txt"
+  find "$root/.build/out/Intermediates.noindex" -path "*Desk-p.build*" -name "*.swiftconstvalues" -type f > "$work/constvals.txt" 2>/dev/null || true
+  if [[ ! -s "$work/constvals.txt" ]]; then
+    find "$root/.build" -name "*.swiftconstvalues" -type f > "$work/constvals.txt" 2>/dev/null || true
+  fi
+  : > "$work/deps.txt"
+  sdk_root="$(DEVELOPER_DIR="$developer" xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)"
+  deployment="$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist")"
+  xcode_version="$(/usr/libexec/PlistBuddy -c "Print :DTXcodeBuild" "$developer/../Info.plist" 2>/dev/null || echo unknown)"
+  if [[ -n "$sdk_root" ]]; then
+    if ! "$appintents_processor" \
+      --output "$app/Contents/Resources" \
+      --toolchain-dir "$developer/Toolchains/XcodeDefault.xctoolchain" \
+      --module-name Desk \
+      --sdk-root "$sdk_root" \
+      --xcode-version "$xcode_version" \
+      --platform-family macos \
+      --deployment-target "$deployment" \
+      --target-triple "arm64-apple-macos$deployment" \
+      --source-file-list "$work/sources.txt" \
+      --swift-const-vals-list "$work/constvals.txt" \
+      --metadata-file-list "$work/deps.txt"; then
+      echo "Внимание: не удалось собрать Metadata.appintents для App Intents." >&2
+    fi
+  else
+    echo "Внимание: SDK Xcode не найден; Metadata.appintents не создан." >&2
+  fi
+  rm -rf "$work"
+else
+  echo "Внимание: appintentsmetadataprocessor не найден (нужен Xcode); Metadata.appintents не создан." >&2
+fi
+if [[ ! -e "$app/Contents/Resources/Metadata.appintents/extract.actionsdata" ]]; then
+  echo "Внимание: Shortcuts и Siri не увидят «Найти в Avedo» без Metadata.appintents." >&2
+  if [[ "$release" == "1" ]]; then
+    echo "Для AVEDO_RELEASE=1 нужны метаданные App Intents: установите Xcode и повторите сборку." >&2
+    exit 1
+  fi
+fi
 # Копия бинарника не включает Info.plist в подпись. Без этого macOS убивает пакет: Code Signature Invalid.
 # Подпись по умолчанию ad-hoc. Свой сертификат — только если явно заданы
 # AVEDO_SIGN_IDENTITY и (при необходимости) AVEDO_SIGN_KEYCHAIN.

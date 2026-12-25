@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// возвращаются вызывающему и не роняют приложение.
 @MainActor
 final class CoreSpotlightIndex: SpotlightIndexing {
-    private static let batchSize = 100
+    nonisolated private static let batchSize = 100
 
     private let index: CSSearchableIndex
 
@@ -49,7 +49,7 @@ final class CoreSpotlightIndex: SpotlightIndexing {
 
     // MARK: - Пакеты
 
-    private static func indexItems(
+    nonisolated private static func indexItems(
         _ objects: [CSSearchableItem],
         in index: CSSearchableIndex,
         completion: @escaping (Error?) -> Void
@@ -69,7 +69,7 @@ final class CoreSpotlightIndex: SpotlightIndexing {
         }
     }
 
-    private static func deleteIdentifiers(
+    nonisolated private static func deleteIdentifiers(
         _ identifiers: [String],
         in index: CSSearchableIndex,
         completion: @escaping (Error?) -> Void
@@ -91,7 +91,7 @@ final class CoreSpotlightIndex: SpotlightIndexing {
 
     // MARK: - Элемент
 
-    private static func searchableItem(_ item: SpotlightItem) -> CSSearchableItem {
+    nonisolated private static func searchableItem(_ item: SpotlightItem) -> CSSearchableItem {
         let attributes = CSSearchableItemAttributeSet(contentType: contentType(for: item.kind))
         attributes.title = item.title
         attributes.contentDescription = item.summary.isEmpty ? nil : item.summary
@@ -104,7 +104,7 @@ final class CoreSpotlightIndex: SpotlightIndexing {
         )
     }
 
-    private static func contentType(for kind: SpotlightItemKind) -> UTType {
+    nonisolated private static func contentType(for kind: SpotlightItemKind) -> UTType {
         switch kind {
         case .mail: .emailMessage
         case .task, .note: .text
@@ -139,7 +139,7 @@ final class SpotlightDeepLinkRouter {
             NSLog("Avedo Spotlight: неизвестная ссылка")
             return true
         }
-        activate()
+        activateMainWindow()
         guard model != nil else {
             queue.enqueue(target)
             return true
@@ -161,7 +161,7 @@ final class SpotlightDeepLinkRouter {
         }
     }
 
-    private func activate() {
+    func activateMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
         let windows = NSApp.windows.filter { $0.canBecomeMain && !($0 is NSPanel) }
         if let window = NSApp.mainWindow ?? windows.first {

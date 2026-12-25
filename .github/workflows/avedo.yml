@@ -24,6 +24,8 @@ jobs:
         run: app/scripts/package-avedo.sh
       - name: В пакете нет data
         run: test ! -e app/.build/Avedo.app/data && test ! -e app/.build/Avedo.app/Contents/Resources/data
+      - name: App Intents metadata
+        run: test -s app/.build/Avedo.app/Contents/Resources/Metadata.appintents/extract.actionsdata
       - name: Минимальная версия macOS
         run: |
           test "$(plutil -extract LSMinimumSystemVersion raw app/.build/Avedo.app/Contents/Info.plist)" = "13.0"
