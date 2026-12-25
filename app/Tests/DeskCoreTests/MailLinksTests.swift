@@ -62,23 +62,7 @@ private final class LinksFakeMail: MailStoring {
 
 @MainActor
 struct MailLinksTests {
-    private func inbox() -> DeskMailbox {
-        DeskMailbox(
-            id: MailIdentity.mailbox(account: "iCloud", name: "INBOX"),
-            account: "iCloud",
-            name: "INBOX",
-            inbox: true
-        )
-    }
 
-    private func archive() -> DeskMailbox {
-        DeskMailbox(
-            id: MailIdentity.mailbox(account: "iCloud", name: "Archive"),
-            account: "iCloud",
-            name: "Archive",
-            inbox: false
-        )
-    }
 
     private func makeLetter(
         box: DeskMailbox,
@@ -90,48 +74,33 @@ struct MailLinksTests {
         received: TimeInterval = 100,
         rfcID: String? = nil
     ) -> DeskLetter {
-        DeskLetter(
-            id: MailIdentity.letter(mailboxID: box.id, messageID: messageID),
-            mailboxID: box.id,
+        testLetter(
+            box: box,
             messageID: messageID,
             subject: subject,
             sender: sender,
-            received: Date(timeIntervalSince1970: received),
             read: read,
             flagged: flagged,
+            received: received,
             rfcID: rfcID
         )
-    }
-
-    private func temporaryIndexURL() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("desk-mail-links-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("mail-index.json")
     }
 
     private func makeModel(
         cards: [WorkCard] = [],
         section: Section = .tasks
     ) -> (model: DeskModel, store: TestDeskStore) {
-        var snapshot = DeskSnapshot.empty
-        snapshot.cards = cards
-        snapshot.settings.place = Place(section: section, taskLayout: .board, cardID: nil)
-        let store = TestDeskStore(snapshot)
-        let model = DeskModel(snapshot: snapshot, store: store)
+        let (model, store) = testModel(cards: cards, section: section)
         model.mailSendDelay = 0
-        model.mailIndexFileURL = temporaryIndexURL()
+        model.mailIndexFileURL = testTempURL(prefix: "desk-mail-links", filename: "mail-index.json")
         return (model, store)
-    }
-
-    private func card(_ id: String = "T-1", letters: [TaskLetterLink] = [], mail: [TaskMail] = []) -> WorkCard {
-        WorkCard(id: id, title: "Задача", column: .new, quadrant: 1, mail: mail, letters: letters)
     }
 
     // MARK: - Ссылка из письма
 
     @Test func letterLinkPrefersRFCAndKeepsRealMailbox() throws {
         let (model, _) = makeModel()
-        let box = inbox()
+        let box = testInbox()
         let withRFC = makeLetter(box: box, messageID: "1", subject: "  План\nна неделю ", rfcID: " <ABC@Mail.Example> ")
 
         let link = try #require(model.letterLink(for: withRFC))
@@ -151,7 +120,7 @@ struct MailLinksTests {
 
     @Test func syntheticUnreadNeverEntersLink() throws {
         let (model, _) = makeModel()
-        let realBox = inbox()
+        let realBox = testInbox()
         // Письмо из сводной папки: id собран от синтетического ящика, но письмо помнит реальный ящик.
         let fromSmart = DeskLetter(
             id: MailIdentity.letter(mailboxID: MailIdentity.smartUnreadID, messageID: "10"),
@@ -197,7 +166,7 @@ struct MailLinksTests {
         #expect(recovered.mailbox == "INBOX")
 
         // Явная ссылка с синтетическим аккаунтом не привязывается.
-        let (bound, _) = makeModel(cards: [card()])
+        let (bound, _) = makeModel(cards: [testCard()])
         let synthetic = TaskLetterLink(
             rfcID: "synthetic@host",
             account: MailIdentity.smartUnreadAccount,
@@ -212,8 +181,8 @@ struct MailLinksTests {
     // MARK: - Привязка, дедуп, отвязка и сохранение
 
     @Test func bindDeduplicatesPersistsAndUnbindKeepsTask() throws {
-        let (model, store) = makeModel(cards: [card(mail: [TaskMail(id: "D-4", title: "Договор")])])
-        let letter = makeLetter(box: inbox(), messageID: "1", subject: "Договор", rfcID: "doc@host")
+        let (model, store) = makeModel(cards: [testCard(mail: [TaskMail(id: "D-4", title: "Договор")])])
+        let letter = makeLetter(box: testInbox(), messageID: "1", subject: "Договор", rfcID: "doc@host")
         let link = try #require(model.letterLink(for: letter))
 
         #expect(model.bindLetter("T-1", letter: letter))
@@ -230,7 +199,7 @@ struct MailLinksTests {
         #expect(!model.bindLetter("нет-такой", letter: letter))
 
         let reopened = DeskModel(snapshot: store.snapshot, store: store)
-        reopened.mailIndexFileURL = temporaryIndexURL()
+        reopened.mailIndexFileURL = testTempURL(prefix: "desk-mail-links", filename: "mail-index.json")
         #expect(reopened.cards[0].letters.map(\.linkKey) == [link.linkKey])
         #expect(reopened.cards[0].letters[0].subject == "Договор")
         #expect(reopened.cards[0].mail == [TaskMail(id: "D-4", title: "Договор")])
@@ -243,8 +212,8 @@ struct MailLinksTests {
     }
 
     @Test func bindLetterLinkTakesSubjectFromIndexWhenEmpty() throws {
-        let (model, _) = makeModel(cards: [card()])
-        let box = inbox()
+        let (model, _) = makeModel(cards: [testCard()])
+        let box = testInbox()
         let letter = makeLetter(box: box, messageID: "5", subject: "Акт сверки", rfcID: "act@host")
         model.recordMailBody(letter: letter, body: "Текст", persist: false)
         let link = TaskLetterLink(account: "iCloud", mailbox: "INBOX", appID: "5", subject: "   ")
@@ -264,7 +233,7 @@ struct MailLinksTests {
 
     @Test func createTaskFromMailKeepsTheRestOfTheDesk() throws {
         let (model, _) = makeModel()
-        let letter = makeLetter(box: inbox(), messageID: "1", subject: "  Договор\nна подпись  ", rfcID: "deal@host")
+        let letter = makeLetter(box: testInbox(), messageID: "1", subject: "  Договор\nна подпись  ", rfcID: "deal@host")
 
         let id = try #require(model.createTask(fromMail: letter))
         let created = try #require(model.card(id))
@@ -287,7 +256,7 @@ struct MailLinksTests {
     @Test func createTaskFromMailRejectsEmptySubject() {
         let (model, _) = makeModel()
         let before = model.cards
-        let empty = makeLetter(box: inbox(), messageID: "1", subject: "  \n  ")
+        let empty = makeLetter(box: testInbox(), messageID: "1", subject: "  \n  ")
         #expect(model.createTask(fromMail: empty) == nil)
         #expect(model.cards == before)
     }
@@ -295,7 +264,7 @@ struct MailLinksTests {
     // MARK: - Связанные задачи и предикат
 
     @Test func linkedCardsIgnoreLegacyMail() throws {
-        let box = inbox()
+        let box = testInbox()
         let letter = makeLetter(box: box, messageID: "1", subject: "Договор", rfcID: "doc@host")
         let link = TaskLetterLink(rfcID: "doc@host", account: "iCloud", mailbox: "INBOX", appID: "1", subject: "Договор")
         let legacyID = letter.id
@@ -316,10 +285,10 @@ struct MailLinksTests {
     }
 
     @Test func linkedCardsMatchCompositeLinkForLetterWithRFC() {
-        let box = inbox()
+        let box = testInbox()
         let letter = makeLetter(box: box, messageID: "1", subject: "Письмо", rfcID: "new@host")
         let composite = TaskLetterLink(account: "iCloud", mailbox: "INBOX", appID: "1", subject: "Письмо")
-        let (model, _) = makeModel(cards: [card(letters: [composite])])
+        let (model, _) = makeModel(cards: [testCard(letters: [composite])])
         #expect(model.isLetterLinked(letter))
         #expect(model.linkedCards(for: letter).map(\.id) == ["T-1"])
     }
@@ -327,7 +296,7 @@ struct MailLinksTests {
     // MARK: - Пикер по локальному индексу
 
     @Test func pickerLettersReadsOnlyIndexAndFilters() throws {
-        let box = inbox()
+        let box = testInbox()
         let first = makeLetter(box: box, messageID: "1", subject: "Акт сверки", sender: "buh@example.com", received: 100, rfcID: "act@host")
         let second = makeLetter(box: box, messageID: "2", subject: "Договор аренды", sender: "Босс <boss@example.com>", received: 200)
         let (model, _) = makeModel()
@@ -366,7 +335,7 @@ struct MailLinksTests {
         let cal = Calendar.current
         let now = Date()
         let old = cal.date(byAdding: .day, value: -30, to: now) ?? now
-        let box = inbox()
+        let box = testInbox()
         func item(_ id: String, subject: String, sender: String, received: Date, read: Bool, flagged: Bool, rfc: String? = nil) -> DeskLetter {
             makeLetter(
                 box: box,
@@ -406,10 +375,10 @@ struct MailLinksTests {
     }
 
     @Test func searchMailIndexFiltersLinkedOnlyWithoutBreakingCache() throws {
-        let box = inbox()
+        let box = testInbox()
         let first = makeLetter(box: box, messageID: "1", subject: "Акт сверки", sender: "buh@example.com", received: 100, rfcID: "act@host")
         let second = makeLetter(box: box, messageID: "2", subject: "Акт без связи", sender: "boss@example.com", received: 200)
-        let (model, _) = makeModel(cards: [card(letters: [
+        let (model, _) = makeModel(cards: [testCard(letters: [
             TaskLetterLink(rfcID: "act@host", account: "iCloud", mailbox: "INBOX", appID: "1", subject: "Акт сверки"),
         ])])
         model.recordMailBody(letter: first, body: "подписанный акт", persist: false)
@@ -437,12 +406,12 @@ struct MailLinksTests {
     // MARK: - Открытие письма из задачи
 
     @Test func openLetterFromTaskSwitchesSectionLoadsOnceAndOpensByRFC() throws {
-        let box = inbox()
+        let box = testInbox()
         let letter = makeLetter(box: box, messageID: "1", subject: "Договор", rfcID: "doc@host")
         let link = TaskLetterLink(rfcID: "doc@host", account: "iCloud", mailbox: "INBOX", appID: "1", subject: "Договор")
-        let (model, _) = makeModel(cards: [card(letters: [link])])
+        let (model, _) = makeModel(cards: [testCard(letters: [link])])
         let gate = LinksFakeMail()
-        gate.mailboxes = [archive(), box]
+        gate.mailboxes = [testArchive(), box]
         gate.letters = [letter]
         gate.bodies[letter.id] = "Текст договора"
         model.use(gate)
@@ -466,10 +435,10 @@ struct MailLinksTests {
     }
 
     @Test func openLetterFromTaskOpensByCompositeKeyWhenNoRFC() throws {
-        let box = inbox()
+        let box = testInbox()
         let letter = makeLetter(box: box, messageID: "7", subject: "Без номера")
         let link = TaskLetterLink(account: "iCloud", mailbox: "INBOX", appID: "7", subject: "Без номера")
-        let (model, _) = makeModel(cards: [card(letters: [link])])
+        let (model, _) = makeModel(cards: [testCard(letters: [link])])
         let gate = LinksFakeMail()
         gate.mailboxes = [box]
         gate.letters = [letter]
@@ -485,12 +454,12 @@ struct MailLinksTests {
     }
 
     @Test func openLetterFromTaskFallsBackToLocalIndex() throws {
-        let box = inbox()
-        let moved = archive()
+        let box = testInbox()
+        let moved = testArchive()
         let letter = makeLetter(box: moved, messageID: "7", subject: "Перенесённое", rfcID: "moved@host")
         // Ссылка помнит старый ящик INBOX, а письмо в индексе уже в Archive.
         let link = TaskLetterLink(rfcID: "moved@host", account: "iCloud", mailbox: "INBOX", appID: "old-app-id", subject: "Перенесённое")
-        let (model, _) = makeModel(cards: [card(letters: [link])])
+        let (model, _) = makeModel(cards: [testCard(letters: [link])])
         let gate = LinksFakeMail()
         gate.mailboxes = [box, moved]
         gate.letters = [letter]
@@ -517,11 +486,11 @@ struct MailLinksTests {
     }
 
     @Test func openLetterFromTaskNotFoundKeepsLink() throws {
-        let letter = makeLetter(box: inbox(), messageID: "1", subject: "Пропало")
+        let letter = makeLetter(box: testInbox(), messageID: "1", subject: "Пропало")
         let link = TaskLetterLink(account: "iCloud", mailbox: "INBOX", appID: "1", subject: "Пропало")
-        let (model, _) = makeModel(cards: [card(letters: [link])])
+        let (model, _) = makeModel(cards: [testCard(letters: [link])])
         let gate = LinksFakeMail()
-        gate.mailboxes = [inbox()]
+        gate.mailboxes = [testInbox()]
         gate.letters = [letter]
         model.use(gate)
 
@@ -538,14 +507,14 @@ struct MailLinksTests {
     @Test func openLetterFromTaskWithoutStoreOrWithReadErrorKeepsLink() throws {
         let link = TaskLetterLink(rfcID: "doc@host", account: "iCloud", mailbox: "INBOX", appID: "1", subject: "Договор")
 
-        let (noStore, _) = makeModel(cards: [card(letters: [link])])
+        let (noStore, _) = makeModel(cards: [testCard(letters: [link])])
         noStore.openLetterFromTask(link)
         #expect(noStore.taskLetterNotice == "Почта не подключена")
         #expect(noStore.cards[0].letters == [link])
 
-        let (denied, _) = makeModel(cards: [card(letters: [link])])
+        let (denied, _) = makeModel(cards: [testCard(letters: [link])])
         let gate = LinksFakeMail()
-        gate.mailboxes = [inbox()]
+        gate.mailboxes = [testInbox()]
         gate.available = false
         denied.use(gate)
         denied.openLetterFromTask(link)
@@ -555,11 +524,11 @@ struct MailLinksTests {
     }
 
     @Test func openLetterFromTaskNeverSelectsSyntheticUnread() throws {
-        let box = inbox()
+        let box = testInbox()
         let letter = makeLetter(box: box, messageID: "1", subject: "Письмо", rfcID: "only@rfc")
         // Ссылка только с RFC-номером: ящик неизвестен, должен выбраться реальный ящик по умолчанию.
         let link = TaskLetterLink(rfcID: "only@rfc", subject: "Письмо")
-        let (model, _) = makeModel(cards: [card(letters: [link])])
+        let (model, _) = makeModel(cards: [testCard(letters: [link])])
         let gate = LinksFakeMail()
         gate.mailboxes = [box, DeskMailbox(
             id: MailIdentity.smartUnreadID,
@@ -582,9 +551,9 @@ struct MailLinksTests {
     // MARK: - Кэши связей и индексов
 
     @Test func linkedKeysAndCardsCacheFollowCardChanges() throws {
-        let box = inbox()
+        let box = testInbox()
         let letter = makeLetter(box: box, messageID: "1", subject: "Письмо", rfcID: "cache@host")
-        let (model, _) = makeModel(cards: [card()])
+        let (model, _) = makeModel(cards: [testCard()])
         #expect(model.linkedLetterKeys().isEmpty)
         #expect(!model.isLetterLinked(letter))
         #expect(model.bindLetter("T-1", letter: letter))
@@ -603,7 +572,7 @@ struct MailLinksTests {
     }
 
     @Test func indexEntryUsesVersionedIndexAndPicksNewestDuplicate() throws {
-        let box = inbox()
+        let box = testInbox()
         let (model, _) = makeModel()
         let first = makeLetter(box: box, messageID: "1", subject: "Первый", received: 100, rfcID: "<dup@host>")
         let second = makeLetter(box: box, messageID: "2", subject: "Второй", received: 200, rfcID: "dup@host")
@@ -624,7 +593,7 @@ struct MailLinksTests {
     }
 
     @Test func pickerLettersUsesNormalizedSortedCacheAndUpdatesOnRecordChange() {
-        let box = inbox()
+        let box = testInbox()
         let (model, _) = makeModel()
         let first = makeLetter(box: box, messageID: "1", subject: "Альфа", sender: "A@Example.com", received: 100)
         let second = makeLetter(box: box, messageID: "2", subject: "Бета", sender: "B@Example.com", received: 200)
@@ -642,7 +611,7 @@ struct MailLinksTests {
     }
 
     @Test func letterLinkRecoversMailboxFromIndexByRFC() throws {
-        let box = inbox()
+        let box = testInbox()
         let (model, _) = makeModel()
         let lost = DeskLetter(
             id: MailIdentity.letter(mailboxID: MailIdentity.smartUnreadID, messageID: "11"),

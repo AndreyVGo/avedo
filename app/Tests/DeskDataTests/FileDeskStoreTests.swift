@@ -631,12 +631,11 @@ struct FileDeskStoreTests {
     }
 
     private func waitForFile(_ url: URL) async throws -> String {
-        let deadline = Date().addingTimeInterval(2)
-        while Date() < deadline {
+        try await waitUntil {
             if let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty {
-                return text
+                return true
             }
-            try await Task.sleep(for: .milliseconds(20))
+            return false
         }
         let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         #expect(!text.isEmpty)

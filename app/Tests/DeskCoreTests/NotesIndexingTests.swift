@@ -114,11 +114,6 @@ struct NotesIndexingTests {
         )
     }
 
-    private func temporaryIndexURL() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("desk-notes-indexing-tests-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("notes-index.json")
-    }
 
     private func openNotes(
         folders: [DeskNoteFolder] = [],
@@ -128,7 +123,7 @@ struct NotesIndexingTests {
         batchLimit: Int = 150
     ) -> (model: DeskModel, gate: IndexFakeNotes) {
         let model = DeskModel.sample()
-        model.notesIndexFileURL = indexFile ?? temporaryIndexURL()
+        model.notesIndexFileURL = indexFile ?? testTempURL(prefix: "desk-notes-indexing-tests", filename: "notes-index.json")
         model.notesIndexBatchLimit = batchLimit
         let gate = IndexFakeNotes()
         gate.folders = folders
@@ -138,19 +133,12 @@ struct NotesIndexingTests {
         return (model, gate)
     }
 
-    private func waitFor(_ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        for _ in 0 ..< 200 {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        return condition()
-    }
 
     @Test func startupDoesNotStartIndexing() {
         var snapshot = DeskSnapshot.sample()
         snapshot.settings.place = Place(section: .notes, taskLayout: .board, cardID: nil)
         let model = DeskModel(snapshot: snapshot, store: nil)
-        model.notesIndexFileURL = temporaryIndexURL()
+        model.notesIndexFileURL = testTempURL(prefix: "desk-notes-indexing-tests", filename: "notes-index.json")
         let gate = IndexFakeNotes()
         gate.folders = [folder()]
         gate.notes = [note(id: "n1", title: "План", folder: folder())]
@@ -177,7 +165,7 @@ struct NotesIndexingTests {
         #expect(!model.notesIndexRunning)
 
         let bare = DeskModel.sample()
-        bare.notesIndexFileURL = temporaryIndexURL()
+        bare.notesIndexFileURL = testTempURL(prefix: "desk-notes-indexing-tests", filename: "notes-index.json")
         bare.show(section: .notes)
         #expect(!bare.notesIndexRunning)
         #expect(bare.notesIndexTask == nil)
@@ -193,7 +181,7 @@ struct NotesIndexingTests {
             ]
         )
         #expect(gate.loadCalls == 1)
-        let started = await waitFor { model.notesIndexDone == 2 && !model.notesIndexRunning }
+        let started = await waitUntil { model.notesIndexDone == 2 && !model.notesIndexRunning }
         #expect(started)
         #expect(model.notesIndexTotal == 2)
         #expect(model.notesIndexNotice == nil)
@@ -213,7 +201,7 @@ struct NotesIndexingTests {
             ]
         )
         gate.bodies["n2"] = "Секретный ингредиент — соль"
-        let done = await waitFor { model.notesIndexDone == 3 && !model.notesIndexRunning }
+        let done = await waitUntil { model.notesIndexDone == 3 && !model.notesIndexRunning }
         #expect(done)
         #expect(model.notesIndexTotal == 3)
         #expect(model.notesIndexNotice == nil)
@@ -241,7 +229,7 @@ struct NotesIndexingTests {
             notes: (1 ... 5).map { note(id: "n\($0)", title: "Заметка \($0)", folder: box) },
             batchLimit: 2
         )
-        let done = await waitFor { model.notesIndexDone == 5 && !model.notesIndexRunning }
+        let done = await waitUntil { model.notesIndexDone == 5 && !model.notesIndexRunning }
         #expect(done)
         #expect(model.notesIndexTotal == 5)
         #expect(gate.indexCalls.map(\.offset) == [0, 2, 4])
@@ -262,7 +250,7 @@ struct NotesIndexingTests {
                 note(id: "n3", title: "Письмо", folder: second),
             ]
         )
-        let done = await waitFor { model.notesIndexDone == 3 && !model.notesIndexRunning }
+        let done = await waitUntil { model.notesIndexDone == 3 && !model.notesIndexRunning }
         #expect(done)
         #expect(model.notesIndexTotal == 3)
         #expect(Set(gate.indexCalls.map(\.folderID)) == ["f1", "f2"])
@@ -280,7 +268,7 @@ struct NotesIndexingTests {
                 note(id: "n2", title: "Отчёт", folder: box, modified: 200),
             ]
         )
-        let done = await waitFor { model.notesIndexDone == 2 && !model.notesIndexRunning }
+        let done = await waitUntil { model.notesIndexDone == 2 && !model.notesIndexRunning }
         #expect(done)
         let calls = gate.indexCalls.count
         #expect(calls == 1)
@@ -291,7 +279,8 @@ struct NotesIndexingTests {
         #expect(gate.indexCalls.count == calls)
 
         model.loadNotes(force: true)
-        try? await Task.sleep(nanoseconds: 60_000_000)
+        let reloaded = await waitUntil { gate.loadCalls == 2 && !model.notesLoading }
+        #expect(reloaded)
         #expect(gate.indexCalls.count == calls)
         #expect(!model.notesIndexRunning)
         #expect(model.notesIndexEntries == bodiesBefore)
@@ -303,7 +292,7 @@ struct NotesIndexingTests {
             folders: [box],
             notes: [note(id: "n1", title: "План", folder: box, modified: 100)]
         )
-        let first = await waitFor { model.notesIndexDone == 1 && !model.notesIndexRunning }
+        let first = await waitUntil { model.notesIndexDone == 1 && !model.notesIndexRunning }
         #expect(first)
         #expect(model.notesIndexEntries["n1"]?.body == "Тело «План»")
         let calls = gate.indexCalls.count
@@ -311,7 +300,7 @@ struct NotesIndexingTests {
         gate.notes[0].modified = 500
         gate.bodies["n1"] = "Обновлённое тело"
         model.loadNotes(force: true)
-        let second = await waitFor {
+        let second = await waitUntil {
             model.notesIndexEntries["n1"]?.body == "Обновлённое тело" && !model.notesIndexRunning
         }
         #expect(second)
@@ -325,7 +314,7 @@ struct NotesIndexingTests {
             folders: [box],
             notes: [note(id: "n1", title: "Секретная", folder: box, protected: true)]
         )
-        let done = await waitFor { model.notesIndexDone == 1 && !model.notesIndexRunning }
+        let done = await waitUntil { model.notesIndexDone == 1 && !model.notesIndexRunning }
         #expect(done)
         let entry = model.notesIndexEntries["n1"]
         #expect(entry?.protected == true)
@@ -340,7 +329,7 @@ struct NotesIndexingTests {
 
     @Test func indexErrorShowsNoticeKeepsOldEntriesAndStops() async throws {
         let box = folder()
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-indexing-tests", filename: "notes-index.json")
         try FileManager.default.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let old: [String: NotesIndexEntry] = [
             "n1": NotesIndexEntry(
@@ -363,7 +352,7 @@ struct NotesIndexingTests {
         )
         gate.failIndex = true
         // Перезапуск после загрузки, т.к. старый индекс устарел.
-        let failed = await waitFor { model.notesIndexNotice != nil && !model.notesIndexRunning }
+        let failed = await waitUntil { model.notesIndexNotice != nil && !model.notesIndexRunning }
         #expect(failed)
         #expect(model.notesIndexNotice?.contains("Не удалось проиндексировать") == true)
         #expect(model.notesIndexEntries["n1"]?.body == "Старое тело")
@@ -371,7 +360,8 @@ struct NotesIndexingTests {
         #expect(model.notesIndexEntries["n1"]?.title == "Старое имя")
         let calls = gate.indexCalls.count
         #expect(calls >= 1)
-        try? await Task.sleep(nanoseconds: 60_000_000)
+        let idle = await waitUntil { gate.indexCalls.count == calls && !model.notesIndexRunning }
+        #expect(idle)
         #expect(gate.indexCalls.count == calls)
         #expect(!model.notesIndexRunning)
     }
@@ -384,9 +374,10 @@ struct NotesIndexingTests {
         )
         gate.deferIndex = true
         // Индексация уже стартовала при загрузке; дожидаемся отложенного вызова.
-        let pending = await waitFor { gate.deferred.count == 1 && model.notesIndexRunning }
+        let pending = await waitUntil { gate.deferred.count == 1 && model.notesIndexRunning }
         #expect(pending)
         #expect(model.notesIndexTotal == 1)
+        let task = model.notesIndexTask
 
         model.show(section: .today)
         #expect(!model.notesIndexRunning)
@@ -394,7 +385,7 @@ struct NotesIndexingTests {
             total: 1,
             notes: [NotesIndexedNote(id: "n1", title: "План", modified: 1_765_900_000, body: "Старое")]
         ))
-        try? await Task.sleep(nanoseconds: 60_000_000)
+        await task?.value
         #expect(model.notesIndexEntries["n1"] == nil)
     }
 
@@ -405,24 +396,25 @@ struct NotesIndexingTests {
         // Первая загрузка уже стартовала с неотложенным ответом: откладываем
         // ответы, перезапуская индексацию с force.
         gate.deferIndex = true
-        let firstPending = await waitFor { gate.deferred.count == 1 }
+        let firstPending = await waitUntil { gate.deferred.count == 1 }
         #expect(firstPending)
+        let firstTask = model.notesIndexTask
         model.startNotesIndexing(force: true)
-        let secondPending = await waitFor { gate.deferred.count == 2 }
+        let secondPending = await waitUntil { gate.deferred.count == 2 }
         #expect(secondPending)
 
         gate.finishDeferred(at: 0, with: NotesIndexedBatch(
             total: 1,
             notes: [NotesIndexedNote(id: "n1", title: "План", modified: 100, body: "Старое")]
         ))
-        try? await Task.sleep(nanoseconds: 60_000_000)
+        await firstTask?.value
         #expect(model.notesIndexEntries["n1"] == nil)
 
         gate.finishDeferred(at: 1, with: NotesIndexedBatch(
             total: 1,
             notes: [NotesIndexedNote(id: "n1", title: "План", modified: 100, body: "Новое")]
         ))
-        let finished = await waitFor { model.notesIndexEntries["n1"]?.body == "Новое" && !model.notesIndexRunning }
+        let finished = await waitUntil { model.notesIndexEntries["n1"]?.body == "Новое" && !model.notesIndexRunning }
         #expect(finished)
         #expect(model.notesIndexEntries["n1"]?.body == "Новое")
     }
@@ -434,24 +426,25 @@ struct NotesIndexingTests {
             notes: [note(id: "n1", title: "План", folder: box, modified: 100)]
         )
         gate.deferIndex = true
-        let firstPending = await waitFor { gate.deferred.count == 1 && model.notesIndexRunning }
+        let firstPending = await waitUntil { gate.deferred.count == 1 && model.notesIndexRunning }
         #expect(firstPending)
+        let firstTask = model.notesIndexTask
 
         model.loadNotes(force: true)
-        let secondPending = await waitFor { gate.deferred.count == 2 }
+        let secondPending = await waitUntil { gate.deferred.count == 2 }
         #expect(secondPending)
         gate.finishDeferred(at: 0, with: NotesIndexedBatch(
             total: 1,
             notes: [NotesIndexedNote(id: "n1", title: "План", modified: 100, body: "Старое")]
         ))
-        try? await Task.sleep(nanoseconds: 60_000_000)
+        await firstTask?.value
         #expect(model.notesIndexEntries["n1"] == nil)
 
         gate.finishDeferred(at: 1, with: NotesIndexedBatch(
             total: 1,
             notes: [NotesIndexedNote(id: "n1", title: "План", modified: 100, body: "Новое")]
         ))
-        let finished = await waitFor { model.notesIndexEntries["n1"]?.body == "Новое" && !model.notesIndexRunning }
+        let finished = await waitUntil { model.notesIndexEntries["n1"]?.body == "Новое" && !model.notesIndexRunning }
         #expect(finished)
     }
 
@@ -466,7 +459,7 @@ struct NotesIndexingTests {
             ]
         )
         gate.deferIndex = true
-        let firstPending = await waitFor { gate.deferred.count == 1 && model.notesIndexRunning }
+        let firstPending = await waitUntil { gate.deferred.count == 1 && model.notesIndexRunning }
         #expect(firstPending)
         #expect(model.notesIndexDone == 0)
         #expect(model.notesIndexTotal == 3)
@@ -478,7 +471,7 @@ struct NotesIndexingTests {
                 NotesIndexedNote(id: "n2", title: "Вторая", modified: 200, body: "Тело 2"),
             ]
         ))
-        let secondPending = await waitFor {
+        let secondPending = await waitUntil {
             gate.deferred.count == 2 && model.notesIndexDone == 2 && model.notesIndexRunning
         }
         #expect(secondPending)
@@ -491,7 +484,7 @@ struct NotesIndexingTests {
             total: 3,
             notes: [NotesIndexedNote(id: "n3", title: "Третья", modified: 300, body: "Тело 3")]
         ))
-        let finished = await waitFor { model.notesIndexDone == 3 && !model.notesIndexRunning }
+        let finished = await waitUntil { model.notesIndexDone == 3 && !model.notesIndexRunning }
         #expect(finished)
         #expect(model.notesIndexTotal == 3)
         #expect(model.notesIndexEntries["n3"]?.body == "Тело 3")
@@ -499,14 +492,14 @@ struct NotesIndexingTests {
 
     @Test func indexingPersistsToDiskThroughDebouncedWriter() async throws {
         let box = folder()
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-indexing-tests", filename: "notes-index.json")
         let (model, gate) = openNotes(
             folders: [box],
             notes: [note(id: "n1", title: "План", folder: box, modified: 100)],
             indexFile: indexURL
         )
         _ = gate
-        let done = await waitFor { model.notesIndexDone == 1 && !model.notesIndexRunning }
+        let done = await waitUntil { model.notesIndexDone == 1 && !model.notesIndexRunning }
         #expect(done)
         model.flushNotesIndex()
         let data = try Data(contentsOf: indexURL)
@@ -523,7 +516,7 @@ struct NotesIndexingTests {
             notes: [note(id: "n1", title: "Длинная", folder: box)]
         )
         gate.bodies["n1"] = String(repeating: "я", count: NotesIndex.bodyLimit + 500)
-        let done = await waitFor { model.notesIndexDone == 1 && !model.notesIndexRunning }
+        let done = await waitUntil { model.notesIndexDone == 1 && !model.notesIndexRunning }
         #expect(done)
         #expect(model.notesIndexEntries["n1"]?.body.count == NotesIndex.bodyLimit)
     }

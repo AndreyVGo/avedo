@@ -55,12 +55,7 @@ struct ArtifactsLinksTests {
         cards: [WorkCard] = [],
         contracts: [ContractNode] = []
     ) -> (model: DeskModel, store: TestDeskStore) {
-        var snapshot = DeskSnapshot.empty
-        snapshot.cards = cards
-        snapshot.contracts = contracts
-        let store = TestDeskStore(snapshot)
-        let model = DeskModel(snapshot: snapshot, store: store)
-        return (model, store)
+        testModel(cards: cards, section: .today, contracts: contracts)
     }
 
     private func taskCard(

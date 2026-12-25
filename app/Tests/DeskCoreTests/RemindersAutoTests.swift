@@ -6,39 +6,18 @@ import Testing
 struct RemindersAutoTests {
     // MARK: - Помощники
 
-    private func tempMapURL() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("desk-reminders-auto-tests-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("reminders-map.json")
-    }
 
     private func makeModel(
         cards: [WorkCard],
         section: Section = .today
     ) -> (model: DeskModel, store: TestDeskStore) {
-        var snapshot = DeskSnapshot.empty
-        snapshot.cards = cards
-        snapshot.settings.place = Place(section: section, taskLayout: .board, cardID: cards.first?.id)
-        let store = TestDeskStore(snapshot)
-        let model = DeskModel(snapshot: snapshot, store: store)
-        model.remindersMapFileURL = tempMapURL()
-        return (model, store)
-    }
-
-    private func card(
-        _ id: String = "C-1",
-        title: String = "Задача",
-        column: WorkColumn = .new,
-        quadrant: Int = 4,
-        description: String = ""
-    ) -> WorkCard {
-        WorkCard(
-            id: id,
-            title: title,
-            column: column,
-            quadrant: quadrant,
-            description: description
+        let (model, store) = testModel(
+            cards: cards,
+            section: section,
+            cardID: cards.first?.id
         )
+        model.remindersMapFileURL = testTempURL(prefix: "desk-reminders-auto-tests", filename: "reminders-map.json")
+        return (model, store)
     }
 
     private func waitForDebounce(_ model: DeskModel) async {
@@ -47,19 +26,11 @@ struct RemindersAutoTests {
         }
     }
 
-    private func waitUntil(_ body: @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(2)
-        while Date() < deadline {
-            if body() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return body()
-    }
 
     // MARK: - Локальные изменения задач
 
     @Test func localCardEditsAreDebouncedIntoSingleSync() async throws {
-        let (model, _) = makeModel(cards: [card("C-1", title: "Старое", column: .new, quadrant: 4)])
+        let (model, _) = makeModel(cards: [testCard("C-1", title: "Старое", column: .new, quadrant: 4)])
         let fake = FakeReminders()
         model.remindersLocalDebounce = 0.02
         model.use(fake)
@@ -91,12 +62,12 @@ struct RemindersAutoTests {
     }
 
     @Test func localChangesWithoutAccessAndWithoutStoreDoNothing() async throws {
-        let (noStore, _) = makeModel(cards: [card("C-1")])
+        let (noStore, _) = makeModel(cards: [testCard("C-1", quadrant: 4)])
         noStore.updateCard("C-1") { $0.title = "Новое" }
         #expect(noStore.remindersStatus == .idle)
         #expect(noStore.remindersDebounceTask == nil)
 
-        let (model, _) = makeModel(cards: [card("C-1")])
+        let (model, _) = makeModel(cards: [testCard("C-1", quadrant: 4)])
         let fake = FakeReminders()
         fake.gate = .notDetermined
         model.use(fake)
@@ -110,7 +81,7 @@ struct RemindersAutoTests {
     // MARK: - Вход в «Задачи» и доступ
 
     @Test func startupWithTasksSectionDoesNotSyncOrRequestAccess() {
-        let (model, _) = makeModel(cards: [card("C-1")], section: .tasks)
+        let (model, _) = makeModel(cards: [testCard("C-1", quadrant: 4)], section: .tasks)
         let fake = FakeReminders()
         fake.gate = .notDetermined
         model.use(fake)
@@ -122,7 +93,7 @@ struct RemindersAutoTests {
     }
 
     @Test func enteringTasksRequestsAccessOnceAndSyncs() throws {
-        let (model, _) = makeModel(cards: [card("C-1")], section: .today)
+        let (model, _) = makeModel(cards: [testCard("C-1", quadrant: 4)], section: .today)
         let fake = FakeReminders()
         fake.gate = .notDetermined
         var now = Date(timeIntervalSince1970: 1_000)
@@ -157,7 +128,7 @@ struct RemindersAutoTests {
     }
 
     @Test func refusedAccessShowsNoticeAndDoesNotRepeatRequest() throws {
-        let (model, _) = makeModel(cards: [card("C-1")], section: .today)
+        let (model, _) = makeModel(cards: [testCard("C-1", quadrant: 4)], section: .today)
         let fake = FakeReminders()
         fake.gate = .notDetermined
         fake.failRequest = true
@@ -205,7 +176,7 @@ struct RemindersAutoTests {
     // MARK: - Внешние изменения EKEventStoreChanged
 
     @Test func externalReminderChangesSyncOnlyWithAccessAndThrottle() async throws {
-        let (model, _) = makeModel(cards: [card("C-1")], section: .notes)
+        let (model, _) = makeModel(cards: [testCard("C-1", quadrant: 4)], section: .notes)
         let fake = FakeReminders()
         var now = Date(timeIntervalSince1970: 3_000)
         model.remindersNow = { now }
@@ -243,7 +214,7 @@ struct RemindersAutoTests {
     }
 
     @Test func syncApplyingReminderToCardDoesNotScheduleAnotherSync() throws {
-        let (model, _) = makeModel(cards: [card("C-1", title: "Задача")], section: .today)
+        let (model, _) = makeModel(cards: [testCard("C-1", title: "Задача", quadrant: 4)], section: .today)
         let fake = FakeReminders()
         var now = Date(timeIntervalSince1970: 4_000)
         model.remindersNow = { now }
@@ -269,7 +240,7 @@ struct RemindersAutoTests {
     // MARK: - Активация и таймер
 
     @Test func activationSyncsOnReturnAndThrottles() {
-        let (model, _) = makeModel(cards: [card("C-1")], section: .today)
+        let (model, _) = makeModel(cards: [testCard("C-1", quadrant: 4)], section: .today)
         let fake = FakeReminders()
         var now = Date(timeIntervalSince1970: 5_000)
         model.remindersNow = { now }
@@ -303,34 +274,44 @@ struct RemindersAutoTests {
     }
 
     @Test func fallbackTimerSyncsOnlyWhileActiveAndThrottled() async throws {
-        let (model, _) = makeModel(cards: [card("C-1")], section: .today)
+        let (model, _) = makeModel(cards: [testCard("C-1", quadrant: 4)], section: .today)
         let fake = FakeReminders()
         var now = Date(timeIntervalSince1970: 8_000)
         model.remindersNow = { now }
         model.remindersFallbackInterval = 0.02
+        let gate = FallbackTimerGate()
+        model.remindersSleep = { _ in await gate.sleep() }
         model.use(fake)
-        defer { model.stopRemindersAutoSync() }
+        defer {
+            model.stopRemindersAutoSync()
+            gate.tick()
+        }
 
-        try? await Task.sleep(for: .milliseconds(60))
+        await gate.waitUntilSleeping()
+        #expect(fake.loadCalls == 0)
+        gate.tick()
+        await gate.waitUntilSleeping()
         #expect(fake.loadCalls == 0)
 
         model.notifyRemindersAppBecameActive()
+        gate.tick()
         let synced = await waitUntil { fake.loadCalls == 1 }
         #expect(synced)
 
-        try? await Task.sleep(for: .milliseconds(80))
+        gate.tick()
+        await gate.waitUntilSleeping()
         #expect(fake.loadCalls == 1)
 
         now = now.addingTimeInterval(21)
+        gate.tick()
         let again = await waitUntil { fake.loadCalls == 2 }
         #expect(again)
-        model.stopRemindersAutoSync()
     }
 
     // MARK: - Защита от наложения, ошибки, остановка
 
     @Test func syncRequestsDuringSyncAreDeferredNotParallel() async throws {
-        let (model, _) = makeModel(cards: [card("C-1")], section: .today)
+        let (model, _) = makeModel(cards: [testCard("C-1", quadrant: 4)], section: .today)
         let fake = FakeReminders()
         fake.holdLoad = true
         model.remindersLocalDebounce = 0.02
@@ -362,7 +343,7 @@ struct RemindersAutoTests {
     }
 
     @Test func failureThrottlesAutoAttemptsButNotManualRetry() async throws {
-        let (model, _) = makeModel(cards: [card("C-1")], section: .today)
+        let (model, _) = makeModel(cards: [testCard("C-1", quadrant: 4)], section: .today)
         let fake = FakeReminders()
         fake.failLoad = true
         model.remindersLocalDebounce = 0.02
@@ -405,7 +386,7 @@ struct RemindersAutoTests {
     }
 
     @Test func stopRemindersAutoSyncUnsubscribesAndDisablesTriggers() async throws {
-        let (model, _) = makeModel(cards: [card("C-1")], section: .today)
+        let (model, _) = makeModel(cards: [testCard("C-1", quadrant: 4)], section: .today)
         let fake = FakeReminders()
         model.use(fake)
         #expect(fake.observeStartCalls == 1)
@@ -433,7 +414,7 @@ struct RemindersAutoTests {
     }
 
     @Test func replacingStoreUnsubscribesPreviousObserver() {
-        let (model, _) = makeModel(cards: [card("C-1")], section: .today)
+        let (model, _) = makeModel(cards: [testCard("C-1", quadrant: 4)], section: .today)
         let first = FakeReminders()
         let second = FakeReminders()
         model.use(first)
@@ -444,5 +425,33 @@ struct RemindersAutoTests {
         first.simulateStoreChanged()
         #expect(model.remindersDebounceTask == nil)
         #expect(first.loadCalls == 0)
+    }
+}
+
+@MainActor
+private final class FallbackTimerGate {
+    private var sleeper: CheckedContinuation<Void, Never>?
+    private var entered: [CheckedContinuation<Void, Never>] = []
+
+    func sleep() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            sleeper = continuation
+            let waiting = entered
+            entered.removeAll()
+            for waiter in waiting { waiter.resume() }
+        }
+    }
+
+    func waitUntilSleeping() async {
+        if sleeper != nil { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            entered.append(continuation)
+        }
+    }
+
+    func tick() {
+        let continuation = sleeper
+        sleeper = nil
+        continuation?.resume()
     }
 }

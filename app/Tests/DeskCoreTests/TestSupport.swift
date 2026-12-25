@@ -6,6 +6,151 @@ struct TestStoreFailure: Error, CustomStringConvertible {
     var description: String { "сломанный файл" }
 }
 
+// MARK: - Общие тестовые фикстуры
+
+@MainActor
+func waitUntil(_ condition: @MainActor () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(5)
+    while Date() < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return condition()
+}
+
+func testTempURL(prefix: String, filename: String) -> URL {
+    FileManager.default.temporaryDirectory
+        .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent(filename)
+}
+
+func testInbox() -> DeskMailbox {
+    testMailbox(name: "INBOX", inbox: true)
+}
+
+func testArchive() -> DeskMailbox {
+    testMailbox(name: "Archive", inbox: false)
+}
+
+func testMailbox(account: String = "iCloud", name: String, inbox: Bool) -> DeskMailbox {
+    DeskMailbox(
+        id: MailIdentity.mailbox(account: account, name: name),
+        account: account,
+        name: name,
+        inbox: inbox
+    )
+}
+
+func testLetter(
+    box: DeskMailbox,
+    messageID: String,
+    subject: String = "Письмо",
+    sender: String = "a@b.c",
+    read: Bool = false,
+    flagged: Bool = false,
+    received: TimeInterval? = nil,
+    rfcID: String? = nil
+) -> DeskLetter {
+    testLetter(
+        mailboxID: box.id,
+        messageID: messageID,
+        subject: subject,
+        sender: sender,
+        read: read,
+        flagged: flagged,
+        received: received ?? TimeInterval(Int(messageID) ?? 0),
+        rfcID: rfcID
+    )
+}
+
+func testLetter(
+    mailboxID: String,
+    messageID: String,
+    subject: String = "Письмо",
+    sender: String = "a@b.c",
+    read: Bool = false,
+    flagged: Bool = false,
+    received: TimeInterval = 100,
+    rfcID: String? = nil
+) -> DeskLetter {
+    DeskLetter(
+        id: MailIdentity.letter(mailboxID: mailboxID, messageID: messageID),
+        mailboxID: mailboxID,
+        messageID: messageID,
+        subject: subject,
+        sender: sender,
+        received: Date(timeIntervalSince1970: received),
+        read: read,
+        flagged: flagged,
+        rfcID: rfcID
+    )
+}
+
+func testCard(
+    _ id: String = "T-1",
+    title: String = "Задача",
+    column: WorkColumn = .new,
+    quadrant: Int = 1,
+    who: String? = nil,
+    description: String = "",
+    branches: [TaskBranch] = [],
+    mail: [TaskMail] = [],
+    letters: [TaskLetterLink] = [],
+    notes: [TaskNoteLink] = [],
+    closed: String? = nil
+) -> WorkCard {
+    WorkCard(
+        id: id,
+        title: title,
+        column: column,
+        quadrant: quadrant,
+        who: who,
+        description: description,
+        branches: branches,
+        mail: mail,
+        letters: letters,
+        notes: notes,
+        closed: closed
+    )
+}
+
+func testSnapshot(
+    cards: [WorkCard] = [],
+    section: Section = .today,
+    taskLayout: TaskLayout = .board,
+    cardID: String? = nil,
+    people: [Person] = [],
+    companies: [Company] = [],
+    contracts: [ContractNode] = []
+) -> DeskSnapshot {
+    var snapshot = DeskSnapshot.empty
+    snapshot.cards = cards
+    snapshot.settings.place = Place(section: section, taskLayout: taskLayout, cardID: cardID)
+    snapshot.people = people
+    snapshot.companies = companies
+    snapshot.contracts = contracts
+    return snapshot
+}
+
+@MainActor
+func testModel(
+    cards: [WorkCard] = [],
+    section: Section = .tasks,
+    taskLayout: TaskLayout = .board,
+    cardID: String? = nil,
+    contracts: [ContractNode] = []
+) -> (model: DeskModel, store: TestDeskStore) {
+    let snapshot = testSnapshot(
+        cards: cards,
+        section: section,
+        taskLayout: taskLayout,
+        cardID: cardID,
+        contracts: contracts
+    )
+    let store = TestDeskStore(snapshot)
+    return (DeskModel(snapshot: snapshot, store: store), store)
+}
+
 final class TestDeskStore: DeskStoring {
     var snapshot: DeskSnapshot
     private(set) var saves = 0

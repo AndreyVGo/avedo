@@ -104,32 +104,16 @@ private final class FakeNotesLinks: NotesStoring {
 
 @MainActor
 struct NotesLinksTests {
-    private func temporaryIndexURL() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("desk-notes-links-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("notes-index.json")
-    }
 
     private func makeModel(
         cards: [WorkCard] = [],
         section: Section = .tasks
     ) -> (model: DeskModel, store: NotesLinksStore) {
-        var snapshot = DeskSnapshot.empty
-        snapshot.cards = cards
-        snapshot.settings.place = Place(section: section, taskLayout: .board, cardID: nil)
+        let snapshot = testSnapshot(cards: cards, section: section)
         let store = NotesLinksStore(snapshot)
         let model = DeskModel(snapshot: snapshot, store: store)
-        model.notesIndexFileURL = temporaryIndexURL()
+        model.notesIndexFileURL = testTempURL(prefix: "desk-notes-links", filename: "notes-index.json")
         return (model, store)
-    }
-
-    private func card(
-        _ id: String = "T-1",
-        notes: [TaskNoteLink] = [],
-        letters: [TaskLetterLink] = [],
-        mail: [TaskMail] = []
-    ) -> WorkCard {
-        WorkCard(id: id, title: "Задача", column: .new, quadrant: 1, mail: mail, letters: letters, notes: notes)
     }
 
     private func summary(
@@ -171,20 +155,13 @@ struct NotesLinksTests {
         )
     }
 
-    private func waitFor(_ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        for _ in 0 ..< 200 {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
 
     // MARK: - Привязка, дедуп, отвязка
 
     @Test func bindDeduplicatesPersistsAndUnbindKeepsTask() throws {
-        let (model, store) = makeModel(cards: [card(
-            letters: [TaskLetterLink(rfcID: "doc@host", subject: "Договор")],
-            mail: [TaskMail(id: "D-4", title: "Договор")]
+        let (model, store) = makeModel(cards: [testCard(
+            mail: [TaskMail(id: "D-4", title: "Договор")],
+            letters: [TaskLetterLink(rfcID: "doc@host", subject: "Договор")]
         )])
 
         #expect(model.bindNote("T-1", noteID: "n/1", title: "  План  "))
@@ -202,7 +179,7 @@ struct NotesLinksTests {
         #expect(model.cards[0].notes.count == 1)
 
         let reopened = DeskModel(snapshot: store.snapshot, store: store)
-        reopened.notesIndexFileURL = temporaryIndexURL()
+        reopened.notesIndexFileURL = testTempURL(prefix: "desk-notes-links", filename: "notes-index.json")
         #expect(reopened.cards[0].notes == [TaskNoteLink(noteID: "n/1", title: "План")])
         #expect(reopened.cards[0].mail == [TaskMail(id: "D-4", title: "Договор")])
         #expect(reopened.cards[0].letters == [TaskLetterLink(rfcID: "doc@host", subject: "Договор")])
@@ -216,7 +193,7 @@ struct NotesLinksTests {
     }
 
     @Test func bindNoteAcceptsBodySummaryAndFillsTitleFromIndex() throws {
-        let (model, _) = makeModel(cards: [card()])
+        let (model, _) = makeModel(cards: [testCard()])
 
         let body = DeskNoteBody(id: "n1", title: "  План работ  ", plaintext: "Текст")
         #expect(model.bindNote("T-1", note: body))
@@ -273,9 +250,9 @@ struct NotesLinksTests {
         let noteLink = TaskNoteLink(noteID: "n1", title: "План")
         let letterLink = TaskLetterLink(rfcID: "doc@host", subject: "Договор")
         let (model, _) = makeModel(cards: [
-            card("T-1", notes: [noteLink, noteLink]),
-            card("T-2", letters: [letterLink]),
-            card("T-3", mail: [TaskMail(id: "n1", title: "План")]),
+            testCard("T-1", notes: [noteLink, noteLink]),
+            testCard("T-2", letters: [letterLink]),
+            testCard("T-3", mail: [TaskMail(id: "n1", title: "План")]),
         ])
 
         #expect(model.linkedCards(for: "n1").map(\.id) == ["T-1"])
@@ -287,8 +264,8 @@ struct NotesLinksTests {
         #expect(model.linkedCards(for: "n2").isEmpty)
 
         let (letterModel, _) = makeModel(cards: [
-            card("T-1", notes: [noteLink]),
-            card("T-2", letters: [letterLink]),
+            testCard("T-1", notes: [noteLink]),
+            testCard("T-2", letters: [letterLink]),
         ])
         #expect(letterModel.linkedCards(for: letterLink).map(\.id) == ["T-2"])
     }
@@ -337,7 +314,7 @@ struct NotesLinksTests {
 
     @Test func openNoteFromTaskSwitchesSectionAndOpensFromIndex() throws {
         let link = TaskNoteLink(noteID: "n1", title: "План")
-        let (model, _) = makeModel(cards: [card("T-1", notes: [link])])
+        let (model, _) = makeModel(cards: [testCard("T-1", notes: [link])])
         let gate = FakeNotesLinks()
         gate.folders = [DeskNoteFolder(id: "f1", account: "iCloud", name: "Заметки")]
         gate.notes = [summary(id: "n1", title: "План", modified: 100)]
@@ -364,7 +341,7 @@ struct NotesLinksTests {
 
     @Test func openNoteFromTaskOpensNoteFromLoadedList() throws {
         let link = TaskNoteLink(noteID: "n2", title: "Отчёт")
-        let (model, _) = makeModel(cards: [card("T-1", notes: [link])])
+        let (model, _) = makeModel(cards: [testCard("T-1", notes: [link])])
         let gate = FakeNotesLinks()
         gate.folders = [DeskNoteFolder(id: "f1", account: "iCloud", name: "Заметки")]
         gate.notes = [summary(id: "n2", title: "Отчёт")]
@@ -384,7 +361,7 @@ struct NotesLinksTests {
 
     @Test func openNoteFromTaskMissingNoteShowsNoticeAndKeepsLink() throws {
         let link = TaskNoteLink(noteID: "n9", title: "Пропала")
-        let (model, _) = makeModel(cards: [card("T-1", notes: [link])])
+        let (model, _) = makeModel(cards: [testCard("T-1", notes: [link])])
         let gate = FakeNotesLinks()
         gate.notes = [summary(id: "n1", title: "Другая")]
         model.use(gate)
@@ -400,7 +377,7 @@ struct NotesLinksTests {
 
     @Test func openNoteFromTaskWithoutStoreShowsNoticeAndKeepsLink() throws {
         let link = TaskNoteLink(noteID: "n1", title: "План")
-        let (model, _) = makeModel(cards: [card("T-1", notes: [link])])
+        let (model, _) = makeModel(cards: [testCard("T-1", notes: [link])])
 
         model.openNoteFromTask(link)
         #expect(model.taskNoteNotice == "Заметки не подключены")
@@ -419,7 +396,7 @@ struct NotesLinksTests {
 
     @Test func openNoteFromTaskWaitsForAsyncListLoad() async throws {
         let link = TaskNoteLink(noteID: "n1", title: "План")
-        let (model, _) = makeModel(cards: [card("T-1", notes: [link])])
+        let (model, _) = makeModel(cards: [testCard("T-1", notes: [link])])
         let gate = FakeNotesLinks()
         gate.deferLoad = true
         gate.notes = [summary(id: "n1", title: "План")]
@@ -433,7 +410,7 @@ struct NotesLinksTests {
         #expect(gate.loadCalls == 1)
 
         gate.finishLoad()
-        let opened = await waitFor { model.notesSelectedID == "n1" && model.notesNote != nil }
+        let opened = await waitUntil { model.notesSelectedID == "n1" && model.notesNote != nil }
         #expect(opened)
         #expect(model.taskNoteNotice == nil)
         #expect(model.notesNote?.plaintext == "Текст «План»")
@@ -444,7 +421,7 @@ struct NotesLinksTests {
 
     @Test func openNoteFromTaskAsyncMissingNoteShowsNotice() async throws {
         let link = TaskNoteLink(noteID: "n9", title: "Пропала")
-        let (model, _) = makeModel(cards: [card("T-1", notes: [link])])
+        let (model, _) = makeModel(cards: [testCard("T-1", notes: [link])])
         let gate = FakeNotesLinks()
         gate.deferLoad = true
         gate.notes = [summary(id: "n1", title: "Другая")]
@@ -453,7 +430,7 @@ struct NotesLinksTests {
         model.openNoteFromTask(link)
         #expect(model.taskNoteNotice == nil)
         gate.finishLoad()
-        let noticed = await waitFor { model.taskNoteNotice == "Заметка не найдена" }
+        let noticed = await waitUntil { model.taskNoteNotice == "Заметка не найдена" }
         #expect(noticed)
         #expect(model.cards[0].notes == [link])
         #expect(model.notesSelectedID == nil)

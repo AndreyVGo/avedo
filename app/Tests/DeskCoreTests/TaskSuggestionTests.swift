@@ -14,38 +14,16 @@ struct TaskSuggestionTests {
         mailboxID: String? = nil,
         rfcID: String? = nil
     ) -> DeskLetter {
-        DeskLetter(
-            id: MailIdentity.letter(mailboxID: mailboxID ?? self.mailboxID(), messageID: messageID),
+        testLetter(
             mailboxID: mailboxID ?? self.mailboxID(),
             messageID: messageID,
             subject: subject,
             sender: sender,
-            received: Date(timeIntervalSince1970: 0),
-            read: false,
-            flagged: false,
+            received: 0,
             rfcID: rfcID
         )
     }
 
-    private func card(
-        _ id: String,
-        title: String = "",
-        who: String? = nil,
-        description: String = "",
-        branches: [TaskBranch] = [],
-        letters: [TaskLetterLink] = []
-    ) -> WorkCard {
-        WorkCard(
-            id: id,
-            title: title,
-            column: .new,
-            quadrant: 1,
-            who: who,
-            description: description,
-            branches: branches,
-            letters: letters
-        )
-    }
 
     private func suggest(
         _ letter: DeskLetter,
@@ -90,9 +68,9 @@ struct TaskSuggestionTests {
             Company(id: "c-romashka", name: "Ромашка", kind: .customer),
         ]
         let cards = [
-            card("T-1", title: "Отчёт", who: "Иван Петров"),
-            card("T-2", title: "Договор", branches: [TaskBranch(kind: .customer, name: " ромашка ")]),
-            card("T-3", title: "Посторонняя", who: "Другой"),
+            testCard("T-1", title: "Отчёт", who: "Иван Петров"),
+            testCard("T-2", title: "Договор", branches: [TaskBranch(kind: .customer, name: " ромашка ")]),
+            testCard("T-3", title: "Посторонняя", who: "Другой"),
         ]
 
         let result = suggest(
@@ -108,7 +86,7 @@ struct TaskSuggestionTests {
     @Test func senderWithoutAddressUsesRawSender() throws {
         let letter = makeLetter(subject: "Тема", sender: "ivan@romashka.ru")
         let people = [Person(id: "p", name: "Иван", kind: .employee, email: "IVAN@romashka.RU")]
-        let cards = [card("T-1", title: "Задача", who: "Иван")]
+        let cards = [testCard("T-1", title: "Задача", who: "Иван")]
 
         let result = suggest(letter, cards: cards, people: people)
         #expect(result.count == 1)
@@ -120,9 +98,9 @@ struct TaskSuggestionTests {
     @Test func subjectWordsMatchTitleAndDescription() throws {
         let letter = makeLetter(subject: "Договор поставки оборудования")
         let cards = [
-            card("T-1", title: "Договор поставки"),
-            card("T-2", title: "Разное", description: "Поставки оборудования под ключ"),
-            card("T-3", title: "Другой проект"),
+            testCard("T-1", title: "Договор поставки"),
+            testCard("T-2", title: "Разное", description: "Поставки оборудования под ключ"),
+            testCard("T-3", title: "Другой проект"),
         ]
 
         let result = suggest(letter, cards: cards)
@@ -139,9 +117,9 @@ struct TaskSuggestionTests {
     @Test func stopWordsAndSingleShortWordDoNotSuggest() throws {
         let letter = makeLetter(subject: "Добрый день, отчёт")
         let cards = [
-            card("T-1", title: "Отчёт"),
-            card("T-2", title: "Добрый клиент"),
-            card("T-3", title: "День сурка"),
+            testCard("T-1", title: "Отчёт"),
+            testCard("T-2", title: "Добрый клиент"),
+            testCard("T-3", title: "День сурка"),
         ]
 
         let result = suggest(letter, cards: cards)
@@ -151,7 +129,7 @@ struct TaskSuggestionTests {
 
     @Test func twoWordsPassThreshold() throws {
         let letter = makeLetter(subject: "Отчёт готов")
-        let cards = [card("T-1", title: "Отчёт готов к сдаче")]
+        let cards = [testCard("T-1", title: "Отчёт готов к сдаче")]
 
         let result = suggest(letter, cards: cards)
         #expect(result.map(\.id) == ["T-1"])
@@ -162,8 +140,8 @@ struct TaskSuggestionTests {
     @Test func numberMatchesWholeTokenOnly() throws {
         let letter = makeLetter(subject: "Задача T-12 и договор D-120")
         let cards = [
-            card("T-12", title: "Первая"),
-            card("T-120", title: "Вторая"),
+            testCard("T-12", title: "Первая"),
+            testCard("T-120", title: "Вторая"),
         ]
 
         let result = suggest(letter, cards: cards)
@@ -174,9 +152,9 @@ struct TaskSuggestionTests {
     @Test func numberMatchesContractAndTreeNode() throws {
         let letter = makeLetter(subject: "Счёт по D-001 и эпику PRJ-80")
         let cards = [
-            card("T-1", title: "Договорная", branches: [TaskBranch(kind: .contract, name: "Договор D-001")]),
-            card("T-2", title: "Эпичная", branches: [TaskBranch(kind: .project, name: "Задачи: уровни")]),
-            card("T-3", title: "Посторонняя"),
+            testCard("T-1", title: "Договорная", branches: [TaskBranch(kind: .contract, name: "Договор D-001")]),
+            testCard("T-2", title: "Эпичная", branches: [TaskBranch(kind: .project, name: "Задачи: уровни")]),
+            testCard("T-3", title: "Посторонняя"),
         ]
         let contracts = [
             ContractNode(
@@ -206,10 +184,10 @@ struct TaskSuggestionTests {
     @Test func sameNormalizedSubjectThread() throws {
         let letter = makeLetter(subject: "Fwd: Re: Договор поставки")
         let cards = [
-            card("T-1", title: "Разное", letters: [
+            testCard("T-1", title: "Разное", letters: [
                 TaskLetterLink(rfcID: "old@x", subject: "Ответ: договор поставки"),
             ]),
-            card("T-2", title: "Разное", letters: [
+            testCard("T-2", title: "Разное", letters: [
                 TaskLetterLink(rfcID: "other@x", subject: "Совсем другая тема"),
             ]),
         ]
@@ -222,7 +200,7 @@ struct TaskSuggestionTests {
     @Test func emptyLetterSubjectDoesNotSuggestBySubject() throws {
         let letter = makeLetter(subject: "")
         let cards = [
-            card("T-1", title: "Разное", letters: [
+            testCard("T-1", title: "Разное", letters: [
                 TaskLetterLink(rfcID: "old@x", subject: "Re:"),
             ]),
         ]
@@ -236,10 +214,10 @@ struct TaskSuggestionTests {
         let letter = makeLetter(subject: "Тема", sender: "ivan@romashka.ru")
         let people = [Person(id: "p", name: "Иван", kind: .employee, email: "ivan@romashka.ru")]
         let cards = ["T-1", "T-2", "T-3", "T-4", "T-5", "T-6", "T-7"].map {
-            card($0, title: "Задача", who: "Иван")
+            testCard($0, title: "Задача", who: "Иван")
         }
         // Одна карточка получает две причины и должна быть первой.
-        let extra = card("T-0", title: "Задача", who: "Иван", branches: [
+        let extra = testCard("T-0", title: "Задача", who: "Иван", branches: [
             TaskBranch(kind: .customer, name: "Заказчик Иван"),
         ])
         var peopleWithCompany = people
@@ -258,7 +236,7 @@ struct TaskSuggestionTests {
     @Test func zeroLimitReturnsEmpty() throws {
         let letter = makeLetter(subject: "Договор поставки", sender: "ivan@romashka.ru")
         let people = [Person(id: "p", name: "Иван", kind: .employee, email: "ivan@romashka.ru")]
-        let cards = [card("T-1", title: "Договор поставки", who: "Иван")]
+        let cards = [testCard("T-1", title: "Договор поставки", who: "Иван")]
 
         #expect(suggest(letter, cards: cards, people: people, limit: 0).isEmpty)
         #expect(suggest(letter, cards: cards, people: people, limit: -1).isEmpty)
@@ -268,9 +246,9 @@ struct TaskSuggestionTests {
         let letter = makeLetter(subject: "Договор поставки", sender: "ivan@romashka.ru")
         let people = [Person(id: "p", name: "Иван", kind: .employee, email: "ivan@romashka.ru")]
         let cards = [
-            card("T-1", title: "Договор поставки", who: "Иван"),
-            card("T-1", title: "Договор поставки", who: "Иван"),
-            card("T-2", title: "Договор поставки", who: "Иван"),
+            testCard("T-1", title: "Договор поставки", who: "Иван"),
+            testCard("T-1", title: "Договор поставки", who: "Иван"),
+            testCard("T-2", title: "Договор поставки", who: "Иван"),
         ]
 
         let result = suggest(
@@ -287,13 +265,13 @@ struct TaskSuggestionTests {
         )
         let people = [Person(id: "p", name: "Иван", kind: .employee, email: "ivan@romashka.ru")]
         let cards = [
-            card("T-1", title: "Задача", who: "Иван", letters: [
+            testCard("T-1", title: "Задача", who: "Иван", letters: [
                 TaskLetterLink(rfcID: "<ABC@x>", subject: "Тема"),
             ]),
-            card("T-2", title: "Задача", who: "Иван", letters: [
+            testCard("T-2", title: "Задача", who: "Иван", letters: [
                 TaskLetterLink(rfcID: "other@x", subject: "Тема"),
             ]),
-            card("T-3", title: "Задача", who: "Иван"),
+            testCard("T-3", title: "Задача", who: "Иван"),
         ]
 
         let result = suggest(letter, cards: cards, people: people)
@@ -304,10 +282,10 @@ struct TaskSuggestionTests {
         let letter = makeLetter(subject: "Тема", sender: "ivan@romashka.ru", messageID: "42")
         let people = [Person(id: "p", name: "Иван", kind: .employee, email: "ivan@romashka.ru")]
         let cards = [
-            card("T-1", title: "Задача", who: "Иван", letters: [
+            testCard("T-1", title: "Задача", who: "Иван", letters: [
                 TaskLetterLink(account: "iCloud", mailbox: "INBOX", appID: "42", subject: "Тема"),
             ]),
-            card("T-2", title: "Задача", who: "Иван"),
+            testCard("T-2", title: "Задача", who: "Иван"),
         ]
 
         let result = suggest(letter, cards: cards, people: people)
@@ -319,7 +297,7 @@ struct TaskSuggestionTests {
         let empty = suggest(letter, cards: [])
         #expect(empty.isEmpty)
 
-        let cardOnly = suggest(makeLetter(subject: "", sender: ""), cards: [card("T-1")])
+        let cardOnly = suggest(makeLetter(subject: "", sender: ""), cards: [testCard("T-1", title: "")])
         #expect(cardOnly.isEmpty)
     }
 }

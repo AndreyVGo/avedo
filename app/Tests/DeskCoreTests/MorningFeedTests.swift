@@ -13,20 +13,16 @@ private func utcDate(year: Int, month: Int, day: Int) -> Date {
     return calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 9))!
 }
 
-private func card(_ title: String, column: WorkColumn, quadrant: Int, closed: String? = nil) -> WorkCard {
-    WorkCard(id: title, title: title, column: column, quadrant: quadrant, closed: closed)
-}
-
 @MainActor
 struct MorningFeedTests {
     @Test func yesterdayKeepsOnlyThePreviousLocalDay() {
         let calendar = utcCalendar()
         let now = utcDate(year: 2026, month: 12, day: 4)
         let cards = [
-            card("Вчерашняя", column: .done, quadrant: 2, closed: "2026-12-03"),
-            card("Сегодняшняя", column: .done, quadrant: 2, closed: "2026-12-04"),
-            card("Без даты", column: .done, quadrant: 2),
-            card("Не закрыта", column: .work, quadrant: 2, closed: "2026-12-03"),
+            testCard("Вчерашняя", title: "Вчерашняя", column: .done, quadrant: 2, closed: "2026-12-03"),
+            testCard("Сегодняшняя", title: "Сегодняшняя", column: .done, quadrant: 2, closed: "2026-12-04"),
+            testCard("Без даты", title: "Без даты", column: .done, quadrant: 2),
+            testCard("Не закрыта", title: "Не закрыта", column: .work, quadrant: 2, closed: "2026-12-03"),
         ]
         let blocks = MorningFeed.blocks(cards: cards, now: now, calendar: calendar)
         let closed = blocks.first { $0.id == "closed" }
@@ -68,10 +64,10 @@ struct MorningFeedTests {
 
     @Test func priorityKeepsReturnedAndFirstQuadrantOrder() {
         let cards = [
-            card("Вернулась", column: .back, quadrant: 2),
-            card("Обычная", column: .new, quadrant: 2),
-            card("Первая", column: .new, quadrant: 1),
-            card("Обе", column: .back, quadrant: 1),
+            testCard("Вернулась", title: "Вернулась", column: .back, quadrant: 2),
+            testCard("Обычная", title: "Обычная", column: .new, quadrant: 2),
+            testCard("Первая", title: "Первая", column: .new, quadrant: 1),
+            testCard("Обе", title: "Обе", column: .back, quadrant: 1),
         ]
         let blocks = MorningFeed.blocks(
             cards: cards,

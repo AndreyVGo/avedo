@@ -130,11 +130,7 @@ struct TriageTests {
     }
 
     private func makeModel(cards: [WorkCard]) -> (model: DeskModel, store: TestDeskStore) {
-        var snapshot = DeskSnapshot.empty
-        snapshot.cards = cards
-        snapshot.settings.place = Place(section: .triage, taskLayout: .tree, cardID: nil)
-        let store = TestDeskStore(snapshot)
-        let model = DeskModel(snapshot: snapshot, store: store)
+        let (model, store) = testModel(cards: cards, section: .triage, taskLayout: .tree)
         model.remindersMapFileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("desk-triage-reminders-\(UUID().uuidString).json")
         return (model, store)

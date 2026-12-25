@@ -225,11 +225,6 @@ struct NotesTests {
         )
     }
 
-    private func temporaryIndexURL() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("desk-notes-tests-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("notes-index.json")
-    }
 
     private func openNotes(
         folders: [DeskNoteFolder] = [],
@@ -238,7 +233,7 @@ struct NotesTests {
         indexFile: URL? = nil
     ) -> (model: DeskModel, gate: FakeNotes) {
         let model = DeskModel.sample()
-        model.notesIndexFileURL = indexFile ?? temporaryIndexURL()
+        model.notesIndexFileURL = indexFile ?? testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let gate = FakeNotes()
         gate.folders = folders
         gate.notes = notes
@@ -247,17 +242,10 @@ struct NotesTests {
         return (model, gate)
     }
 
-    private func waitFor(_ condition: @escaping @MainActor () -> Bool) async -> Bool {
-        for _ in 0 ..< 200 {
-            if condition() { return true }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return condition()
-    }
 
     @Test func startupDoesNotReadNotes() {
         let model = DeskModel.sample()
-        model.notesIndexFileURL = temporaryIndexURL()
+        model.notesIndexFileURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let gate = FakeNotes()
         gate.folders = [folder()]
         gate.notes = [note(id: "n1", title: "План", folder: folder())]
@@ -269,7 +257,7 @@ struct NotesTests {
         var snapshot = DeskSnapshot.sample()
         snapshot.settings.place = Place(section: .notes, taskLayout: .board, cardID: nil)
         let stored = DeskModel(snapshot: snapshot, store: nil)
-        stored.notesIndexFileURL = temporaryIndexURL()
+        stored.notesIndexFileURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let second = FakeNotes()
         stored.use(second)
         #expect(second.loadCalls == 0)
@@ -313,7 +301,7 @@ struct NotesTests {
 
     @Test func missingStoreShowsDisconnectedWithoutCrash() {
         let model = DeskModel.sample()
-        model.notesIndexFileURL = temporaryIndexURL()
+        model.notesIndexFileURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         model.show(section: .notes)
         #expect(model.notesLink == .notConnected)
         #expect(model.notesNoteNotice == "Заметки не подключены.")
@@ -389,7 +377,7 @@ struct NotesTests {
     @Test func openNoteReadsBodyCachesAndReopensWithoutExtraRead() async throws {
         let box = folder()
         let summary = note(id: "n1", title: "План", folder: box, modified: 500)
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let (model, gate) = openNotes(folders: [box], notes: [summary], indexFile: indexURL)
         model.openNote("n1")
         #expect(gate.readCalls == 1)
@@ -397,7 +385,7 @@ struct NotesTests {
         #expect(model.notesNote?.plaintext == "Текст «План»")
         #expect(model.notesSelectedID == "n1")
         #expect(model.notesIndexEntries["n1"]?.body == "Текст «План»")
-        let written = await waitFor { FileManager.default.fileExists(atPath: indexURL.path) }
+        let written = await waitUntil { FileManager.default.fileExists(atPath: indexURL.path) }
         #expect(written)
 
         model.openNote("n1")
@@ -414,7 +402,7 @@ struct NotesTests {
 
     @Test func notesIndexSaveCoalescesAndFlushesLatestSnapshot() throws {
         let box = folder()
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let (model, gate) = openNotes(
             folders: [box],
             notes: [
@@ -437,7 +425,7 @@ struct NotesTests {
 
     @Test func openNoteShowsIndexedBodyWithoutStoreCall() throws {
         let box = folder()
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         try FileManager.default.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let entries: [String: NotesIndexEntry] = [
             "n1": NotesIndexEntry(
@@ -456,7 +444,7 @@ struct NotesTests {
     @Test func openNoteRereadsWhenModifiedChanged() {
         let box = folder()
         let summary = note(id: "n1", title: "План", folder: box, modified: 900)
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let (model, gate) = openNotes(folders: [box], notes: [summary], indexFile: indexURL)
         model.notesIndexEntries["n1"] = NotesIndexEntry(
             id: "n1", folderID: "f1", account: "iCloud", folderName: "Заметки",
@@ -528,7 +516,7 @@ struct NotesTests {
 
     @Test func createNoteWithoutStoreFails() {
         let model = DeskModel.sample()
-        model.notesIndexFileURL = temporaryIndexURL()
+        model.notesIndexFileURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         model.show(section: .notes)
         let created = model.createNote(title: "План", body: "Текст")
         #expect(created == nil)
@@ -549,7 +537,7 @@ struct NotesTests {
 
     @Test func oldIndexJSONReadsWithDefaults() throws {
         let box = folder()
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         try FileManager.default.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let old = """
         {
@@ -577,7 +565,7 @@ struct NotesTests {
 
     @Test func corruptIndexJSONIsIgnored() throws {
         let box = folder()
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         try FileManager.default.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("{ это не json".utf8).write(to: indexURL)
         let (model, gate) = openNotes(folders: [box], notes: [note(id: "n1", title: "План", folder: box)], indexFile: indexURL)
@@ -704,21 +692,21 @@ struct NotesTests {
 
     @Test func asyncLoadKeepsLoadingStateUntilCallback() async {
         let model = DeskModel.sample()
-        model.notesIndexFileURL = temporaryIndexURL()
+        model.notesIndexFileURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let deferred = DeferredNotes()
         model.use(deferred)
         model.show(section: .notes)
         #expect(model.notesLoading)
         #expect(deferred.loads == 1)
         deferred.finishLoad(NotesPicture(folders: [folder()], notes: [note(id: "n1", title: "План", folder: folder())]))
-        let done = await waitFor { !model.notesLoading }
+        let done = await waitUntil { !model.notesLoading }
         #expect(done)
         #expect(model.notesPicture?.notes.count == 1)
     }
 
     @Test func updateNoteTitleOnlyDoesNotSendHTMLAndKeepsBody() throws {
         let box = folder()
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let (model, gate) = openNotes(
             folders: [box],
             notes: [note(id: "n1", title: "План", folder: box, modified: 500)],
@@ -752,7 +740,7 @@ struct NotesTests {
 
     @Test func updateNoteBodySendsEscapedHTMLAndUpdatesIndex() {
         let box = folder()
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let (model, gate) = openNotes(
             folders: [box],
             notes: [note(id: "n1", title: "План", folder: box, modified: 500)],
@@ -841,7 +829,7 @@ struct NotesTests {
 
     @Test func deleteNoteSuccessRemovesFromListIndexAndSelection() throws {
         let box = folder()
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let (model, gate) = openNotes(
             folders: [box],
             notes: [
@@ -888,7 +876,7 @@ struct NotesTests {
     @Test func moveNoteSuccessUpdatesFolderInListIndexAndNote() throws {
         let box = folder()
         let work = folder(id: "f2", name: "Работа")
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let (model, gate) = openNotes(
             folders: [box, work],
             notes: [note(id: "n1", title: "План", folder: box, modified: 500)],
@@ -1097,7 +1085,7 @@ struct NotesTests {
 
     @Test func openNoteKeepsAttachmentItemsAndIndexStoresOnlyCount() throws {
         let box = folder()
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         let summary = note(id: "n1", title: "С вложениями", folder: box, modified: 500)
         let (model, gate) = openNotes(folders: [box], notes: [summary], indexFile: indexURL)
         let items = [
@@ -1133,7 +1121,7 @@ struct NotesTests {
 
     @Test func indexBodyWithAttachmentsHasNoList() throws {
         let box = folder()
-        let indexURL = temporaryIndexURL()
+        let indexURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
         try FileManager.default.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let entries: [String: NotesIndexEntry] = [
             "n1": NotesIndexEntry(

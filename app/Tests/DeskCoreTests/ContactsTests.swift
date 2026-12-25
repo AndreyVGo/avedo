@@ -152,16 +152,13 @@ final class FakeContacts: ContactsStoring {
 @MainActor
 struct ContactsTests {
     private func mappingURL() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("contacts-tests-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("contacts-map.json")
+        testTempURL(prefix: "contacts-tests", filename: "contacts-map.json")
     }
 
     private func makeModel(people: [Person] = [], contacts: FakeContacts) -> (DeskModel, FakeContacts, URL) {
-        var snapshot = DeskSnapshot.empty
-        snapshot.people = people
+        let snapshot = testSnapshot(people: people)
         let model = DeskModel(snapshot: snapshot, store: nil)
-        let url = mappingURL()
+        let url = testTempURL(prefix: "contacts-tests", filename: "contacts-map.json")
         model.contactsMapFileURL = url
         model.contactsAutoSyncEnabled = false
         model.contactsFallbackInterval = 0
