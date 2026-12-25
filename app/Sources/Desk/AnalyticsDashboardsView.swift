@@ -9,11 +9,33 @@ struct AnalyticsDashboardsView: View {
     @DeskState private var picker: AnalyticsWidgetPickerTarget?
 
     var body: some View {
-        if let dashboard = model.analyticsSelectedDashboard {
-            AnalyticsDashboardCanvas(model: model, dashboard: dashboard)
+        Group {
+            if let dashboard = model.analyticsSelectedDashboard {
+                AnalyticsDashboardCanvas(
+                    model: model,
+                    dashboard: dashboard,
+                    onRequestWidgetPicker: { picker = $0 }
+                )
                 .id(dashboard.id)
-        } else {
-            list
+            } else {
+                list
+            }
+        }
+        // Листы живут на общем контейнере, а не внутри веток условия:
+        // SwiftUI не показывает лист, прикреплённый к сменяемой ветке
+        // (список ↔ канвас), а канвас вдобавок пересобирается при правке виджетов.
+        .sheet(item: $renaming) { dashboard in
+            AnalyticsDashboardEditor(model: model, dashboard: dashboard)
+                .id(dashboard.id)
+        }
+        .sheet(item: $picker) { target in
+            AnalyticsWidgetPicker(model: model, target: target) { source in
+                model.applyAnalyticsWidgetPick(
+                    source,
+                    for: target.widgetID,
+                    inDashboard: target.dashboardID
+                )
+            }
         }
     }
 
@@ -30,10 +52,6 @@ struct AnalyticsDashboardsView: View {
             }
         )
         .accessibilityIdentifier("analytics-dashboards")
-        .sheet(item: $renaming) { dashboard in
-            AnalyticsDashboardEditor(model: model, dashboard: dashboard)
-                .id(dashboard.id)
-        }
     }
 
     private var controls: some View {
@@ -99,8 +117,8 @@ struct AnalyticsDashboardsView: View {
 struct AnalyticsDashboardCanvas: View {
     @ObservedObject var model: DeskModel
     var dashboard: AnalyticsDashboard
+    var onRequestWidgetPicker: (AnalyticsWidgetPickerTarget) -> Void
     @DeskState private var editing = false
-    @DeskState private var picker: AnalyticsWidgetPickerTarget?
 
     private var current: AnalyticsDashboard {
         model.analyticsDashboard(dashboard.id) ?? dashboard
@@ -126,11 +144,6 @@ struct AnalyticsDashboardCanvas: View {
         .padding(.top, 4)
         .padding(.bottom, DeskSpacing.page)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .sheet(item: $picker) { target in
-            AnalyticsWidgetPicker(model: model, target: target) { source in
-                pick(source, target: target)
-            }
-        }
         .accessibilityIdentifier("analytics-dashboard")
     }
 
@@ -152,7 +165,9 @@ struct AnalyticsDashboardCanvas: View {
                 .toggleStyle(.button)
                 .accessibilityIdentifier("analytics-dashboard-edit")
             Button("＋ Виджет") {
-                picker = AnalyticsWidgetPickerTarget(dashboardID: current.id, widgetID: nil, current: nil)
+                onRequestWidgetPicker(
+                    AnalyticsWidgetPickerTarget(dashboardID: current.id, widgetID: nil, current: nil)
+                )
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("analytics-add-widget")
@@ -165,7 +180,9 @@ struct AnalyticsDashboardCanvas: View {
             systemImage: "square.grid.2x2",
             actionTitle: "＋ Виджет",
             action: {
-                picker = AnalyticsWidgetPickerTarget(dashboardID: current.id, widgetID: nil, current: nil)
+                onRequestWidgetPicker(
+                    AnalyticsWidgetPickerTarget(dashboardID: current.id, widgetID: nil, current: nil)
+                )
             }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -203,10 +220,12 @@ struct AnalyticsDashboardCanvas: View {
             canMoveUp: index > 0,
             canMoveDown: index < current.widgets.count - 1,
             onEdit: {
-                picker = AnalyticsWidgetPickerTarget(
-                    dashboardID: current.id,
-                    widgetID: widget.id,
-                    current: widget.source
+                onRequestWidgetPicker(
+                    AnalyticsWidgetPickerTarget(
+                        dashboardID: current.id,
+                        widgetID: widget.id,
+                        current: widget.source
+                    )
                 )
             },
             onMoveUp: {
@@ -216,14 +235,6 @@ struct AnalyticsDashboardCanvas: View {
                 model.moveAnalyticsWidget(widget.id, inDashboard: current.id, by: 1)
             }
         )
-    }
-
-    private func pick(_ source: AnalyticsWidgetSource, target: AnalyticsWidgetPickerTarget) {
-        if let widgetID = target.widgetID {
-            model.setAnalyticsWidgetSource(source, for: widgetID, inDashboard: target.dashboardID)
-        } else {
-            model.addAnalyticsWidget(source, toDashboard: target.dashboardID)
-        }
     }
 }
 
@@ -278,13 +289,25 @@ struct AnalyticsDashboardEditor: View {
 
 // MARK: - Выбор источника виджета
 
+/// Цель листа «Виджет»: дашборд и, для режима «Изменить», виджет.
+/// Каждое открытие листа получает свой токен `openID`: постоянный id
+/// (`widgetID ?? "new"`) SwiftUI считает той же презентацией и не открывает
+/// лист повторно.
 struct AnalyticsWidgetPickerTarget: Identifiable {
+    let openID: UUID
     var dashboardID: String
     var widgetID: String?
     var current: AnalyticsWidgetSource?
 
-    var id: String {
-        widgetID ?? "new"
+    init(dashboardID: String, widgetID: String?, current: AnalyticsWidgetSource?) {
+        self.openID = UUID()
+        self.dashboardID = dashboardID
+        self.widgetID = widgetID
+        self.current = current
+    }
+
+    var id: UUID {
+        openID
     }
 }
 
@@ -337,6 +360,7 @@ struct AnalyticsWidgetPicker: View {
                 Spacer(minLength: 8)
                 Button("Закрыть") { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("analytics-widget-picker-close")
             }
             .padding(12)
         }

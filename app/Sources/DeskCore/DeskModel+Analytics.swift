@@ -895,6 +895,22 @@ extension DeskModel {
         return widget
     }
 
+    /// Выбор из листа «Виджет»: без виджета добавляет новый, с виджетом меняет
+    /// его источник. Несуществующий отчёт или диаграмма ничего не меняет.
+    @discardableResult
+    public func applyAnalyticsWidgetPick(
+        _ source: AnalyticsWidgetSource,
+        for widgetID: String?,
+        inDashboard dashboardID: String
+    ) -> AnalyticsWidget? {
+        guard analyticsWidgetSourceExists(source) else { return nil }
+        if let widgetID {
+            setAnalyticsWidgetSource(source, for: widgetID, inDashboard: dashboardID)
+            return analyticsWidget(widgetID, inDashboard: dashboardID)
+        }
+        return addAnalyticsWidget(source, toDashboard: dashboardID)
+    }
+
     public func updateAnalyticsWidget(_ widget: AnalyticsWidget, inDashboard dashboardID: String) {
         guard let dashboardIndex = analyticsDashboards.firstIndex(where: { $0.id == dashboardID }),
               let widgetIndex = analyticsDashboards[dashboardIndex].widgets.firstIndex(where: { $0.id == widget.id })

@@ -278,6 +278,76 @@ struct AnalyticsDashboardsTests {
         #expect(store.analyticsFile.dashboards.first?.widgets.first?.source == .chart(chart.id))
     }
 
+    @Test func widgetPickAddsWidgetTwiceInARow() throws {
+        let store = TestDeskStore()
+        let model = model(store: store)
+        let report = model.createAnalyticsReport(title: "Задачи")
+        let dashboard = model.createAnalyticsDashboard()
+
+        // Первый лист «Виджет»: новый виджет без widgetID.
+        let first = try #require(
+            model.applyAnalyticsWidgetPick(.report(report.id), for: nil, inDashboard: dashboard.id)
+        )
+        // Второй лист после закрытия: тот же путь, новый виджет.
+        let second = try #require(
+            model.applyAnalyticsWidgetPick(.report(report.id), for: nil, inDashboard: dashboard.id)
+        )
+
+        #expect(first.id != second.id)
+        #expect(model.analyticsWidgets(inDashboard: dashboard.id).map(\.id) == [first.id, second.id])
+        #expect(store.analyticsFile.dashboards.first?.widgets.map(\.id) == [first.id, second.id])
+    }
+
+    @Test func widgetPickChangesSourceAndKeepsSize() throws {
+        let store = TestDeskStore()
+        let model = model(store: store)
+        let report = model.createAnalyticsReport(title: "Задачи")
+        let chart = try #require(model.createAnalyticsChart(reportID: report.id, kind: .kpi))
+        model.saveAnalyticsChart(chart)
+        let dashboard = model.createAnalyticsDashboard()
+        var widget = try #require(
+            model.addAnalyticsWidget(.report(report.id), toDashboard: dashboard.id)
+        )
+        widget.span = .full
+        widget.height = .large
+        model.updateAnalyticsWidget(widget, inDashboard: dashboard.id)
+
+        let picked = try #require(
+            model.applyAnalyticsWidgetPick(
+                .chart(chart.id),
+                for: widget.id,
+                inDashboard: dashboard.id
+            )
+        )
+
+        #expect(picked.id == widget.id)
+        #expect(picked.source == .chart(chart.id))
+        #expect(picked.span == .full)
+        #expect(picked.height == .large)
+        #expect(model.analyticsWidgets(inDashboard: dashboard.id).map(\.id) == [widget.id])
+        #expect(store.analyticsFile.dashboards.first?.widgets.first?.source == .chart(chart.id))
+    }
+
+    @Test func widgetPickRejectsUnknownSourceAndWidget() {
+        let store = TestDeskStore()
+        let model = model(store: store)
+        let report = model.createAnalyticsReport(title: "Задачи")
+        let dashboard = model.createAnalyticsDashboard()
+        let saves = store.analyticsSaves
+
+        #expect(model.applyAnalyticsWidgetPick(.report("report-нет"), for: nil, inDashboard: dashboard.id) == nil)
+        #expect(model.analyticsWidgets(inDashboard: dashboard.id).isEmpty)
+        #expect(
+            model.applyAnalyticsWidgetPick(
+                .report(report.id),
+                for: "widget-нет",
+                inDashboard: dashboard.id
+            ) == nil
+        )
+        #expect(model.analyticsWidgets(inDashboard: dashboard.id).isEmpty)
+        #expect(store.analyticsSaves == saves)
+    }
+
     // MARK: - Данные и деградация
 
     @Test func reportWidgetShowsTableAndFollowsReportChanges() throws {
