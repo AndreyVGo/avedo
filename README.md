@@ -61,9 +61,30 @@ app/scripts/open-avedo.sh
 - `AVEDO_INSTALL_DIR` — куда установить `Avedo.app` (по умолчанию `/Applications`).
 - `AVEDO_STORE_DIR` — каталог данных для установки и открытия (по умолчанию `~/Library/Application Support/Avedo/Store`). Если задан, установка не перезаписывает указатель `store-path`.
 - `AVEDO_SIGN_IDENTITY` и `AVEDO_SIGN_KEYCHAIN` — свой сертификат подписи и keychain. Без них пакет подписывается ad-hoc.
+- `AVEDO_RELEASE=1` — сборка для выпуска: без `AVEDO_SIGN_IDENTITY` скрипт останавливается, ad-hoc подпись не допускается.
+- `AVEDO_VERSION` и `AVEDO_BUILD` — версия и номер сборки только для проверочной сборки; в `Info.plist`, `CHANGELOG.md` и README версия меняется при выпуске.
 - `AVEDO_RELEASE_DIR`, `AVEDO_VERSION`, `AVEDO_ARCH` — каталог и имя версии/архитектуры для `package-dmg.sh` (по умолчанию `~/Projects/30-Tooling/avedo-release`, версия из `Info.plist`, `arm64`).
 
 `install-avedo.sh` не открывает окно сам. Готовый пакет можно запустить из «Программ»: сборка при этом не выполняется.
+
+### Подпись релиза
+
+Пакет из `package-avedo.sh` подписывается ad-hoc, и это годится только для разработки: ad-hoc подпись опирается на cdhash, а cdhash меняется на каждом билде, поэтому macOS считает обновлённое приложение новым и сбрасывает выданные доступы.
+
+Для выпуска нужен один долгоживущий сертификат в связке ключей: он даёт одинаковый designated requirement (DR) во всех сборках, и доступы сохраняются при обновлении. Сейчас это свой сертификат, позже — Developer ID.
+
+```sh
+# сборка для выпуска: без подписи скрипт остановится
+AVEDO_RELEASE=1 AVEDO_SIGN_IDENTITY="Avedo Release" app/scripts/package-avedo.sh
+
+# проверка подписи и DR нового пакета
+app/scripts/check-avedo-requirement.sh app/.build/Avedo.app
+
+# сравнение DR с уже установленным приложением
+app/scripts/check-avedo-requirement.sh --expect /Applications/Avedo.app app/.build/Avedo.app
+```
+
+`package-avedo.sh` печатает DR каждой сборки строкой `DR: ...`. Установщик обновляет приложение только тогда, когда DR нового пакета совпадает с DR установленного; ad-hoc подпись и DR по cdhash проверка считает ошибкой.
 
 Сборка вручную (Xcode не нужен, достаточно Command Line Tools):
 
