@@ -577,7 +577,7 @@
 "Поиск занял слишком много времени" = "Search took too long";
 "Поиск отменён" = "Search cancelled";
 "Поиск писем не выполнен:" = "Message search failed:";
-"Поиск по задачам, заметкам, письмам и чатам" = "Search tasks, notes, messages, and chats";
+"Поиск по задачам, заметкам и письмам" = "Search tasks, notes, and messages";
 "Поиск по заметкам" = "Search notes";
 "Поиск по имени файла" = "Search by file name";
 "Поиск по названию задач" = "Search by task title";

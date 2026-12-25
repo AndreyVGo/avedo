@@ -102,64 +102,72 @@ struct RootView: View {
 
     private func panel(drawerHidden: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        sidebarCollapsed.toggle()
-                    }
-                } label: {
-                    Image(systemName: "sidebar.left")
-                        .frame(width: 18, height: 18)
-                }
-                .buttonStyle(.borderless)
-                .help(sidebarCollapsed ? "Показать разделы (⌘⌥S)" : "Скрыть разделы (⌘⌥S)")
-                .keyboardShortcut("s", modifiers: [.command, .option])
-                .accessibilityLabel(sidebarCollapsed ? "Показать разделы" : "Скрыть разделы")
-                .accessibilityIdentifier("sidebar-toggle")
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        drawerUserChoice = drawerHidden ? false : true
-                    }
-                } label: {
-                    Image(systemName: "sidebar.right")
-                        .frame(width: 18, height: 18)
-                }
-                .buttonStyle(.borderless)
-                .help(drawerHidden ? "Показать инспектор (⌘⌥I)" : "Скрыть инспектор (⌘⌥I)")
-                .keyboardShortcut("i", modifiers: [.command, .option])
-                .accessibilityLabel(drawerHidden ? "Показать инспектор" : "Скрыть инспектор")
-                .accessibilityIdentifier("drawer-toggle")
-                Spacer(minLength: 8)
-                UpdateHeaderControl(updates: updates)
-                TextField("Поиск по задачам, заметкам, письмам и чатам", text: $searchText)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($searchFocused)
-                    .onExitCommand {
-                        if !searchText.isEmpty {
-                            searchText = ""
-                        } else {
-                            searchFocused = false
+            ZStack {
+                HStack(spacing: 8) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            sidebarCollapsed.toggle()
                         }
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                            .frame(width: 18, height: 18)
                     }
-                    .accessibilityLabel("Поиск по задачам, заметкам, письмам и чатам")
-                    .accessibilityIdentifier("search-field")
-                    .frame(minWidth: 220, maxWidth: 440)
-                    .task(id: searchText) {
-                        if searchText == model.query { return }
-                        try? await Task.sleep(for: .milliseconds(250))
-                        guard !Task.isCancelled, searchText != model.query else { return }
-                        model.query = searchText
+                    .buttonStyle(.borderless)
+                    .help(sidebarCollapsed ? "Показать разделы (⌘⌥S)" : "Скрыть разделы (⌘⌥S)")
+                    .keyboardShortcut("s", modifiers: [.command, .option])
+                    .accessibilityLabel(sidebarCollapsed ? "Показать разделы" : "Скрыть разделы")
+                    .accessibilityIdentifier("sidebar-toggle")
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            drawerUserChoice = drawerHidden ? false : true
+                        }
+                    } label: {
+                        Image(systemName: "sidebar.right")
+                            .frame(width: 18, height: 18)
                     }
-                    .onChange(of: model.query) { value in
-                        if searchText != value { searchText = value }
-                    }
-                    .onAppear {
-                        if searchText != model.query { searchText = model.query }
-                    }
+                    .buttonStyle(.borderless)
+                    .help(drawerHidden ? "Показать инспектор (⌘⌥I)" : "Скрыть инспектор (⌘⌥I)")
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+                    .accessibilityLabel(drawerHidden ? "Показать инспектор" : "Скрыть инспектор")
+                    .accessibilityIdentifier("drawer-toggle")
+                    Spacer(minLength: 8)
+                    UpdateHeaderControl(updates: updates)
+                }
+                searchField
             }
         }
         .padding(.horizontal, DeskSpacing.page)
         .padding(.vertical, DeskSpacing.row)
+    }
+
+    /// Поле поиска стоит по центру шапки: ZStack центрирует его по ширине окна,
+    /// а кнопки разделов и обновление остаются по краям.
+    private var searchField: some View {
+        TextField("Поиск по задачам, заметкам и письмам", text: $searchText)
+            .textFieldStyle(.roundedBorder)
+            .focused($searchFocused)
+            .onExitCommand {
+                if !searchText.isEmpty {
+                    searchText = ""
+                } else {
+                    searchFocused = false
+                }
+            }
+            .accessibilityLabel("Поиск по задачам, заметкам и письмам")
+            .accessibilityIdentifier("search-field")
+            .frame(minWidth: 220, maxWidth: 440)
+            .task(id: searchText) {
+                if searchText == model.query { return }
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, searchText != model.query else { return }
+                model.query = searchText
+            }
+            .onChange(of: model.query) { value in
+                if searchText != value { searchText = value }
+            }
+            .onAppear {
+                if searchText != model.query { searchText = model.query }
+            }
     }
 
     private var taskLayoutControls: some View {
