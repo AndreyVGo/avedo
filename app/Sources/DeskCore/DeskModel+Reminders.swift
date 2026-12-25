@@ -10,7 +10,7 @@ extension DeskModel {
     public func use(_ reminders: any RemindersStoring) {
         if let existing = remindersStore, remindersDriver.isObserving {
             existing.stopObservingStoreChanges()
-            remindersDriver.endObserving()
+            _ = remindersDriver.endObserving()
         }
         remindersDriver.resetForNewStore()
         remindersStore = reminders
@@ -69,7 +69,7 @@ extension DeskModel {
                 showRemindersDeniedState()
                 return
             }
-            remindersDriver.beginAccessRequest()
+            _ = remindersDriver.beginAccessRequest()
             let requested = store
             requested.requestAccess { [weak self] granted in
                 guard let self else { return }
@@ -116,7 +116,7 @@ extension DeskModel {
         remindersDriver.stop()
         if remindersDriver.isObserving, let store = remindersStore {
             store.stopObservingStoreChanges()
-            remindersDriver.endObserving()
+            _ = remindersDriver.endObserving()
         }
     }
 

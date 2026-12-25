@@ -9,7 +9,7 @@ extension DeskModel {
     public func use(_ contacts: any ContactsStoring) {
         if let existing = contactsStore, contactsDriver.isObserving {
             existing.stopObservingChanges()
-            contactsDriver.endObserving()
+            _ = contactsDriver.endObserving()
         }
         contactsDriver.resetForNewStore()
         contactsStore = contacts
@@ -89,7 +89,7 @@ extension DeskModel {
                 showContactsDeniedState()
                 return
             }
-            contactsDriver.beginAccessRequest()
+            _ = contactsDriver.beginAccessRequest()
             let requested = store
             requested.requestAccess { [weak self] granted in
                 guard let self else { return }
@@ -131,7 +131,7 @@ extension DeskModel {
         contactsDriver.stop()
         if contactsDriver.isObserving, let store = contactsStore {
             store.stopObservingChanges()
-            contactsDriver.endObserving()
+            _ = contactsDriver.endObserving()
         }
     }
 
