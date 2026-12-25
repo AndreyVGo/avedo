@@ -4,7 +4,7 @@ English | [Русский](README.ru.md)
 
 A native macOS app that brings your work into one window: daily tasks and plans, projects with participants, companies and contacts, notes, mail, calendar, reminders, semantic search, customizable analytics (reports, charts, and dashboards), and Finder artifacts. The app is local: data lives in files on this Mac, with no proprietary cloud or external database.
 
-Current version — **0.4.2** (macOS 13 Ventura or later, Apple Silicon). See [CHANGELOG.md](CHANGELOG.md) for the history and [Releases](https://github.com/AndreyVGo/avedo/releases) for the ready-made installer.
+Current version — **0.4.3** (macOS 13 Ventura or later, Apple Silicon). See [CHANGELOG.md](CHANGELOG.md) for the history and [Releases](https://github.com/AndreyVGo/avedo/releases) for the ready-made installer.
 
 ## Features
 
@@ -37,7 +37,7 @@ The window uses only system styling: SwiftUI and AppKit components, with the mac
 
 ### Ready-made image
 
-Download `Avedo-0.4.2-macOS-arm64.dmg` from Releases, open it, and drag `Avedo.app` onto the Applications shortcut.
+Download `Avedo-0.4.3-macOS-arm64.dmg` from Releases, open it, and drag `Avedo.app` onto the Applications shortcut.
 On first launch, because the signature is not a Developer ID, macOS will ask for confirmation: right-click `Avedo.app` in Applications → Open.
 Apple Silicon only (M1 and later), arm64.
 
@@ -111,7 +111,7 @@ A release is built by one script:
 AVEDO_SIGN_IDENTITY="Avedo Local Signer" AVEDO_RELEASE=1 app/scripts/release-avedo.sh
 ```
 
-The script builds the bundle with a permanent signature and places `Avedo-0.4.2-macOS-arm64.zip` (`ditto -c -k --sequesterRsrc --keepParent`), `Avedo-0.4.2-macOS-arm64.dmg`, `SHA256SUMS`, and an EdDSA-signed `appcast.xml` in `../avedo-release`. Release notes come from `app/Support/ReleaseNotes/<version>.md` with `### English` and `### Русский` sections. The ZIP, DMG, and `appcast.xml` are uploaded to a GitHub Release tagged `v0.4.2` (the feed looks for `appcast.xml` in the latest release).
+The script builds the bundle with a permanent signature and places `Avedo-0.4.3-macOS-arm64.zip` (`ditto -c -k --sequesterRsrc --keepParent`), `Avedo-0.4.3-macOS-arm64.dmg`, `SHA256SUMS`, and an EdDSA-signed `appcast.xml` in `../avedo-release`. Release notes come from `app/Support/ReleaseNotes/<version>.md` with `### English` and `### Русский` sections. The ZIP, DMG, and `appcast.xml` are uploaded to a GitHub Release tagged `v0.4.3` (the feed looks for `appcast.xml` in the latest release).
 
 Release variables: `AVEDO_SPARKLE_KEY_FILE` — the EdDSA key file, `AVEDO_RELEASE_NOTES` — the notes file, `AVEDO_RELEASE_DIR` — the release directory, `AVEDO_SIGN_KEYCHAIN` — the certificate keychain, `AVEDO_ARCH` — the architecture in file names.
 
