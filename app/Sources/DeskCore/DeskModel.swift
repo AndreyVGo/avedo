@@ -424,6 +424,7 @@ public final class DeskModel: ObservableObject {
     var calendarStore: (any CalendarStoring)? = nil
     var mailStore: (any MailStoring)? = nil
     var notesStore: (any NotesStoring)? = nil
+    var notesTextCopyPendingID: String? = nil
     var remindersStore: (any RemindersStoring)? = nil
     var contactsStore: (any ContactsStoring)? = nil
     public var remindersMapFileURL: URL?

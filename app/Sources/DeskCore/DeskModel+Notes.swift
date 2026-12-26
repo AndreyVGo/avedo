@@ -574,6 +574,159 @@ extension DeskModel {
         }
     }
 
+    // MARK: - Копирование текста и текстовые копии
+
+    /// Простой текст заметки для буфера обмена: только тело без вложений и
+    /// разметки. Берёт загруженное тело или запись индекса; если тела нет —
+    /// возвращает `nil`, ничего не придумывая. Защищённая и пустая заметка
+    /// тоже дают `nil`.
+    public func notePlainTextForCopy(_ id: String) -> String? {
+        guard !id.isEmpty else { return nil }
+        loadNotesIndexIfNeeded()
+        if notesSummary(id)?.protected == true || notesIndexEntries[id]?.protected == true {
+            return nil
+        }
+        let text: String?
+        if let body = notesNote, body.id == id {
+            if body.summary?.protected == true { return nil }
+            text = body.plaintext
+        } else if let entry = notesIndexEntries[id], entry.bodyDate != nil || !entry.body.isEmpty {
+            text = entry.body
+        } else {
+            text = nil
+        }
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        return text
+    }
+
+    /// Копирует простой текст заметки: возвращает его для записи в буфер
+    /// обмена или выставляет понятный `notesNoteNotice` без утечки тела.
+    @discardableResult
+    public func copyNoteText(_ id: String) -> String? {
+        guard place.section == .notes, !id.isEmpty else { return nil }
+        if let text = notePlainTextForCopy(id) {
+            notesNoteNotice = nil
+            return text
+        }
+        notesNoteNotice = noteCopyRefusalText(id)
+        return nil
+    }
+
+    private func noteCopyRefusalText(_ id: String) -> String {
+        let protected = notesSummary(id)?.protected == true
+            || notesIndexEntries[id]?.protected == true
+            || (notesNote?.id == id && notesNote?.summary?.protected == true)
+        if protected {
+            return "Защищённую паролем заметку скопировать нельзя."
+        }
+        if let body = notesNote, body.id == id {
+            return "Заметка пустая — копировать нечего."
+        }
+        if let entry = notesIndexEntries[id], entry.bodyDate != nil || !entry.body.isEmpty {
+            return "Заметка пустая — копировать нечего."
+        }
+        if notesSummary(id) == nil {
+            return "Заметка не найдена"
+        }
+        return "Текст заметки ещё не загружен — откройте её."
+    }
+
+    /// Можно ли создать текстовую копию: только для заметки только для чтения
+    /// с вложениями или форматированием, не защищённой паролем и с текстом.
+    public func canCreateTextCopy(of id: String) -> Bool {
+        guard !id.isEmpty else { return false }
+        loadNotesIndexIfNeeded()
+        guard case .protected = noteEditSafety(for: id) else { return false }
+        return notePlainTextForCopy(id) != nil
+    }
+
+    /// Создаёт в «Заметках» обычную заметку с простым текстом исходной в той
+    /// же папке. Исходная заметка не меняется; после успеха выбирается копия.
+    @discardableResult
+    public func createTextCopy(
+        of id: String,
+        completion: ((DeskNoteSummary?) -> Void)? = nil
+    ) -> DeskNoteSummary? {
+        guard place.section == .notes, !id.isEmpty else {
+            completion?(nil)
+            return nil
+        }
+        guard let notesStore else {
+            notesNoteNotice = "Заметки не подключены."
+            completion?(nil)
+            return nil
+        }
+        loadNotesIndexIfNeeded()
+        let summary = notesSummary(id)
+        let safety = noteEditSafety(for: id)
+        if safety == .locked {
+            notesNoteNotice = "Защищённую паролем заметку скопировать нельзя."
+            completion?(nil)
+            return nil
+        }
+        if summary == nil && notesNote?.id != id && notesIndexEntries[id] == nil {
+            notesNoteNotice = "Заметка не найдена"
+            completion?(nil)
+            return nil
+        }
+        guard case .protected = safety else {
+            if safety == .unknown, let refusal = safety.refusalText {
+                notesNoteNotice = refusal
+            } else {
+                notesNoteNotice = "Текстовая копия доступна только для заметки с вложениями или форматированием."
+            }
+            completion?(nil)
+            return nil
+        }
+        guard let text = notePlainTextForCopy(id) else {
+            notesNoteNotice = noteCopyRefusalText(id)
+            completion?(nil)
+            return nil
+        }
+        if notesTextCopyPendingID == id {
+            completion?(nil)
+            return nil
+        }
+        let title = Self.textCopyTitle(summary?.title ?? notesNote?.title ?? notesIndexEntries[id]?.title ?? "")
+        let html = NotesHTML.html(fromPlain: text)
+        let rawFolderID = summary?.folderID ?? notesNote?.summary?.folderID ?? notesIndexEntries[id]?.folderID
+        let folderID = (rawFolderID?.isEmpty == false) ? rawFolderID : nil
+        notesNoteNotice = nil
+        notesTextCopyPendingID = id
+        var created: DeskNoteSummary?
+        notesStore.create(title: title, html: html, folderID: folderID) { [weak self] copy in
+            guard let self else { return }
+            self.notesTextCopyPendingID = nil
+            guard self.place.section == .notes else {
+                completion?(nil)
+                return
+            }
+            guard let copy else {
+                self.notesNoteNotice = "Не удалось создать копию заметки — попробуйте ещё раз."
+                completion?(nil)
+                return
+            }
+            self.applyCreatedNote(copy, title: title, body: text, html: html)
+            self.notesNoteNotice = "Создана текстовая копия заметки."
+            created = copy
+            completion?(copy)
+        }
+        return created
+    }
+
+    /// Заголовок текстовой копии: непустой, разумно обрезанный плюс « — копия».
+    public static func textCopyTitle(_ raw: String) -> String {
+        var base = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if base.isEmpty { base = "Без названия" }
+        if base.count > 120 {
+            base = String(base.prefix(120)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if base.isEmpty { base = "Без названия" }
+        return "\(base) — копия"
+    }
+
     public func searchNotes(query: String, folderID: String? = nil) -> [DeskNoteSummary] {
         loadNotesIndexIfNeeded()
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

@@ -1203,3 +1203,11 @@
 "Контакт" = "Contact";
 "Скопировать ссылку" = "Copy link";
 "Создать задачу" = "Create task";
+"Скопировать текст" = "Copy text";
+"Создать текстовую копию" = "Create text copy";
+"Создана текстовая копия заметки." = "Text copy of the note created.";
+"Не удалось создать копию заметки — попробуйте ещё раз." = "Could not create a copy of the note — please try again.";
+"Защищённую паролем заметку скопировать нельзя." = "A password-protected note can't be copied.";
+"Заметка пустая — копировать нечего." = "The note is empty — nothing to copy.";
+"Текст заметки ещё не загружен — откройте её." = "The note text hasn't been loaded yet — open the note.";
+"Текстовая копия доступна только для заметки с вложениями или форматированием." = "A text copy is only available for a note with attachments or formatting.";

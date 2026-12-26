@@ -466,10 +466,22 @@ struct NotesView: View {
                             NotesNoteRow(
                                 note: note,
                                 meta: noteMeta(note, detailed: false),
-                                selected: model.notesSelectedID == note.id
-                            ) {
-                                openNote(note.id)
-                            }
+                                selected: model.notesSelectedID == note.id,
+                                canCopyText: !note.protected,
+                                canCreateTextCopy: model.canCreateTextCopy(of: note.id),
+                                onOpen: {
+                                    openNote(note.id)
+                                },
+                                onOpenInNotes: {
+                                    model.showNoteInApp(note.id)
+                                },
+                                onCopyText: {
+                                    copyNoteText(note.id)
+                                },
+                                onCreateTextCopy: {
+                                    model.createTextCopy(of: note.id)
+                                }
+                            )
                         }
                     }
                     .accessibilityIdentifier("notes-list")
@@ -652,10 +664,22 @@ struct NotesView: View {
                             NotesNoteRow(
                                 note: note,
                                 meta: noteMeta(note, detailed: true),
-                                selected: model.notesSelectedID == note.id
-                            ) {
-                                openNote(note.id)
-                            }
+                                selected: model.notesSelectedID == note.id,
+                                canCopyText: !note.protected,
+                                canCreateTextCopy: model.canCreateTextCopy(of: note.id),
+                                onOpen: {
+                                    openNote(note.id)
+                                },
+                                onOpenInNotes: {
+                                    model.showNoteInApp(note.id)
+                                },
+                                onCopyText: {
+                                    copyNoteText(note.id)
+                                },
+                                onCreateTextCopy: {
+                                    model.createTextCopy(of: note.id)
+                                }
+                            )
                         }
                     }
                     .padding(.horizontal, 8)
@@ -672,6 +696,15 @@ struct NotesView: View {
     private func openNote(_ id: String) {
         model.openNote(id)
         readerOpen = true
+    }
+
+    /// Пишет в буфер обмена только простой текст заметки; отказ модели
+    /// остаётся в `notesNoteNotice`.
+    private func copyNoteText(_ id: String) {
+        guard let text = model.copyNoteText(id) else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
     }
 
     private func noteMeta(_ note: DeskNoteSummary, detailed: Bool) -> String {
@@ -776,6 +809,8 @@ struct NotesView: View {
         let locked = isProtected(body)
         let safety = model.noteEditSafety(for: body.id)
         let canMove = hasMoveDestinations(for: body)
+        let plainForCopy = model.notePlainTextForCopy(body.id)
+        let canTextCopy = model.canCreateTextCopy(of: body.id)
         HStack(spacing: 8) {
             if safety.allowsEditingAttempt {
                 Button {
@@ -798,6 +833,28 @@ struct NotesView: View {
                 .buttonStyle(.bordered)
                 .help(safety.refusalText ?? "Открыть в Заметках")
                 .accessibilityIdentifier("notes-open-in-notes")
+            }
+            Button {
+                copyNoteText(body.id)
+            } label: {
+                Image(systemName: "doc.on.doc")
+                    .frame(width: 18, height: 18)
+            }
+            .buttonStyle(.bordered)
+            .disabled(locked || plainForCopy == nil || model.notesNoteLoading)
+            .help("Скопировать текст")
+            .accessibilityLabel("Скопировать текст")
+            .accessibilityIdentifier("notes-copy-text")
+            if canTextCopy {
+                Button {
+                    model.createTextCopy(of: body.id)
+                } label: {
+                    Label("Создать текстовую копию", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.notesNoteLoading)
+                .accessibilityLabel("Создать текстовую копию")
+                .accessibilityIdentifier("notes-create-text-copy")
             }
             Button {
                 presentMove(body)
@@ -1699,7 +1756,12 @@ private struct NotesNoteRow: View {
     let note: DeskNoteSummary
     let meta: String
     let selected: Bool
+    let canCopyText: Bool
+    let canCreateTextCopy: Bool
     let onOpen: () -> Void
+    let onOpenInNotes: () -> Void
+    let onCopyText: () -> Void
+    let onCreateTextCopy: () -> Void
     @DeskState private var hovering = false
 
     var body: some View {
@@ -1729,9 +1791,38 @@ private struct NotesNoteRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .contextMenu {
+            Button {
+                onOpenInNotes()
+            } label: {
+                Label("Открыть в Заметках", systemImage: "arrow.up.right.square")
+            }
+            .accessibilityIdentifier("notes-row-open-in-notes-\(note.id)")
+            Button {
+                onCopyText()
+            } label: {
+                Label("Скопировать текст", systemImage: "doc.on.doc")
+            }
+            .disabled(!canCopyText)
+            .accessibilityIdentifier("notes-row-copy-text-\(note.id)")
+            if canCreateTextCopy {
+                Button {
+                    onCreateTextCopy()
+                } label: {
+                    Label("Создать текстовую копию", systemImage: "doc.on.doc")
+                }
+                .accessibilityIdentifier("notes-row-create-text-copy-\(note.id)")
+            }
+        }
         .accessibilityLabel(note.displayTitle)
         .accessibilityIdentifier("note-row-\(note.id)")
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAction(named: Text("Открыть в Заметках")) {
+            onOpenInNotes()
+        }
+        .accessibilityAction(named: Text("Скопировать текст")) {
+            if canCopyText { onCopyText() }
+        }
     }
 
     private var background: Color {
