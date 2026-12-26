@@ -1200,3 +1200,6 @@
 "В обновлении нет подписи EdDSA" = "The update has no EdDSA signature";
 "Скачанный архив обновления не найден" = "The downloaded update archive is missing";
 "Обновление уже проверяется" = "An update check is already in progress";
+"Контакт" = "Contact";
+"Скопировать ссылку" = "Copy link";
+"Создать задачу" = "Create task";

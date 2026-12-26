@@ -33,8 +33,16 @@ struct PeopleView: View {
             CustomerPage(model: model, person: person)
         }
         .onAppear {
+            consumeOpenTarget()
             model.requestContactsAccessIfNeeded()
         }
+        .onChange(of: model.openPersonID) { _ in consumeOpenTarget() }
+    }
+
+    private func consumeOpenTarget() {
+        guard let id = model.takeOpenPersonID(),
+              let person = model.people.first(where: { $0.id == id }) else { return }
+        customerPage = person
     }
 
     private var controls: some View {

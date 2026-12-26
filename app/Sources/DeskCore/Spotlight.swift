@@ -119,11 +119,14 @@ public struct SpotlightIndexPlan: Equatable, Sendable {
     }
 }
 
-/// Куда ведёт системная ссылка Spotlight.
+/// Куда ведёт системная ссылка Spotlight и глубокая ссылка `avedo://open`.
 public enum SpotlightDeepLinkTarget: Equatable, Sendable {
     case task(String)
     case note(String)
     case mail(String)
+    case project(String)
+    case company(String)
+    case person(String)
 }
 
 /// Открытие элемента из системной ссылки. Протокол отделяет маршрутизатор

@@ -28,6 +28,14 @@ struct ContractsView: View {
         .sheet(item: $page) { node in
             ContractPage(model: model, node: node)
         }
+        .onAppear { consumeOpenTarget() }
+        .onChange(of: model.openContractID) { _ in consumeOpenTarget() }
+    }
+
+    private func consumeOpenTarget() {
+        guard let id = model.takeOpenContractID(),
+              let node = model.contractCard(id) else { return }
+        page = node
     }
 
     private var controls: some View {

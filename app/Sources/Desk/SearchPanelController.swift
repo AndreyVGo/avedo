@@ -105,6 +105,8 @@ final class SearchPanelController: NSObject, ObservableObject {
         let content = GlobalSearchPanelView(
             session: session,
             onOpen: { [weak self] hit in self?.open(hit) },
+            onCopyLink: { [weak self] hit in self?.copyLink(hit) },
+            onCreateTask: { [weak self] in self?.createTaskFromQuery() },
             onClose: { [weak self] in self?.hide() }
         )
         let hosting = NSHostingView(rootView: content)
@@ -200,10 +202,41 @@ final class SearchPanelController: NSObject, ObservableObject {
                     self.open(hit)
                 }
                 return nil
+            case 8: // ⌘C — глубокая ссылка выбранной строки
+                let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                guard modifiers.contains(.command),
+                      !modifiers.contains(.option),
+                      !modifiers.contains(.control),
+                      !self.isEditingSelectedText(in: panel),
+                      let hit = self.session?.selectedHit else {
+                    return event
+                }
+                self.copyLink(hit)
+                return nil
             default:
                 return event
             }
         }
+    }
+
+    /// Пока в поле поиска выделен текст, ⌘C копирует его обычным путём,
+    /// а не ссылку выбранной строки.
+    private func isEditingSelectedText(in panel: NSPanel) -> Bool {
+        guard let textView = panel.firstResponder as? NSTextView else { return false }
+        return textView.selectedRange().length > 0
+    }
+
+    private func copyLink(_ hit: GlobalSearchHit) {
+        guard let link = GlobalLink(hit: hit) else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(link.absoluteString, forType: .string)
+    }
+
+    private func createTaskFromQuery() {
+        guard let session, session.createTaskFromQuery() != nil else { return }
+        hide()
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     private func removeMonitor() {
@@ -238,6 +271,8 @@ final class SearchPanel: NSPanel {
 private struct GlobalSearchPanelView: View {
     @ObservedObject var session: GlobalSearchSession
     var onOpen: (GlobalSearchHit) -> Void
+    var onCopyLink: (GlobalSearchHit) -> Void
+    var onCreateTask: () -> Void
     var onClose: () -> Void
 
     @FocusState private var focused: Bool
@@ -290,6 +325,13 @@ private struct GlobalSearchPanelView: View {
                 ProgressView()
                     .controlSize(.small)
             }
+            Button("Создать задачу") {
+                onCreateTask()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(trimmedQuery.isEmpty)
+            .accessibilityIdentifier("search-panel-create-task")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
@@ -392,6 +434,17 @@ private struct GlobalSearchPanelView: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
+        .contextMenu {
+            Button("Скопировать ссылку") {
+                onCopyLink(hit)
+            }
+            .accessibilityIdentifier("search-panel-copy-link")
+            Button("Создать задачу") {
+                onCreateTask()
+            }
+            .disabled(trimmedQuery.isEmpty)
+            .accessibilityIdentifier("search-panel-create-task-menu")
+        }
         .onHover { inside in
             if inside { session.select(hit) }
         }
@@ -407,8 +460,11 @@ private struct GlobalSearchPanelView: View {
     private func symbol(_ kind: GlobalSearchKind) -> String {
         switch kind {
         case .task: "checklist"
+        case .project: "folder"
         case .note: "note.text"
         case .mail: "envelope"
+        case .company: "building.2"
+        case .person: "person"
         case .decision: "questionmark.circle"
         }
     }

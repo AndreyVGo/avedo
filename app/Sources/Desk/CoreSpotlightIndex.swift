@@ -163,6 +163,24 @@ final class SpotlightDeepLinkRouter {
             NSLog("Avedo Spotlight: неизвестная ссылка")
             return true
         }
+        return handle(target: target)
+    }
+
+    /// Глубокая ссылка `avedo://open?kind=...&id=...`: тот же путь, что у
+    /// элемента Spotlight, с очередью до готовности модели и окном.
+    @discardableResult
+    func handle(_ link: GlobalLink) -> Bool {
+        handle(target: link.target)
+    }
+
+    @discardableResult
+    func handle(url: URL) -> Bool {
+        guard let link = GlobalLink(url: url) else { return false }
+        return handle(link)
+    }
+
+    @discardableResult
+    func handle(target: SpotlightDeepLinkTarget) -> Bool {
         guard model != nil else {
             queue.enqueue(target)
             activateMainWindow()

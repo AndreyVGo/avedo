@@ -1,11 +1,14 @@
 import Foundation
 
 /// Вид результата глобального поиска. Порядок групп в выдаче фиксирован:
-/// задачи, заметки, письма, решения.
+/// задачи, проекты, заметки, письма, компании, контакты, решения.
 public enum GlobalSearchKind: String, CaseIterable, Identifiable, Sendable {
     case task
+    case project
     case note
     case mail
+    case company
+    case person
     case decision
 
     public var id: String { rawValue }
@@ -13,8 +16,11 @@ public enum GlobalSearchKind: String, CaseIterable, Identifiable, Sendable {
     public var groupTitle: String {
         switch self {
         case .task: deskLocalized("Задачи")
+        case .project: deskLocalized("Проекты")
         case .note: deskLocalized("Заметки")
         case .mail: deskLocalized("Письма")
+        case .company: deskLocalized("Компании")
+        case .person: deskLocalized("Контакты")
         case .decision: deskLocalized("Решения")
         }
     }
@@ -22,9 +28,20 @@ public enum GlobalSearchKind: String, CaseIterable, Identifiable, Sendable {
     public var itemTitle: String {
         switch self {
         case .task: deskLocalized("Задача")
+        case .project: deskLocalized("Проект")
         case .note: deskLocalized("Заметка")
         case .mail: deskLocalized("Письмо")
+        case .company: deskLocalized("Компания")
+        case .person: deskLocalized("Контакт")
         case .decision: deskLocalized("Решение")
+        }
+    }
+
+    /// Смысловое дополнение есть только у задач, заметок и писем.
+    public var supportsSemantic: Bool {
+        switch self {
+        case .task, .note, .mail: true
+        case .project, .company, .person, .decision: false
         }
     }
 
@@ -90,7 +107,11 @@ public final class GlobalSearchSession: ObservableObject {
     }
 
     public static let groupLimit = 8
-    public static let groupOrder: [GlobalSearchKind] = [.task, .note, .mail, .decision]
+    public static let groupOrder: [GlobalSearchKind] = [
+        .task, .project, .note, .mail, .company, .person, .decision
+    ]
+    /// Предел названия задачи, созданной из строки поиска.
+    public static let createTaskTitleLimit = 200
 
     @Published public var query = "" {
         didSet {
@@ -172,6 +193,14 @@ public final class GlobalSearchSession: ObservableObject {
     /// Открывает результат в основном окне; запросы и поиск модели не меняются.
     public func open(_ hit: GlobalSearchHit) {
         model?.openGlobalSearchHit(hit)
+    }
+
+    /// Создаёт задачу из текущего запроса панели: название обрезается по краям
+    /// и ограничивается `createTaskTitleLimit`. Пустой запрос ничего не создаёт.
+    @discardableResult
+    public func createTaskFromQuery() -> String? {
+        guard let model else { return nil }
+        return model.createTaskFromGlobalSearch(query)
     }
 
     public func cancel() {
@@ -301,6 +330,7 @@ public final class GlobalSearchSession: ObservableObject {
         }
         for hit in hits {
             let kind = GlobalSearchKind(vector: hit.kind)
+            guard kind.supportsSemantic else { continue }
             var bucket = buckets[kind, default: []]
             guard bucket.count < Self.groupLimit else { continue }
             let value = GlobalSearchHit(
@@ -327,15 +357,81 @@ public final class GlobalSearchSession: ObservableObject {
 
 public extension DeskModel {
     /// Открывает результат панели: задачу — окном задачи, заметку и письмо —
-    /// своим разделом, решение — в инспекторе.
+    /// своим разделом, проект, компанию и контакт — карточкой в своём разделе,
+    /// решение — в инспекторе.
     func openGlobalSearchHit(_ hit: GlobalSearchHit) {
         switch hit.kind {
         case .task, .decision:
             open(hit.sourceID)
+        case .project:
+            guard contractNode(hit.sourceID) != nil else { return }
+            openContractCard(hit.sourceID)
         case .note:
             openNoteFromGlobalSearch(hit.sourceID)
         case .mail:
             openMailFromGlobalSearch(hit.sourceID)
+        case .company:
+            guard company(hit.sourceID) != nil else { return }
+            openCompanyCard(hit.sourceID)
+        case .person:
+            guard people.contains(where: { $0.id == hit.sourceID }) else { return }
+            openPersonCard(hit.sourceID)
         }
+    }
+
+    /// Создаёт задачу из запроса поиска и открывает её в разделе «Задачи».
+    /// `query` и `channelText` не меняются.
+    @discardableResult
+    func createTaskFromGlobalSearch(_ rawQuery: String) -> String? {
+        guard let trimmed = trimmedNonEmpty(rawQuery) else { return nil }
+        let title = trimmed.count > GlobalSearchSession.createTaskTitleLimit
+            ? String(trimmed.prefix(GlobalSearchSession.createTaskTitleLimit))
+            : trimmed
+        let id = nextID(prefix: "local", taken: Set(cards.map(\.id)))
+        cards.append(WorkCard(id: id, title: title, column: .new, quadrant: 4))
+        persist()
+        show(layout: .board)
+        open(id)
+        return id
+    }
+
+    /// Открывает раздел «Проекты» с карточкой выбранного проекта.
+    func openContractCard(_ id: String) {
+        guard contractNode(id) != nil, isSectionVisible(.contracts) else { return }
+        show(section: .contracts)
+        openContractID = id
+    }
+
+    /// Открывает раздел «Компании» с карточкой выбранной компании.
+    func openCompanyCard(_ id: String) {
+        guard company(id) != nil, isSectionVisible(.companies) else { return }
+        show(section: .companies)
+        openCompanyID = id
+    }
+
+    /// Открывает раздел «Контакты» с карточкой выбранного человека.
+    func openPersonCard(_ id: String) {
+        guard people.contains(where: { $0.id == id }), isSectionVisible(.people) else { return }
+        show(section: .people)
+        openPersonID = id
+    }
+
+    /// Вьюха забирает ждущую карточку и сбрасывает её.
+    func takeOpenContractID() -> String? {
+        let id = openContractID
+        openContractID = nil
+        return id
+    }
+
+    func takeOpenCompanyID() -> String? {
+        let id = openCompanyID
+        openCompanyID = nil
+        return id
+    }
+
+    func takeOpenPersonID() -> String? {
+        let id = openPersonID
+        openPersonID = nil
+        return id
     }
 }

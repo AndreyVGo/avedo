@@ -48,15 +48,18 @@ final class DeskAppDelegate: NSObject, NSApplicationDelegate {
         spotlightRouter.handle(userActivity)
     }
 
-    /// Ссылка `avedo://search?q=...` из Shortcuts/браузера: запрос уходит в
-    /// мост, панель поиска откроется после готовности модели.
+    /// Ссылка `avedo://search?q=...` из Shortcuts/браузера уходит в мост
+    /// поиска, а `avedo://open?kind=...&id=...` — в маршрутизатор открытия;
+    /// всё это ждёт готовности модели. Чужие ссылки игнорируются.
     func application(_ application: NSApplication, open urls: [URL]) {
-        let queries = urls.compactMap { SearchURL.query(from: $0) }
-        guard !queries.isEmpty else { return }
-        // Основное окно открывает и активирует мост перед выдачей запроса:
-        // панель не должна появиться раньше окна и потерять key.
-        for query in queries {
-            SearchRequestBridge.shared.submit(query)
+        for url in urls {
+            if let query = SearchURL.query(from: url) {
+                // Основное окно открывает и активирует мост перед выдачей запроса:
+                // панель не должна появиться раньше окна и потерять key.
+                SearchRequestBridge.shared.submit(query)
+            } else if let link = GlobalLink(url: url) {
+                spotlightRouter.handle(link)
+            }
         }
     }
 

@@ -35,6 +35,14 @@ struct CompaniesView: View {
         .sheet(item: $page) { company in
             CompanyPage(model: model, company: company)
         }
+        .onAppear { consumeOpenTarget() }
+        .onChange(of: model.openCompanyID) { _ in consumeOpenTarget() }
+    }
+
+    private func consumeOpenTarget() {
+        guard let id = model.takeOpenCompanyID(),
+              let company = model.company(id) else { return }
+        page = company
     }
 
     private var controls: some View {

@@ -23,6 +23,18 @@ public extension DeskModel {
             guard mailIndexEntries[id] != nil else { return false }
             openMailFromGlobalSearch(id)
             return true
+        case .project(let id):
+            guard contractNode(id) != nil else { return false }
+            openGlobalSearchHit(GlobalSearchHit(kind: .project, sourceID: id, title: ""))
+            return true
+        case .company(let id):
+            guard company(id) != nil else { return false }
+            openGlobalSearchHit(GlobalSearchHit(kind: .company, sourceID: id, title: ""))
+            return true
+        case .person(let id):
+            guard people.contains(where: { $0.id == id }) else { return false }
+            openGlobalSearchHit(GlobalSearchHit(kind: .person, sourceID: id, title: ""))
+            return true
         }
     }
 }

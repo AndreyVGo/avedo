@@ -191,6 +191,11 @@ public final class DeskModel: ObservableObject {
     @Published public internal(set) var morningSources = MorningSources.disconnected
     @Published public internal(set) var taskWindowID: String?
     @Published public internal(set) var taskWindowToken = 0
+    /// Карточка проекта/компании/контакта, которую нужно открыть в своём разделе.
+    /// Вьюха забирает id и сбрасывает его; хранится только в памяти.
+    @Published public internal(set) var openContractID: String?
+    @Published public internal(set) var openCompanyID: String?
+    @Published public internal(set) var openPersonID: String?
     @Published public internal(set) var calendarDay: Date
     @Published public internal(set) var calendarLink = CalendarLink.notConnected
     /// Причина, по которой события не видны; `nil` — календарь подключён и прочитан.
