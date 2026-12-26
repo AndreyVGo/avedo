@@ -113,16 +113,40 @@ final class CoreSpotlightIndex: SpotlightIndexing {
 }
 
 /// Открывает элементы Avedo из системного Spotlight и ставит ссылку в
-/// очередь, если приложение запущено ещё до готовности модели.
+/// очередь, если приложение запущено ещё до готовности модели. Если основное
+/// окно закрыто, сначала открывает его и только потом показывает элемент или
+/// сообщение — иначе окно перехватило бы key уже после перехода.
 @MainActor
 final class SpotlightDeepLinkRouter {
-    private weak var model: DeskModel?
+    private weak var model: (any SpotlightDeepLinkOpening)?
     private let queue = SpotlightDeepLinkQueue()
+    private let windowOpener: any MainWindowOpening
+    private let presentMissing: @MainActor () -> Void
+    private var deliveries: [Delivery] = []
 
-    func attach(model: DeskModel) {
+    private struct Delivery {
+        let id: UUID
+        let task: Task<Void, Never>
+    }
+
+    init(
+        windowOpener: any MainWindowOpening = MainWindowOpener.shared,
+        presentMissing: (@MainActor () -> Void)? = nil
+    ) {
+        self.windowOpener = windowOpener
+        self.presentMissing = presentMissing ?? {
+            let alert = NSAlert()
+            alert.messageText = "Spotlight"
+            alert.informativeText = deskLocalized("Элемент не найден.")
+            alert.addButton(withTitle: deskLocalized("ОК"))
+            alert.runModal()
+        }
+    }
+
+    func attach(model: any SpotlightDeepLinkOpening) {
         self.model = model
         for target in queue.takeAll() {
-            deliver(target)
+            windowOpener.open { [weak self] in self?.deliver(target) }
         }
     }
 
@@ -139,12 +163,12 @@ final class SpotlightDeepLinkRouter {
             NSLog("Avedo Spotlight: неизвестная ссылка")
             return true
         }
-        activateMainWindow()
         guard model != nil else {
             queue.enqueue(target)
+            activateMainWindow()
             return true
         }
-        deliver(target)
+        windowOpener.open { [weak self] in self?.deliver(target) }
         return true
     }
 
@@ -153,27 +177,29 @@ final class SpotlightDeepLinkRouter {
             queue.enqueue(target)
             return
         }
-        Task { @MainActor in
+        let id = UUID()
+        let task = Task { @MainActor in
             if await model.openSpotlightTarget(target) {
                 return
             }
             presentMissing()
         }
-    }
-
-    func activateMainWindow() {
-        NSApp.activate(ignoringOtherApps: true)
-        let windows = NSApp.windows.filter { $0.canBecomeMain && !($0 is NSPanel) }
-        if let window = NSApp.mainWindow ?? windows.first {
-            window.makeKeyAndOrderFront(nil)
+        deliveries.append(Delivery(id: id, task: task))
+        Task { @MainActor [weak self] in
+            _ = await task.value
+            self?.deliveries.removeAll { $0.id == id }
         }
     }
 
-    private func presentMissing() {
-        let alert = NSAlert()
-        alert.messageText = "Spotlight"
-        alert.informativeText = deskLocalized("Элемент не найден.")
-        alert.addButton(withTitle: deskLocalized("ОК"))
-        alert.runModal()
+    func activateMainWindow() {
+        windowOpener.open {}
+    }
+
+    /// Ждёт отложенные переходы: для тестов и ручной проверки порядка.
+    func waitForDelivery() async {
+        let tasks = deliveries.map(\.task)
+        for task in tasks {
+            await task.value
+        }
     }
 }

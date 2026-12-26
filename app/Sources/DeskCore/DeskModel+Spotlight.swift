@@ -1,5 +1,7 @@
 import Foundation
 
+extension DeskModel: SpotlightDeepLinkOpening {}
+
 public extension DeskModel {
     /// Открывает элемент из системного Spotlight. `false` — элемент не найден
     /// (задача удалена или письма нет в локальном индексе); состояние стола
@@ -12,6 +14,8 @@ public extension DeskModel {
             open(id)
             return true
         case .note(let id):
+            loadNotesIndexIfNeeded()
+            guard notesIndexEntries[id] != nil else { return false }
             openNoteFromGlobalSearch(id)
             return true
         case .mail(let id):

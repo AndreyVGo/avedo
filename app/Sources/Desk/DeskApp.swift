@@ -28,6 +28,15 @@ final class DeskAppDelegate: NSObject, NSApplicationDelegate {
     let spotlightRouter = SpotlightDeepLinkRouter()
     let spotlightIndexer = SpotlightIndexer(index: CoreSpotlightIndex())
 
+    override init() {
+        super.init()
+        // Любой вход — URL, Siri, Spotlight — сначала поднимает основное окно,
+        // и только после этого панель или элемент получают управление.
+        SearchRequestBridge.shared.activate = { completion in
+            MainWindowOpener.shared.open(then: completion)
+        }
+    }
+
     /// Spotlight присылает элемент как `CSSearchableItemActionType` с
     /// идентификатором в `userInfo`; модель может быть ещё не готова —
     /// маршрутизатор поставит ссылку в очередь.
@@ -44,9 +53,8 @@ final class DeskAppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         let queries = urls.compactMap { SearchURL.query(from: $0) }
         guard !queries.isEmpty else { return }
-        // Сначала активируем основное окно, потом показываем панель:
-        // иначе activateMainWindow перехватит key и панель сразу закроется.
-        spotlightRouter.activateMainWindow()
+        // Основное окно открывает и активирует мост перед выдачей запроса:
+        // панель не должна появиться раньше окна и потерять key.
         for query in queries {
             SearchRequestBridge.shared.submit(query)
         }

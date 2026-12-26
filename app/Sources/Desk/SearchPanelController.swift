@@ -45,7 +45,9 @@ final class SearchPanelController: NSObject, ObservableObject {
     }
 
     /// Открывает панель; `query` подставляется в поле (пустая строка — пустое поле).
-    /// Если модели ещё нет, запрос ждёт `attach(model:)`.
+    /// Если модели ещё нет, запрос ждёт `attach(model:)`. Мост из URL/Siri уже
+    /// открыл и активировал основное окно, а по `⌘K` оно и так открыто, поэтому
+    /// панель получает key и не закрывается на resign.
     func show(query: String? = nil) {
         guard let model else {
             if let query { pendingQuery = query }

@@ -35,6 +35,11 @@ struct RootView: View {
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .background(WindowAccessor { window in
+            MainWindowOpener.shared.attach(window: window) {
+                openWindow(id: "main")
+            }
+        })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("desk-window")
         .onChange(of: model.taskWindowToken) { token in

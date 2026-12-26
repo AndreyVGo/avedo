@@ -29,15 +29,23 @@ public final class SearchRequestBridge {
     public static let shared = SearchRequestBridge()
     public static let defaultsKey = "avedo.pendingSearchQuery"
 
+    /// Подготовка перед выдачей запроса: приложение открывает основное окно
+    /// и вызывает completion. Без неё запрос отдаётся сразу (тесты и предпросмотр).
+    public typealias Activation = @MainActor (@escaping @MainActor () -> Void) -> Void
+
     private let defaults: UserDefaults?
     private var pending: String?
     private var handler: ((String) -> Void)?
+    private var waitingForWindow = false
 
     public init(defaults: UserDefaults? = .standard) {
         self.defaults = defaults
     }
 
-    public var hasPending: Bool { pending != nil }
+    /// Показывает основное окно до того, как панель получит запрос.
+    public var activate: Activation?
+
+    public var hasPending: Bool { pending != nil || waitingForWindow }
 
     /// Запоминает запрос; если панель уже привязана, сразу отдаёт его.
     public func submit(_ query: String) {
@@ -70,7 +78,23 @@ public final class SearchRequestBridge {
     }
 
     private func deliverIfReady() {
-        guard handler != nil, let value = takePending() else { return }
-        handler?(value)
+        guard handler != nil else { return }
+        guard let activate else {
+            guard let value = takePending() else { return }
+            handler?(value)
+            return
+        }
+        guard !waitingForWindow, let value = takePending() else { return }
+        waitingForWindow = true
+        activate { [weak self] in
+            guard let self else { return }
+            self.waitingForWindow = false
+            // Пока окно открывалось, мог прийти более новый запрос.
+            let latest = self.takePending() ?? value
+            self.handler?(latest)
+            if self.pending != nil {
+                self.deliverIfReady()
+            }
+        }
     }
 }

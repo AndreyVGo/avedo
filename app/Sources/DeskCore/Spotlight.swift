@@ -126,6 +126,14 @@ public enum SpotlightDeepLinkTarget: Equatable, Sendable {
     case mail(String)
 }
 
+/// Открытие элемента из системной ссылки. Протокол отделяет маршрутизатор
+/// ссылок от `DeskModel`, чтобы AppKit-часть проверялась фейком.
+@MainActor
+public protocol SpotlightDeepLinkOpening: AnyObject {
+    /// `false` — элемент удалён или его нет в локальном индексе.
+    func openSpotlightTarget(_ target: SpotlightDeepLinkTarget) async -> Bool
+}
+
 public enum SpotlightDeepLink {
     /// Разбирает `avedo.task.<id>`, `avedo.note.<id>` и `avedo.mail.<id>`.
     /// Идентификатор может содержать точки, двоеточия и слэши — он берётся

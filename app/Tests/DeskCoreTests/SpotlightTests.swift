@@ -154,6 +154,9 @@ struct SpotlightOpenTests {
 
     @Test func noteLinkOpensNotesSection() async {
         let (model, _) = testModel()
+        let channel = ChannelText(id: "c1", title: "Чат", text: "Текст")
+        model.query = "старый запрос"
+        model.channelText = channel
         model.notesIndexFileURL = testTempURL(prefix: "spotlight-notes", filename: "notes-index.json")
         model.notesFoldersFileURL = testTempURL(prefix: "spotlight-folders", filename: "notes-folders.json")
         model.notesIndexEntries = [
@@ -166,10 +169,21 @@ struct SpotlightOpenTests {
         #expect(await model.openSpotlightTarget(.note("n1")))
         #expect(model.place.section == .notes)
         #expect(model.notesSelectedID == "n1")
+        #expect(model.query == "старый запрос")
+        #expect(model.channelText == channel)
+
+        let place = model.place
+        #expect(await model.openSpotlightTarget(.note("missing")) == false)
+        #expect(model.place == place)
+        #expect(model.query == "старый запрос")
+        #expect(model.channelText == channel)
     }
 
     @Test func mailLinkLoadsIndexAndOpensMailSection() async throws {
         let (model, _) = testModel()
+        let channel = ChannelText(id: "c1", title: "Чат", text: "Текст")
+        model.query = "старый запрос"
+        model.channelText = channel
         let file = testTempURL(prefix: "spotlight-mail", filename: "mail-index.json")
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let entries: [String: MailIndexEntry] = [
@@ -184,5 +198,7 @@ struct SpotlightOpenTests {
         #expect(await model.openSpotlightTarget(.mail("m1")))
         #expect(model.place.section == .mail)
         #expect(await model.openSpotlightTarget(.mail("missing")) == false)
+        #expect(model.query == "старый запрос")
+        #expect(model.channelText == channel)
     }
 }

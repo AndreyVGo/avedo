@@ -89,4 +89,79 @@ struct SearchRequestBridgeTests {
         bridge.attach { received.append($0) }
         #expect(received == ["снова"])
     }
+
+    @Test func queryWaitsForTheMainWindowBeforeDelivery() {
+        let bridge = SearchRequestBridge(defaults: nil)
+        var received: [String] = []
+        var pendingCompletion: (() -> Void)?
+        var opens = 0
+        bridge.activate = { completion in
+            opens += 1
+            pendingCompletion = completion
+        }
+        bridge.attach { received.append($0) }
+
+        bridge.submit("договор")
+        #expect(opens == 1)
+        #expect(received.isEmpty)
+        #expect(bridge.hasPending)
+
+        pendingCompletion?()
+        #expect(received == ["договор"])
+        #expect(!bridge.hasPending)
+    }
+
+    @Test func newestQueryWinsWhileTheWindowOpens() {
+        let bridge = SearchRequestBridge(defaults: nil)
+        var received: [String] = []
+        var completions: [() -> Void] = []
+        bridge.activate = { completions.append($0) }
+        bridge.attach { received.append($0) }
+
+        bridge.submit("первый")
+        bridge.submit("второй")
+        #expect(completions.count == 1)
+        #expect(received.isEmpty)
+
+        completions.first?()
+        #expect(received == ["второй"])
+        #expect(!bridge.hasPending)
+    }
+
+    @Test func repeatedQueryWhileWindowIsOpenUpdatesThePanelEachTime() {
+        let bridge = SearchRequestBridge(defaults: nil)
+        var received: [String] = []
+        bridge.activate = { completion in completion() }
+        bridge.attach { received.append($0) }
+
+        bridge.submit("первый")
+        bridge.submit("второй")
+        #expect(received == ["первый", "второй"])
+    }
+
+    @Test func emptyQueryWaitsForTheWindowAndOpensAnEmptyField() {
+        let bridge = SearchRequestBridge(defaults: nil)
+        var received: [String] = []
+        var pendingCompletion: (() -> Void)?
+        bridge.activate = { pendingCompletion = $0 }
+        bridge.attach { received.append($0) }
+
+        bridge.submit("")
+        #expect(received.isEmpty)
+        pendingCompletion?()
+        #expect(received == [""])
+    }
+
+    @Test func pendingQueryWaitsForAttachAndThenForTheWindow() {
+        let bridge = SearchRequestBridge(defaults: nil)
+        var pendingCompletion: (() -> Void)?
+        bridge.activate = { pendingCompletion = $0 }
+        bridge.submit("из запуска")
+
+        var received: [String] = []
+        bridge.attach { received.append($0) }
+        #expect(received.isEmpty)
+        pendingCompletion?()
+        #expect(received == ["из запуска"])
+    }
 }
