@@ -261,12 +261,17 @@ public final class DeskModel: ObservableObject {
     public var mailIndexRunning: Bool { mailIndexProgress.running }
     @Published public internal(set) var mailArrived: [DeskLetter] = []
     @Published public internal(set) var mailArrivalToken = 0
-    @Published public internal(set) var notesLink = NotesLink.notConnected
+    @Published public internal(set) var notesLink = NotesLink.notConnected {
+        didSet { notesLinkVersion += 1 }
+    }
+    var notesLinkVersion = 0
+    var notesIndexVersion = 0
     @Published public internal(set) var notesNote: DeskNoteBody?
     @Published public internal(set) var notesNoteLoading = false
     @Published public internal(set) var notesNoteNotice: String?
     @Published public internal(set) var notesIndexEntries: [String: NotesIndexEntry] = [:] {
         didSet {
+            notesIndexVersion += 1
             analyticsSourceTokens.notesIndex &+= 1
             scheduleEmbeddingIndexRefreshIfNeeded()
         }
@@ -356,7 +361,9 @@ public final class DeskModel: ObservableObject {
     var memory: (any MemoryStoring)?
     var channel: (any ChannelStoring)?
     var embeddingCalculator: (any EmbeddingCalculating)?
-    var embeddingIndex: EmbeddingIndex?
+    var embeddingIndex: EmbeddingIndex? {
+        didSet { clearSemanticSearchCache() }
+    }
     var embeddingIndexLoaded = false
     var embeddingIndexFileURL: URL?
     var embeddingIndexTask: Task<Void, Never>?
@@ -371,6 +378,11 @@ public final class DeskModel: ObservableObject {
     var semanticMailTask: Task<Void, Never>?
     var semanticMailGeneration = 0
     var semanticMailQueryKey = ""
+    var semanticQueryCache: [String: [SemanticHit]] = [:]
+    var semanticQueryCacheOrder: [String] = []
+    let semanticQueryCacheLimit = 8
+    let globalSearchPreparedCache = GlobalSearchPreparedCache()
+    var globalSearchCacheToken = 0
     var cardsDerivedCache: CardsDerived?
     var decisionsDerivedCache: DecisionsDerived?
     var cardIndexCache: CardIndex?
@@ -548,6 +560,12 @@ public final class DeskModel: ObservableObject {
     var isUndoing = false
     var undoGroupDepth = 0
     var undoGroupRecorded = false
+    /// Ключ и время последней серии автосохранения: повторная запись той же
+    /// формы в окне `undoCoalesceWindow` не добавляет новый шаг отмены.
+    var undoSeriesKey: String?
+    var undoSeriesTime: Date?
+    var undoCoalesceWindow: TimeInterval = 1.75
+    var undoNow: () -> Date = { Date() }
     @Published public internal(set) var canUndo = false
     var choiceTaken = false
     public var taskSearchEmbedding: EmbeddingChoice { embeddingChoice }
@@ -667,6 +685,7 @@ public final class DeskModel: ObservableObject {
 
     func embeddingChoiceChanged() {
         embeddingIndexReady = embeddingIndex?.isCurrent(for: embeddingChoice) ?? false
+        clearSemanticSearchCache()
         semanticHits = []
         semanticNotice = nil
         if !semanticTaskIDs.isEmpty {

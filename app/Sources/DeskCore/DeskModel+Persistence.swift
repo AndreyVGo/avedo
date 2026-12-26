@@ -116,11 +116,15 @@ extension DeskModel {
         analyticsSelectedDashboardID = analytics.selectedDashboard
         analyticsExtras = analytics.extras
         lastSaved = loaded
+        clearSemanticSearchCache()
         undoStack.removeAll()
+        undoSeriesKey = nil
+        undoSeriesTime = nil
         isUndoing = false
         undoGroupDepth = 0
         undoGroupRecorded = false
         canUndo = false
+        globalSearchPreparedCache.reset()
         storageNote = nil
         return true
     }
@@ -215,11 +219,19 @@ extension DeskModel {
     }
 
     func persist() {
+        persist(undoKey: nil)
+    }
+
+    /// Запись снимка. `undoKey` — ключ автосохранения формы (`person:<id>` и
+    /// т.п.): последовательные записи одного ключа в окне `undoCoalesceWindow`
+    /// схлопываются в один шаг `⌘Z`, сохраняя состояние до начала серии.
+    /// Ручные действия идут без ключа и не схлопываются.
+    func persist(undoKey: String?) {
         guard ready, persistSuppressed == 0 else { return }
         let next = snapshot
         guard next != lastSaved else { return }
         if !isUndoing, let previous = lastSaved {
-            rememberUndo(previous: previous, next: next)
+            rememberUndo(previous: previous, next: next, undoKey: undoKey)
         }
         guard let store else {
             lastSaved = next
@@ -246,7 +258,7 @@ extension DeskModel {
             && lhs.answers == rhs.answers
     }
 
-    private func rememberUndo(previous: DeskSnapshot, next: DeskSnapshot) {
+    private func rememberUndo(previous: DeskSnapshot, next: DeskSnapshot, undoKey: String?) {
         guard previous.cards != next.cards
             || previous.decisions != next.decisions
             || previous.tree != next.tree
@@ -258,7 +270,26 @@ extension DeskModel {
         if undoGroupDepth > 0 {
             guard !undoGroupRecorded else { return }
             undoGroupRecorded = true
+            appendUndo(previous)
+            undoSeriesKey = nil
+            undoSeriesTime = nil
+            return
         }
+        let now = undoNow()
+        if let undoKey,
+           undoSeriesKey == undoKey,
+           let last = undoSeriesTime,
+           now.timeIntervalSince(last) <= undoCoalesceWindow {
+            undoSeriesTime = now
+            canUndo = true
+            return
+        }
+        appendUndo(previous)
+        undoSeriesKey = undoKey
+        undoSeriesTime = undoKey == nil ? nil : now
+    }
+
+    private func appendUndo(_ previous: DeskSnapshot) {
         undoStack.append(previous)
         if undoStack.count > Self.undoLimit {
             undoStack.removeFirst(undoStack.count - Self.undoLimit)
@@ -268,6 +299,8 @@ extension DeskModel {
 
     public func undo() {
         guard let entry = undoStack.popLast() else { return }
+        undoSeriesKey = nil
+        undoSeriesTime = nil
         isUndoing = true
         if cards != entry.cards { cards = entry.cards }
         if decisions != entry.decisions { decisions = entry.decisions }

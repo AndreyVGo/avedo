@@ -113,12 +113,19 @@ public final class GlobalSearchSession: ObservableObject {
 
     private weak var model: DeskModel?
     private let debounce: Duration
+    private let semanticDebounce: Duration
     private var task: Task<Void, Never>?
+    private var semanticTask: Task<Void, Never>?
     private var generation = 0
 
-    public init(model: DeskModel, debounce: Duration = .milliseconds(250)) {
+    public init(
+        model: DeskModel,
+        debounce: Duration = .milliseconds(250),
+        semanticDebounce: Duration = .milliseconds(600)
+    ) {
         self.model = model
         self.debounce = debounce
+        self.semanticDebounce = semanticDebounce
     }
 
     public func attach(model: DeskModel) {
@@ -170,18 +177,27 @@ public final class GlobalSearchSession: ObservableObject {
     public func cancel() {
         task?.cancel()
         task = nil
+        semanticTask?.cancel()
+        semanticTask = nil
         generation += 1
     }
 
-    /// Дожидается текущего поиска: для тестов.
+    /// Дожидается текущего поиска: для тестов. Сначала словесная выдача,
+    /// затем отложенная смысловая часть, если она запланирована.
     public func waitForSearch() async {
-        await task?.value
+        let lexical = task
+        await lexical?.value
+        let semantic = semanticTask
+        await semantic?.value
     }
 
     // MARK: - Поиск
 
     private func schedule() {
         task?.cancel()
+        task = nil
+        semanticTask?.cancel()
+        semanticTask = nil
         generation += 1
         let current = generation
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -194,15 +210,33 @@ public final class GlobalSearchSession: ObservableObject {
             return
         }
         phase = .loading
-        let delay = debounce
-        task = Task { @MainActor [weak self] in
+        semanticPending = false
+        let lexicalDelay = debounce
+        let lexical = Task { @MainActor [weak self] in
             do {
-                try await Task.sleep(for: delay)
+                try await Task.sleep(for: lexicalDelay)
             } catch {
                 return
             }
             guard let self, self.generation == current, !Task.isCancelled else { return }
-            await self.perform(text: text, generation: current, model: model)
+            await self.performLexical(text: text, generation: current, model: model)
+        }
+        task = lexical
+        // Смысловая часть ждёт дольше словесной и не запускается для
+        // коротких/неинформативных запросов.
+        if GlobalSearchSemanticPolicy.isInformative(text) {
+            let semanticDelay = semanticDebounce
+            semanticTask = Task { @MainActor [weak self] in
+                do {
+                    try await Task.sleep(for: semanticDelay)
+                } catch {
+                    return
+                }
+                guard let self, self.generation == current, !Task.isCancelled else { return }
+                await lexical.value
+                guard self.generation == current, !Task.isCancelled else { return }
+                await self.performSemantic(text: text, generation: current, model: model)
+            }
         }
     }
 
@@ -214,7 +248,7 @@ public final class GlobalSearchSession: ObservableObject {
         selection = -1
     }
 
-    private func perform(text: String, generation: Int, model: DeskModel) async {
+    private func performLexical(text: String, generation: Int, model: DeskModel) async {
         await Task.yield()
         let snapshot = GlobalSearchSnapshot.capture(model: model, query: text)
         let limit = Self.groupLimit
@@ -232,10 +266,16 @@ public final class GlobalSearchSession: ObservableObject {
             return
         }
         notice = model.semanticSearchNotice
+        semanticPending = notice == nil
+    }
+
+    private func performSemantic(text: String, generation: Int, model: DeskModel) async {
+        notice = model.semanticSearchNotice
         guard notice == nil else {
             semanticPending = false
             return
         }
+        guard isCurrent(generation) else { return }
         semanticPending = true
         let semantic = await model.semanticSearch(query: text, limit: Self.groupLimit * 3)
         guard isCurrent(generation) else { return }

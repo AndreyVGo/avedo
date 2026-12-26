@@ -340,7 +340,9 @@ extension DeskModel {
     }
 
     /// Смысловой поиск по построенному индексу текущей модели. Если индекса нет,
-    /// возвращает пустой список и не обращается к сервису.
+    /// возвращает пустой список и не обращается к сервису. Успешные запросы
+    /// кэшируются в памяти (LRU на `semanticQueryCacheLimit`), ошибки и пустые
+    /// векторы не кэшируются; смена индекса или настроек эмбеддингов сбрасывает кэш.
     public func semanticSearch(query raw: String, limit: Int = 12) async -> [SemanticHit] {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return [] }
@@ -350,6 +352,11 @@ extension DeskModel {
               index.isCurrent(for: choice),
               let calculator = embeddingCalculator else {
             return []
+        }
+        let cacheKey = "\(limit)|\(text)"
+        if let cached = cachedSemanticHits(for: cacheKey) {
+            semanticNotice = nil
+            return cached
         }
         do {
             let vectors = try await calculator.embed(
@@ -366,12 +373,40 @@ extension DeskModel {
                 minScore: Self.semanticMinScore
             )
             semanticNotice = nil
-            return Array(resolveSemanticHits(hits).prefix(limit))
+            let result = Array(resolveSemanticHits(hits).prefix(limit))
+            storeSemanticHits(result, for: cacheKey)
+            return result
         } catch is CancellationError {
             return []
         } catch {
             semanticNotice = "\(deskLocalized("Смысловой поиск недоступен:")) \(error.localizedDescription)"
             return []
+        }
+    }
+
+    func clearSemanticSearchCache() {
+        semanticQueryCache.removeAll()
+        semanticQueryCacheOrder.removeAll()
+    }
+
+    private func cachedSemanticHits(for key: String) -> [SemanticHit]? {
+        guard let hits = semanticQueryCache[key] else { return nil }
+        if let index = semanticQueryCacheOrder.firstIndex(of: key) {
+            semanticQueryCacheOrder.remove(at: index)
+        }
+        semanticQueryCacheOrder.append(key)
+        return hits
+    }
+
+    private func storeSemanticHits(_ hits: [SemanticHit], for key: String) {
+        semanticQueryCache[key] = hits
+        if let index = semanticQueryCacheOrder.firstIndex(of: key) {
+            semanticQueryCacheOrder.remove(at: index)
+        }
+        semanticQueryCacheOrder.append(key)
+        while semanticQueryCacheOrder.count > semanticQueryCacheLimit {
+            let evicted = semanticQueryCacheOrder.removeFirst()
+            semanticQueryCache.removeValue(forKey: evicted)
         }
     }
 

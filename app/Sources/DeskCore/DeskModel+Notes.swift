@@ -311,7 +311,8 @@ extension DeskModel {
         title: String,
         body: String? = nil,
         changed: Bool = false,
-        completion: ((Bool) -> Void)? = nil
+        completion: ((Bool) -> Void)? = nil,
+        undoKey: String? = nil
     ) {
         guard place.section == .notes, !id.isEmpty else {
             completion?(false)

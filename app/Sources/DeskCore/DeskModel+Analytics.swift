@@ -687,7 +687,7 @@ extension DeskModel {
     }
 
     /// Изменение отчёта. Время изменения ставится моделью, не редактором.
-    public func updateAnalyticsReport(_ report: AnalyticsReport) {
+    public func updateAnalyticsReport(_ report: AnalyticsReport, undoKey: String? = nil) {
         guard let index = analyticsReports.firstIndex(where: { $0.id == report.id }) else { return }
         var next = report
         next.modified = Date().timeIntervalSince1970
@@ -761,7 +761,7 @@ extension DeskModel {
 
     /// Сохраняет диаграмму: новую добавляет, существующую заменяет.
     /// Отчёты и данные не меняются.
-    public func saveAnalyticsChart(_ chart: AnalyticsChart) {
+    public func saveAnalyticsChart(_ chart: AnalyticsChart, undoKey: String? = nil) {
         if let index = analyticsCharts.firstIndex(where: { $0.id == chart.id }) {
             analyticsCharts[index] = chart
         } else {
@@ -832,7 +832,7 @@ extension DeskModel {
     }
 
     /// Изменение дашборда: название, виджеты и ключи будущих версий.
-    public func updateAnalyticsDashboard(_ dashboard: AnalyticsDashboard) {
+    public func updateAnalyticsDashboard(_ dashboard: AnalyticsDashboard, undoKey: String? = nil) {
         guard let index = analyticsDashboards.firstIndex(where: { $0.id == dashboard.id }) else { return }
         analyticsDashboards[index] = dashboard
         persistAnalytics()
@@ -911,7 +911,11 @@ extension DeskModel {
         return addAnalyticsWidget(source, toDashboard: dashboardID)
     }
 
-    public func updateAnalyticsWidget(_ widget: AnalyticsWidget, inDashboard dashboardID: String) {
+    public func updateAnalyticsWidget(
+        _ widget: AnalyticsWidget,
+        inDashboard dashboardID: String,
+        undoKey: String? = nil
+    ) {
         guard let dashboardIndex = analyticsDashboards.firstIndex(where: { $0.id == dashboardID }),
               let widgetIndex = analyticsDashboards[dashboardIndex].widgets.firstIndex(where: { $0.id == widget.id })
         else { return }

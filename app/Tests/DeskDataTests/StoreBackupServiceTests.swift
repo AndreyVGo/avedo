@@ -3,7 +3,6 @@ import DeskData
 import Foundation
 import Testing
 
-@MainActor
 struct StoreBackupServiceTests {
     private let fixedDate = Date(timeIntervalSince1970: 0)
 

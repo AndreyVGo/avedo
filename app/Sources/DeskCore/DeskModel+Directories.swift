@@ -130,7 +130,8 @@ extension DeskModel {
     public func updateContract(
         _ id: String,
         title rawTitle: String,
-        participants rawParticipants: [ProjectParticipant]
+        participants rawParticipants: [ProjectParticipant],
+        undoKey: String? = nil
     ) -> Bool {
         guard let title = trimmedNonEmpty(rawTitle), contractNode(id)?.kind == .contract else { return false }
         let participants = cleanedProjectParticipants(rawParticipants)
@@ -139,7 +140,7 @@ extension DeskModel {
             node.title = title
             node.participants = participants
         }
-        persist()
+        persist(undoKey: undoKey ?? "contract:\(id)")
         return true
     }
 
@@ -304,7 +305,8 @@ extension DeskModel {
         kind: CompanyKind,
         email: String?,
         phone: String?,
-        note: String?
+        note: String?,
+        undoKey: String? = nil
     ) {
         guard let index = companies.firstIndex(where: { $0.id == id }) else { return }
         guard let trimmed = trimmedNonEmpty(name) else { return }
@@ -321,7 +323,7 @@ extension DeskModel {
         var next = companies
         next[index] = updated
         companies = next
-        persist()
+        persist(undoKey: undoKey ?? "company:\(id)")
     }
 
     public func setCompanyAvatar(_ id: String, avatar: String?) {
@@ -487,7 +489,8 @@ extension DeskModel {
         email: String?,
         phone: String?,
         note: String?,
-        companyID: String? = nil
+        companyID: String? = nil,
+        undoKey: String? = nil
     ) {
         guard let index = people.firstIndex(where: { $0.id == id }) else { return }
         guard let trimmed = trimmedNonEmpty(name) else { return }
@@ -505,7 +508,7 @@ extension DeskModel {
         var next = people
         next[index] = updated
         people = next
-        persist()
+        persist(undoKey: undoKey ?? "person:\(id)")
     }
 
     public func setPersonAvatar(_ id: String, avatar: String?) {
