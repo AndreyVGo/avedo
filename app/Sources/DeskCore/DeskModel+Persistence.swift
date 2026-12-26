@@ -32,6 +32,99 @@ extension DeskModel {
         }
     }
 
+    /// Каталог Store, если хранилище файловое. Нужен для копии и восстановления.
+    public var storeDirectory: URL? {
+        (store as? any StoreDirectoryProviding)?.directory
+    }
+
+    /// Останавливает запись на диск на время восстановления: старый снимок
+    /// не должен затереть только что распакованные файлы.
+    public func beginStoreRestore() {
+        guard !storeRestoreInProgress else { return }
+        storeRestoreInProgress = true
+        persistSuppressed += 1
+    }
+
+    /// Возвращает запись после успешной перезагрузки или отмены восстановления.
+    public func finishStoreRestore() {
+        guard storeRestoreInProgress else { return }
+        storeRestoreInProgress = false
+        persistSuppressed -= 1
+    }
+
+    /// Перечитывает Store после восстановления. Поля и аналитика заменяются
+    /// атомарно с точки зрения UI; запись и фоновые интеграции на это время
+    /// подавлены. `false` — восстановленный Store не читается, нужен перезапуск.
+    @discardableResult
+    public func reloadFromStore() -> Bool {
+        guard let store else { return false }
+        let loaded: DeskSnapshot
+        do {
+            loaded = try store.load()
+        } catch {
+            storageNote = deskLocalized("Данные восстановлены. Перезапустите Avedo.")
+            return false
+        }
+        let analytics = store.loadAnalytics()
+        let wasRestoring = storeRestoreInProgress
+        storeRestoreInProgress = true
+        persistSuppressed += 1
+        remindersDriver.beginSuppressing()
+        contactsDriver.beginSuppressing()
+        defer {
+            remindersDriver.endSuppressing()
+            contactsDriver.endSuppressing()
+            persistSuppressed -= 1
+            if !wasRestoring { storeRestoreInProgress = false }
+        }
+
+        place = loaded.settings.place
+        showManage = loaded.settings.showManage
+        showProject = loaded.settings.showProject
+        showClosed = loaded.settings.showClosed
+        hiddenSections = loaded.settings.hiddenSections
+        spotlightEnabled = loaded.settings.spotlightEnabled
+        taskFields = loaded.settings.taskFields
+        legacyTreeMigrated = loaded.settings.legacyTreeMigrated
+        cards = loaded.cards
+        decisions = loaded.decisions
+        tree = loaded.tree
+        people = loaded.people
+        companies = loaded.companies
+        contracts = loaded.contracts
+        expanded = loaded.settings.expanded
+        answers = loaded.answers
+        commands = loaded.settings.commands
+        if embeddingProvider != loaded.settings.embedding.provider {
+            embeddingProvider = loaded.settings.embedding.provider
+        }
+        if embeddingName != loaded.settings.embedding.name {
+            embeddingName = loaded.settings.embedding.name
+        }
+        if embeddingBaseURL != loaded.settings.embedding.baseURL {
+            embeddingBaseURL = loaded.settings.embedding.baseURL
+        }
+        mailAccountOrder = loaded.settings.mailAccountOrder
+        mailMailboxOrder = loaded.settings.mailMailboxOrder
+        mailCollapsedAccounts = loaded.settings.mailCollapsedAccounts
+        mailFavoriteMailboxes = loaded.settings.mailFavoriteMailboxes
+        mailBlockedSenders = loaded.settings.mailBlockedSenders
+        analyticsReports = analytics.reports
+        analyticsCharts = analytics.charts
+        analyticsDashboards = analytics.dashboards
+        analyticsSelectedReportID = analytics.selectedReport
+        analyticsSelectedDashboardID = analytics.selectedDashboard
+        analyticsExtras = analytics.extras
+        lastSaved = loaded
+        undoStack.removeAll()
+        isUndoing = false
+        undoGroupDepth = 0
+        undoGroupRecorded = false
+        canUndo = false
+        storageNote = nil
+        return true
+    }
+
     public var snapshot: DeskSnapshot {
         DeskSnapshot(
             cards: cards,

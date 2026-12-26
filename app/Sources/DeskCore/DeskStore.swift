@@ -573,6 +573,12 @@ public struct DeskSnapshot: Equatable, Sendable {
     )
 }
 
+/// Хранилище, у которого есть каталог Store на диске. Нужно для резервной
+/// копии и восстановления без раскрытия `DeskStoring`.
+public protocol StoreDirectoryProviding: AnyObject {
+    var directory: URL { get }
+}
+
 public protocol DeskStoring: AnyObject {
     func load() throws -> DeskSnapshot
     func save(_ snapshot: DeskSnapshot) throws

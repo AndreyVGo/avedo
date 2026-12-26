@@ -21,6 +21,8 @@
 "OpenAI" = "OpenAI";
 "OpenAI-совместимый API" = "OpenAI-compatible API";
 "Spotlight" = "Spotlight";
+"Store в архиве не читается." = "The Store in the archive can't be read.";
+"Store пуст или в нём нет settings.json." = "The Store is empty or has no settings.json.";
 "Voyage AI (Anthropic)" = "Voyage AI (Anthropic)";
 "Spotlight недоступен." = "Spotlight is unavailable.";
 "\\(AgentCopy.launchFailed) нет терминала" = "\\(AgentCopy.launchFailed) no terminal";
@@ -86,6 +88,10 @@
 "Артефактов пока нет." = "No artifacts yet.";
 "Артефакты" = "Artifacts";
 "Артефакты для" = "Artifacts for";
+"Архив не найден или пуст." = "The archive is missing or empty.";
+"Архив слишком большой." = "The archive is too large.";
+"Архив повреждён или содержит чужие файлы." = "The archive is damaged or contains foreign files.";
+"Архив создан другой версией Avedo." = "The archive was created by another version of Avedo.";
 "Аф" = "Ar";
 "Без заказчика" = "No client";
 "Без компании" = "No company";
@@ -145,6 +151,9 @@
 "Вложение \\(index + 1)" = "Attachment \\(index + 1)";
 "Вложения" = "Attachments";
 "Вложенные разделы" = "Nested sections";
+"Восстанавливаю…" = "Restoring…";
+"Восстановить из копии" = "Restore from a copy";
+"Восстановить из копии…" = "Restore from a copy…";
 "Впишите заголовок заметки." = "Enter a note title.";
 "Впишите имя" = "Enter a name";
 "Впишите название компании" = "Enter a company name";
@@ -363,6 +372,9 @@
 "Контакты: синхронизация…" = "Contacts: syncing…";
 "Контакты: синхронизировано" = "Contacts: synced";
 "Копия" = "Copy";
+"Копию нельзя сохранять внутрь Store." = "The copy can't be saved inside the Store.";
+"Копия сохранена: %@" = "Copy saved: %@";
+"Копия Store: задачи, проекты, люди, компании, аналитика и настройки." = "Store copy: tasks, projects, people, companies, analytics, and settings.";
 "Корень" = "Root";
 "Красный" = "Red";
 "Лд" = "Pp";
@@ -416,6 +428,8 @@
 "Не срочно" = "Not urgent";
 "Не срочно и не важно" = "Not urgent and not important";
 "Не удалось взять выделение Finder. Попробуйте «Выбрать в Finder…»." = "Couldn't take the Finder selection. Try “Choose in Finder…”.";
+"Не удалось выполнить действие с копией." = "Could not complete the copy action.";
+"Не удалось выполнить: %@" = "Could not complete: %@";
 "Не удалось выполнить поиск" = "Search failed";
 "Не удалось выполнить поиск: \\(text)" = "Search failed: \\(text)";
 "Не удалось запустить команду." = "Could not run the command.";
@@ -435,6 +449,8 @@
 "Не удалось связаться с сервисом: \\(message)" = "Could not reach the service: \\(message)";
 "Не удалось создать заметку — попробуйте ещё раз." = "Could not create the note — please try again.";
 "Не удалось создать папку — попробуйте ещё раз." = "Could not create the folder — please try again.";
+"Не удалось заменить Store: %@" = "Could not replace the Store: %@";
+"Не удалось сохранить резервную копию текущего Store." = "Could not save a backup of the current Store.";
 "Не удалось сохранить вложение «\\(attachment.name)»." = "Could not save the attachment “\\(attachment.name)”.";
 "Не удалось сохранить список артефактов" = "Could not save the artifact list";
 "Не удалось удалить заметку — попробуйте ещё раз." = "Could not delete the note — please try again.";
@@ -539,6 +555,7 @@
 "Память" = "Memory";
 "Память personal не найдена." = "The personal memory was not found.";
 "Папка" = "Folder";
+"Папка Store не найдена." = "The Store folder was not found.";
 "Папка «Avedo» создаётся при создании заметки." = "The Avedo folder is created when you create a note.";
 "Папка «Заметок»" = "Notes folder";
 "Папка в «Заметках» создастся при первой заметке." = "The folder in Notes is created with the first note.";
@@ -1071,6 +1088,10 @@
 "＋ Условие" = "＋ Condition";
 "Выше" = "Move up";
 "Данные" = "Data";
+"Данные восстановлены" = "Data restored";
+"Данные восстановлены." = "Data restored.";
+"Данные восстановлены. Перезапустите Avedo." = "Data restored. Restart Avedo.";
+"Данные восстановлены. Перезапустите Avedo, чтобы увидеть их." = "Data restored. Restart Avedo to see it.";
 "Дублировать" = "Duplicate";
 "И" = "AND";
 "ИЛИ" = "OR";
@@ -1140,6 +1161,9 @@
 "Переименовать" = "Rename";
 "Половина" = "Half";
 "Во всю ширину" = "Full width";
+"Экспортировать копию" = "Export a copy";
+"Экспортировать копию…" = "Export a copy…";
+"Экспортирую…" = "Exporting…";
 "Элемент не найден." = "The item was not found.";
 "Ширина" = "Width";
 "Высота" = "Height";

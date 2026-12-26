@@ -128,13 +128,18 @@ public final class DeskModel: ObservableObject {
         }
     }
     @Published public internal(set) var storageNote: String?
+    /// Пока идёт восстановление Store, модель не пишет на диск и не запускает
+    /// фоновые интеграции: старый снимок не должен затереть новые файлы.
+    @Published public internal(set) var storeRestoreInProgress = false
     @Published public var cards: [WorkCard] {
         didSet {
             cardsVersion += 1
-            if oldValue != cards, remindersDriver.suppressCount == 0 {
+            if oldValue != cards, !storeRestoreInProgress, remindersDriver.suppressCount == 0 {
                 scheduleRemindersSync(reason: .localChange)
             }
-            scheduleEmbeddingIndexRefreshIfNeeded()
+            if !storeRestoreInProgress {
+                scheduleEmbeddingIndexRefreshIfNeeded()
+            }
         }
     }
     @Published public var decisions: [Decision] { didSet { decisionsVersion += 1 } }
@@ -142,7 +147,7 @@ public final class DeskModel: ObservableObject {
     @Published public var people: [Person] {
         didSet {
             peopleVersion += 1
-            if oldValue != people, contactsDriver.suppressCount == 0 {
+            if oldValue != people, !storeRestoreInProgress, contactsDriver.suppressCount == 0 {
                 scheduleContactsSync(reason: .localChange)
             }
         }

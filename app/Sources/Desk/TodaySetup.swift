@@ -2,6 +2,7 @@ import AppKit
 import DeskCore
 import DeskData
 import SwiftUI
+import UniformTypeIdentifiers
 import UserNotifications
 
 enum DeskSpacing {
@@ -9,6 +10,25 @@ enum DeskSpacing {
     static let section: CGFloat = 16
     static let row: CGFloat = 8
     static let card: CGFloat = 12
+}
+
+private enum StoreDataStatus: Equatable {
+    case idle
+    case working(String)
+    case done(String)
+    case error(String)
+
+    var text: String? {
+        switch self {
+        case .idle: nil
+        case .working(let text), .done(let text), .error(let text): text
+        }
+    }
+
+    var isError: Bool {
+        if case .error = self { return true }
+        return false
+    }
 }
 
 struct TodayView: View {
@@ -258,6 +278,10 @@ struct SetupView: View {
     @DeskState private var embeddingTesting = false
     @DeskState private var showsEmbeddingHelp = false
     @DeskState private var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @DeskState private var storeDataStatus: StoreDataStatus = .idle
+    @DeskState private var storeDataBusy = false
+    @DeskState private var storeDataNeedsRestart = false
+    @DeskState private var showsStoreRestart = false
     private let embeddingClient = EmbeddingHTTPClient()
 
     enum SetupTab: String, CaseIterable, Identifiable {
@@ -327,6 +351,14 @@ struct SetupView: View {
                 AppLanguage.relaunch()
             }
             Button("Позже", role: .cancel) {}
+        }
+        .alert("Данные восстановлены", isPresented: $showsStoreRestart) {
+            Button("Перезапустить Avedo") {
+                AppLanguage.relaunch()
+            }
+            Button("Позже", role: .cancel) {}
+        } message: {
+            Text("Данные восстановлены. Перезапустите Avedo, чтобы увидеть их.")
         }
     }
 
@@ -434,6 +466,152 @@ struct SetupView: View {
             remindersSettingsSection
             notesSettingsSection
             spotlightSettingsSection
+            dataSettingsSection
+        }
+    }
+
+    // MARK: - Данные
+
+    /// Резервная копия Store и восстановление из архива.
+    private var dataSettingsSection: some View {
+        settingsSection("Данные") {
+            Text("Копия Store: задачи, проекты, люди, компании, аналитика и настройки.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Button("Экспортировать копию…") {
+                    exportStore()
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("store-export")
+                Button("Восстановить из копии…") {
+                    restoreStore()
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("store-restore")
+                if storeDataBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+            }
+            .disabled(storeDataBusy || model.storeDirectory == nil)
+            if let text = storeDataStatus.text {
+                Text(verbatim: text)
+                    .font(.callout)
+                    .foregroundStyle(storeDataStatus.isError ? Color(nsColor: .systemRed) : .secondary)
+                    .accessibilityIdentifier("store-status")
+            }
+            if storeDataNeedsRestart {
+                Button("Перезапустить Avedo") {
+                    AppLanguage.relaunch()
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("store-restart")
+            }
+        }
+    }
+
+    private func exportStore() {
+        guard let store = model.storeDirectory else {
+            storeDataStatus = .error(deskLocalized("Папка Store не найдена."))
+            return
+        }
+        let panel = NSSavePanel()
+        panel.title = deskLocalized("Экспортировать копию")
+        panel.nameFieldStringValue = StoreBackupNaming.exportName(date: Date())
+        panel.allowedContentTypes = [.zip]
+        panel.canCreateDirectories = true
+        panel.begin { response in
+            guard response == .OK, let destination = panel.url else { return }
+            Task { @MainActor in
+                storeDataBusy = true
+                storeDataStatus = .working(deskLocalized("Экспортирую…"))
+                let result = await Task.detached(priority: .userInitiated) {
+                    try StoreBackupService().export(store: store, to: destination)
+                }.result
+                storeDataBusy = false
+                switch result {
+                case .success(let value):
+                    storeDataStatus = .done(String(
+                        format: deskLocalized("Копия сохранена: %@"),
+                        value.archiveURL.lastPathComponent
+                    ))
+                case .failure(let error):
+                    storeDataStatus = .error(storeBackupMessage(error))
+                }
+            }
+        }
+    }
+
+    private func restoreStore() {
+        guard let store = model.storeDirectory else {
+            storeDataStatus = .error(deskLocalized("Папка Store не найдена."))
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.title = deskLocalized("Восстановить из копии")
+        panel.allowedContentTypes = [.zip]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.begin { response in
+            guard response == .OK, let archive = panel.urls.first else { return }
+            Task { @MainActor in
+                storeDataBusy = true
+                storeDataNeedsRestart = false
+                storeDataStatus = .working(deskLocalized("Восстанавливаю…"))
+                model.beginStoreRestore()
+                let result = await Task.detached(priority: .userInitiated) {
+                    try StoreBackupService().restore(from: archive, to: store)
+                }.result
+                storeDataBusy = false
+                switch result {
+                case .success:
+                    if model.reloadFromStore() {
+                        model.finishStoreRestore()
+                        storeDataStatus = .done(deskLocalized("Данные восстановлены."))
+                    } else {
+                        // Модель остаётся заблокированной, чтобы старый снимок
+                        // не затирал восстановленный Store до перезапуска.
+                        storeDataNeedsRestart = true
+                        showsStoreRestart = true
+                        storeDataStatus = .done(deskLocalized("Данные восстановлены. Перезапустите Avedo."))
+                    }
+                case .failure(let error):
+                    model.finishStoreRestore()
+                    storeDataStatus = .error(storeBackupMessage(error))
+                }
+            }
+        }
+    }
+
+    private func storeBackupMessage(_ error: Error) -> String {
+        guard let error = error as? StoreBackupError else {
+            return String(format: deskLocalized("Не удалось выполнить: %@"), error.localizedDescription)
+        }
+        switch error {
+        case .storeMissing:
+            return deskLocalized("Папка Store не найдена.")
+        case .storeEmpty:
+            return deskLocalized("Store пуст или в нём нет settings.json.")
+        case .destinationInsideStore:
+            return deskLocalized("Копию нельзя сохранять внутрь Store.")
+        case .archiveMissing, .archiveEmpty:
+            return deskLocalized("Архив не найден или пуст.")
+        case .archiveTooLarge:
+            return deskLocalized("Архив слишком большой.")
+        case .notAZip, .manifestMissing, .manifestTooLarge, .manifestInvalid,
+             .fileListMismatch, .sizeMismatch, .unsafePath, .unsupportedEntry:
+            return deskLocalized("Архив повреждён или содержит чужие файлы.")
+        case .invalidStore:
+            return deskLocalized("Store в архиве не читается.")
+        case .unsupportedSchema:
+            return deskLocalized("Архив создан другой версией Avedo.")
+        case .safetyCopyFailed:
+            return deskLocalized("Не удалось сохранить резервную копию текущего Store.")
+        case .replaceFailed(let reason):
+            return String(format: deskLocalized("Не удалось заменить Store: %@"), reason)
+        case .copyFailed, .archiveFailed, .extractionFailed:
+            return deskLocalized("Не удалось выполнить действие с копией.")
         }
     }
 

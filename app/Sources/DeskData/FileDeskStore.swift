@@ -9,7 +9,7 @@ public struct DeskDataError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-public final class FileDeskStore: DeskStoring {
+public final class FileDeskStore: DeskStoring, StoreDirectoryProviding {
     public let directory: URL
     public var agentWorkingDirectory: String? { directory.deletingLastPathComponent().path }
     private var decisionNotes: [String: String] = [:]
