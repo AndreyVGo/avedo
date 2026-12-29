@@ -485,6 +485,20 @@ struct SetupView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("mcp-status")
+            Toggle("Разрешить изменение задач", isOn: $model.mcpAllowTaskWrites)
+                .toggleStyle(.switch)
+                .disabled(!model.mcpEnabled)
+                .accessibilityIdentifier("mcp-allow-task-writes")
+            Text(
+                LocalizedStringKey(
+                    model.mcpEnabled && model.mcpAllowTaskWrites
+                        ? "Изменение задач разрешено"
+                        : "Только чтение"
+                )
+            )
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("mcp-task-writes-status")
             ForEach(MCPConfiguration.Helper.allCases, id: \.self) { helper in
                 mcpHelperRow(helper)
             }

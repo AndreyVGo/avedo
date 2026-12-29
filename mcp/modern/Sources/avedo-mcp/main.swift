@@ -36,12 +36,15 @@ let server = Server(name: AvedoMCPTools.serverName, version: AvedoMCPTools.serve
 
 for definition in AvedoMCPTools.catalog {
     let schema = schemaValue(definition.inputSchemaJSON)
+    let annotations: Tool.Annotations = definition.readOnly
+        ? [.readOnly, .nonDestructive, .idempotent, .closedWorld]
+        : [.readOnly(false), .nonDestructive, .idempotent(false), .closedWorld]
     await server.addTool(
         Tool(
             name: definition.name,
             description: definition.description,
             inputSchema: schema,
-            annotations: [.readOnly, .nonDestructive, .idempotent, .closedWorld]
+            annotations: annotations
         )
     ) { arguments, _ in
         await callTool(name: definition.name, arguments: arguments)

@@ -25,6 +25,8 @@ EXPECTED_TOOLS = [
     "avedo_get_company",
     "avedo_list_people",
     "avedo_get_person",
+    "avedo_create_task",
+    "avedo_update_task",
 ]
 
 
@@ -168,9 +170,10 @@ def assert_tool_list(msg):
     tools = msg["result"]["tools"]
     names = [tool["name"] for tool in tools]
     assert names == EXPECTED_TOOLS, names
-    for tool in tools:
+    for index, tool in enumerate(tools):
         annotations = tool.get("annotations") or {}
-        assert annotations.get("readOnlyHint") is True, tool
+        expected_read_only = index < len(EXPECTED_TOOLS) - 2
+        assert annotations.get("readOnlyHint") is expected_read_only, tool
         schema = tool.get("inputSchema", {})
         assert schema.get("type") == "object", tool
         assert isinstance(schema.get("properties", {}), dict), tool
@@ -280,7 +283,7 @@ def main():
                     "jsonrpc": "2.0",
                     "id": 5,
                     "method": "tools/call",
-                    "params": {"name": "avedo_create_task", "arguments": {"title": "нельзя"}},
+                    "params": {"name": "avedo_delete_task", "arguments": {"id": "T-1"}},
                 },
                 5,
             )

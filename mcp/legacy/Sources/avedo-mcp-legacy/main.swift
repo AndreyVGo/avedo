@@ -91,9 +91,9 @@ await server.withMethodHandler(ListTools.self) { _ in
             description: definition.description,
             inputSchema: schemaValue(definition.inputSchemaJSON),
             annotations: .init(
-                readOnlyHint: true,
+                readOnlyHint: definition.readOnly,
                 destructiveHint: false,
-                idempotentHint: true,
+                idempotentHint: definition.readOnly,
                 openWorldHint: false
             )
         )

@@ -25,6 +25,8 @@ EXPECTED_TOOLS = [
     "avedo_get_company",
     "avedo_list_people",
     "avedo_get_person",
+    "avedo_create_task",
+    "avedo_update_task",
 ]
 
 STATELESS_META = {
@@ -170,9 +172,10 @@ def assert_tool_list(msg):
     tools = msg["result"]["tools"]
     names = [tool["name"] for tool in tools]
     assert names == EXPECTED_TOOLS, names
-    for tool in tools:
+    for index, tool in enumerate(tools):
         annotations = tool.get("annotations") or {}
-        assert annotations.get("readOnlyHint") is True, tool
+        expected_read_only = index < len(EXPECTED_TOOLS) - 2
+        assert annotations.get("readOnlyHint") is expected_read_only, tool
         assert tool.get("inputSchema", {}).get("type") == "object", tool
     return tools
 
@@ -290,6 +293,32 @@ def main():
             result = msg["result"]
             assert result.get("isError") is True, result
             assert "Задача не найдена." in result["content"][0]["text"], result
+
+            # API-ошибка write_disabled приходит как isError и не роняет helper.
+            server.responder = lambda req: {
+                "v": 1,
+                "id": req["id"],
+                "ok": False,
+                "error": {
+                    "code": "write_disabled",
+                    "message": "Изменение задач через MCP выключено.",
+                },
+            }
+            msg = proc.request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 7,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "avedo_create_task",
+                        "arguments": {"title": "Новая задача"},
+                    },
+                },
+                7,
+            )
+            result = msg["result"]
+            assert result.get("isError") is True, result
+            assert "выключено" in result["content"][0]["text"], result
 
             # 3. Проверяем, что токен и аргументы дошли до локального API.
             assert server.requests, "локальный API не вызывался"

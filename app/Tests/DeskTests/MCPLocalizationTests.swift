@@ -27,6 +27,9 @@ struct MCPLocalizationTests {
             "Современный · macOS 15+",
             "Совместимый · macOS 13+",
             "Требуется macOS 15",
+            "Разрешить изменение задач",
+            "Изменение задач разрешено",
+            "Только чтение",
         ]
         let ru = try strings("ru")
         let en = try strings("en")
@@ -40,5 +43,9 @@ struct MCPLocalizationTests {
         #expect(en["Совместимый · macOS 13+"] == "Compatible · macOS 13+")
         #expect(en["Требуется macOS 15"] == "Requires macOS 15")
         #expect(en["Скопировать конфигурацию"] == "Copy configuration")
+        #expect(ru["Разрешить изменение задач"] == "Разрешить изменение задач")
+        #expect(en["Разрешить изменение задач"] == "Allow task changes")
+        #expect(en["Изменение задач разрешено"] == "Task changes allowed")
+        #expect(en["Только чтение"] == "Read only")
     }
 }

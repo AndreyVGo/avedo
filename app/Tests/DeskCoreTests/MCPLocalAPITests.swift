@@ -142,7 +142,7 @@ struct MCPLocalAPITests {
         let unknown = try await Task.detached {
             try sendMCPLine(
                 directory: directory,
-                line: #"{"v":1,"id":"u1","method":"call","tool":"avedo_create_task","arguments":{},"auth":"\#(auth)"}"#
+                line: #"{"v":1,"id":"u1","method":"call","tool":"avedo_delete_task","arguments":{},"auth":"\#(auth)"}"#
             )
         }.value
         let unknownError = try #require(unknown["error"] as? [String: Any])

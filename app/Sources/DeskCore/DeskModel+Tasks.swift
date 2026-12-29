@@ -1,5 +1,11 @@
 import Foundation
 
+/// Лимиты полей задачи, общие для UI и MCP.
+public enum TaskLimits {
+    public static let titleMaxLength = 200
+    public static let descriptionMaxLength = 10000
+}
+
 extension DeskModel {
     public func open(_ id: String) {
         var leftTheScreen = false
@@ -94,6 +100,54 @@ extension DeskModel {
                 }
             }
         }
+    }
+
+    /// Переименование задачи: пустое и слишком длинное название отклоняется.
+    /// Одна запись в Store и один шаг отмены.
+    @discardableResult
+    public func setTitle(_ id: String, _ rawTitle: String) -> Bool {
+        guard let title = trimmedNonEmpty(rawTitle),
+              title.count <= TaskLimits.titleMaxLength,
+              let current = card(id) else { return false }
+        if current.title == title { return true }
+        updateCard(id) { $0.title = title }
+        return true
+    }
+
+    /// Создаёт задачу без перехода в раздел и без открытия окна задачи:
+    /// для MCP и импорта. Меняет только `cards` и пишет Store один раз.
+    @discardableResult
+    public func createTask(
+        title rawTitle: String,
+        description rawDescription: String = "",
+        column: WorkColumn = .new,
+        quadrant: Int = 4,
+        parentID: String? = nil,
+        who: String? = nil
+    ) -> String? {
+        guard let title = trimmedNonEmpty(rawTitle),
+              title.count <= TaskLimits.titleMaxLength,
+              rawDescription.count <= TaskLimits.descriptionMaxLength,
+              (1 ... 4).contains(quadrant) else { return nil }
+        let parent = trimmedOrNil(parentID)
+        if let parent, card(parent) == nil { return nil }
+        let id = nextCardID()
+        let storedDescription = trimmedNonEmpty(rawDescription) == nil ? "" : rawDescription
+        var card = WorkCard(
+            id: id,
+            title: title,
+            column: column,
+            quadrant: quadrant,
+            parentID: parent,
+            who: trimmedOrNil(who),
+            description: storedDescription
+        )
+        if column == .done {
+            card.closed = localDay()
+        }
+        cards.append(card)
+        persist()
+        return id
     }
 
     public func setDescription(_ id: String, _ text: String) {

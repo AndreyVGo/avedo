@@ -1257,3 +1257,15 @@
 "Скопировать конфигурацию" = "Copy configuration";
 "Слишком длинный путь локального сокета MCP." = "The local MCP socket path is too long.";
 "Требуется macOS 15 или новее." = "Requires macOS 15 or later.";
+"Разрешить изменение задач" = "Allow task changes";
+"Изменение задач разрешено" = "Task changes allowed";
+"Только чтение" = "Read only";
+"Изменение задач через MCP выключено. Включите «Разрешить изменение задач» в «Настройки → Интеграции»." = "Task changes over MCP are disabled. Turn on “Allow task changes” in Settings → Integrations.";
+"Название задачи должно быть не длиннее 200 символов." = "Task title must be 200 characters or fewer.";
+"Описание задачи должно быть не длиннее 10000 символов." = "Task description must be 10000 characters or fewer.";
+"Поле «quadrant» должно быть от 1 до 4." = "The “quadrant” field must be between 1 and 4.";
+"Родитель не найден." = "Parent task not found.";
+"Нельзя сделать задачу родителем самой себя или её подзадачи." = "A task can’t be a parent of itself or its subtask.";
+"Поле «parent_id» должно быть строкой или null." = "The “parent_id” field must be a string or null.";
+"Неизвестный аргумент: %@" = "Unknown argument: %@";
+"Не удалось создать задачу." = "Couldn't create the task.";

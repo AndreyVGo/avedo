@@ -93,6 +93,9 @@ public struct DeskSettings: Equatable, Sendable {
     /// Локальный MCP-сервер Avedo. По умолчанию выключен; сокет создаётся
     /// только при включённом тумблере.
     public var mcpEnabled: Bool
+    /// Разрешение MCP-инструментам создавать и менять задачи. По умолчанию
+    /// выключено; доступно только при включённом MCP-сервере.
+    public var mcpAllowTaskWrites: Bool
 
     public init(
         showManage: Bool,
@@ -111,7 +114,8 @@ public struct DeskSettings: Equatable, Sendable {
         taskFields: [TaskFieldDefinition] = [],
         legacyTreeMigrated: Bool = false,
         spotlightEnabled: Bool = false,
-        mcpEnabled: Bool = false
+        mcpEnabled: Bool = false,
+        mcpAllowTaskWrites: Bool = false
     ) {
         self.showManage = showManage
         self.showProject = showProject
@@ -130,6 +134,7 @@ public struct DeskSettings: Equatable, Sendable {
         self.legacyTreeMigrated = legacyTreeMigrated
         self.spotlightEnabled = spotlightEnabled
         self.mcpEnabled = mcpEnabled
+        self.mcpAllowTaskWrites = mcpAllowTaskWrites
     }
 }
 

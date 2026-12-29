@@ -49,16 +49,21 @@ extension DeskModel {
         return insertTask(named: name, parentID: parentID, layout: .tree)
     }
 
+    /// Проверка родителя: задача существует, родитель не она сама и не её потомок.
+    func isValidTreeParent(of id: String, to rawParentID: String?) -> Bool {
+        guard card(id) != nil else { return false }
+        guard let target = trimmedOrNil(rawParentID) else { return true }
+        guard target != id, card(target) != nil else { return false }
+        return !TaskTree.isDescendant(target, of: id, in: TaskTree.index(cards: cards))
+    }
+
     /// Смена родителя задачи. Один родитель; `nil` — корень.
     /// Запрещены родитель-сама задача и родитель-потомок: тогда ничего не меняется.
     @discardableResult
     public func setTreeParent(_ id: String, to parentID: String?) -> Bool {
         guard let current = card(id) else { return false }
         let target = trimmedOrNil(parentID)
-        if let target {
-            guard target != id, card(target) != nil else { return false }
-            guard !TaskTree.isDescendant(target, of: id, in: TaskTree.index(cards: cards)) else { return false }
-        }
+        guard isValidTreeParent(of: id, to: target) else { return false }
         guard current.parentID != target else { return true }
         if let target {
             revealTreeCard(target)

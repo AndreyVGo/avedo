@@ -141,6 +141,8 @@ struct ToolContractTests {
             "avedo_get_company",
             "avedo_list_people",
             "avedo_get_person",
+            "avedo_create_task",
+            "avedo_update_task",
         ])
         #expect(Set(names).count == names.count)
         for definition in AvedoMCPTools.catalog {
@@ -156,7 +158,54 @@ struct ToolContractTests {
             }
             #expect(type == "object")
             #expect(!definition.description.isEmpty)
+            guard case .bool(let additional) = object["additionalProperties"] else {
+                Issue.record("схема \(definition.name) без additionalProperties")
+                continue
+            }
+            #expect(additional == false)
+            #expect(definition.readOnly == !names.suffix(2).contains(definition.name))
         }
+        #expect(AvedoMCPTools.definition(named: "avedo_create_task")?.readOnly == false)
+        #expect(AvedoMCPTools.definition(named: "avedo_update_task")?.readOnly == false)
+        #expect(AvedoMCPTools.definition(named: "avedo_get_task")?.readOnly == true)
+    }
+
+    @Test func writeToolSchemasDescribeRequiredFieldsAndBounds() throws {
+        let create = try #require(AvedoMCPTools.definition(named: "avedo_create_task"))
+        let update = try #require(AvedoMCPTools.definition(named: "avedo_update_task"))
+        let createSchema = try schemaObject(create)
+        let updateSchema = try schemaObject(update)
+        let createRequired = try #require(createSchema["required"] as? [String])
+        #expect(createRequired == ["title"])
+        let updateRequired = try #require(updateSchema["required"] as? [String])
+        #expect(updateRequired == ["id"])
+
+        let createProps = try #require(createSchema["properties"] as? [String: Any])
+        let title = try #require(createProps["title"] as? [String: Any])
+        #expect(title["minLength"] as? Int == 1)
+        #expect(title["maxLength"] as? Int == 200)
+        #expect(Set(createProps.keys) == ["title", "description", "column", "quadrant", "parent_id", "who"])
+        let column = try #require(createProps["column"] as? [String: Any])
+        #expect(column["enum"] as? [String] == ["new", "back", "work", "wait", "done"])
+        #expect(column["default"] as? String == "new")
+        let quadrant = try #require(createProps["quadrant"] as? [String: Any])
+        #expect(quadrant["minimum"] as? Int == 1)
+        #expect(quadrant["maximum"] as? Int == 4)
+        #expect(quadrant["default"] as? Int == 4)
+
+        let updateProps = try #require(updateSchema["properties"] as? [String: Any])
+        #expect(
+            Set(updateProps.keys)
+                == ["id", "title", "description", "column", "quadrant", "parent_id"]
+        )
+        let parent = try #require(updateProps["parent_id"] as? [String: Any])
+        #expect(parent["type"] as? [String] == ["string", "null"])
+        #expect(!updateProps.keys.contains("delete"))
+    }
+
+    private func schemaObject(_ definition: MCPToolDefinition) throws -> [String: Any] {
+        let data = try #require(definition.inputSchemaJSON.data(using: .utf8))
+        return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
     @Test func wireRequestAndResponseRoundTrip() throws {

@@ -85,6 +85,7 @@ extension DeskModel {
         hiddenSections = loaded.settings.hiddenSections
         spotlightEnabled = loaded.settings.spotlightEnabled
         mcpEnabled = loaded.settings.mcpEnabled
+        mcpAllowTaskWrites = loaded.settings.mcpAllowTaskWrites
         taskFields = loaded.settings.taskFields
         legacyTreeMigrated = loaded.settings.legacyTreeMigrated
         cards = loaded.cards
@@ -153,7 +154,8 @@ extension DeskModel {
                 taskFields: taskFields,
                 legacyTreeMigrated: legacyTreeMigrated,
                 spotlightEnabled: spotlightEnabled,
-                mcpEnabled: mcpEnabled
+                mcpEnabled: mcpEnabled,
+                mcpAllowTaskWrites: mcpAllowTaskWrites
             ),
             people: people,
             companies: companies,

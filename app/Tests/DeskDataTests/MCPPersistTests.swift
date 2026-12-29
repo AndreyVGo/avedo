@@ -37,4 +37,32 @@ struct MCPPersistTests {
         #expect(!disabled.contains("mcpEnabled"))
         #expect(!DeskModel.opening(store: FileDeskStore(directory: folder)).mcpEnabled)
     }
+
+    @Test func mcpAllowTaskWritesRoundTripsThroughSettingsFile() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileDeskStore(directory: folder).save(.sample())
+        let model = DeskModel.opening(store: FileDeskStore(directory: folder))
+        #expect(!model.mcpAllowTaskWrites)
+
+        model.mcpEnabled = true
+        model.mcpAllowTaskWrites = true
+        let enabled = try String(
+            contentsOf: folder.appendingPathComponent("settings.json"),
+            encoding: .utf8
+        )
+        #expect(enabled.contains("\"mcpEnabled\" : true"))
+        #expect(enabled.contains("\"mcpAllowTaskWrites\" : true"))
+        let reopened = DeskModel.opening(store: FileDeskStore(directory: folder))
+        #expect(reopened.mcpEnabled)
+        #expect(reopened.mcpAllowTaskWrites)
+
+        reopened.mcpAllowTaskWrites = false
+        let disabled = try String(
+            contentsOf: folder.appendingPathComponent("settings.json"),
+            encoding: .utf8
+        )
+        #expect(!disabled.contains("mcpAllowTaskWrites"))
+        #expect(!DeskModel.opening(store: FileDeskStore(directory: folder)).mcpAllowTaskWrites)
+    }
 }

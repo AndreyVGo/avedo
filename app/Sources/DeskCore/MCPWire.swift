@@ -83,6 +83,7 @@ enum MCPWireErrorCode {
     static let invalidArguments = "invalid_arguments"
     static let notFound = "not_found"
     static let unavailable = "unavailable"
+    static let writeDisabled = "write_disabled"
     static let internalError = "internal_error"
 }
 
@@ -125,6 +126,21 @@ struct MCPArgumentReader {
 
     func has(_ key: String) -> Bool {
         raw[key] != nil && !(raw[key] is NSNull)
+    }
+
+    func isPresent(_ key: String) -> Bool {
+        raw.keys.contains(key)
+    }
+
+    func isNull(_ key: String) -> Bool {
+        raw[key] is NSNull
+    }
+
+    /// Отклоняет аргументы, которых нет в схеме инструмента.
+    func rejectUnknownKeys(_ allowed: Set<String>) throws {
+        for key in raw.keys.sorted() where !allowed.contains(key) {
+            throw MCPArgumentError(String(format: deskLocalized("Неизвестный аргумент: %@"), key))
+        }
     }
 
     func string(_ key: String) throws -> String? {

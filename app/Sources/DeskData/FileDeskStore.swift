@@ -293,7 +293,8 @@ public final class FileDeskStore: DeskStoring, StoreDirectoryProviding {
             taskFields: file.taskFields ?? [],
             legacyTreeMigrated: file.legacyTreeMigrated ?? false,
             spotlightEnabled: file.spotlightEnabled ?? false,
-            mcpEnabled: file.mcpEnabled ?? false
+            mcpEnabled: file.mcpEnabled ?? false,
+            mcpAllowTaskWrites: file.mcpAllowTaskWrites ?? false
         )
     }
 
@@ -971,7 +972,8 @@ public final class FileDeskStore: DeskStoring, StoreDirectoryProviding {
             mailBlockedSenders: settings.mailBlockedSenders.isEmpty ? nil : settings.mailBlockedSenders,
             legacyTreeMigrated: settings.legacyTreeMigrated ? true : nil,
             spotlightEnabled: settings.spotlightEnabled ? true : nil,
-            mcpEnabled: settings.mcpEnabled ? true : nil
+            mcpEnabled: settings.mcpEnabled ? true : nil,
+            mcpAllowTaskWrites: settings.mcpAllowTaskWrites ? true : nil
         )
     }
 
@@ -1062,6 +1064,7 @@ private struct SettingsFile: Codable {
     var legacyTreeMigrated: Bool?
     var spotlightEnabled: Bool?
     var mcpEnabled: Bool?
+    var mcpAllowTaskWrites: Bool?
 }
 
 private struct TreeFile: Codable {
