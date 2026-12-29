@@ -758,6 +758,13 @@ public final class DeskModel: ObservableObject {
         persistPlace()
     }
 
+    /// При запуске показываем «Сегодня», не дожидаясь почты, календаря и заметок.
+    public func startOnToday() {
+        place.section = .today
+        resetScreenSelection()
+        persistPlace()
+    }
+
     public func show(section: Section) {
         guard isSectionVisible(section) else { return }
         place.section = section

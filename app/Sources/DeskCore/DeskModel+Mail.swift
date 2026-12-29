@@ -9,6 +9,17 @@ extension DeskModel {
         startMailLoad(force: force, origin: .mailSection)
     }
 
+    /// Заранее читает текущий ящик, пока открыт другой раздел (например, «Сегодня»),
+    /// чтобы при переходе в «Почту» показать готовые данные без ожидания.
+    public func prefetchMail() {
+        guard place.section != .mail, !mailChecking else { return }
+        guard mailStore != nil else { return }
+        loadMailIndexIfNeeded()
+        let mailboxID = mailMailboxID
+        if cachedMailPicture(for: mailboxID) != nil { return }
+        startMailLoad(force: false, origin: .prefetch)
+    }
+
     /// Повторная проверка подключения из настроек и с экрана «Почта не подключена».
     /// Не зависит от открытого раздела: сначала проверяет доступ, потом читает ящик.
     public func recheckMail() {
@@ -131,6 +142,8 @@ extension DeskModel {
         case mailSection
         /// Чтение для настроек: раздел может быть любым.
         case status
+        /// Фоновое чтение при запуске, пока открыт «Сегодня».
+        case prefetch
     }
 
     /// Единый путь чтения почты: кеш, запрос в «Почту», применение результата.

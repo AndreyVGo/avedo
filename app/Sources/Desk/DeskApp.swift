@@ -125,6 +125,12 @@ struct DeskApp: App {
         Task {
             await NotificationPermission.requestIfNeeded()
         }
+        let hasNavigationArgument = arguments.contains("--section")
+            || arguments.contains("--layout")
+            || arguments.contains("--card")
+        if !hasNavigationArgument && !arguments.contains("--render-dir") {
+            model.startOnToday()
+        }
         return model
     }
 
@@ -174,6 +180,12 @@ struct DeskApp: App {
                     }
                     DeskRender.writeIfRequested()
                     updates.start()
+                    if !CommandLine.arguments.contains("--render-dir") {
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(350))
+                            model.prefetchMail()
+                        }
+                    }
                 }
         }
         .defaultSize(width: 1280, height: 800)
