@@ -21,6 +21,20 @@ extension DeskModel {
         startMailLoad(force: false, origin: .prefetch)
     }
 
+    /// Фоновая предзагрузка после первого экрана: почта, затем факты аналитики.
+    public func prefetchAfterLaunch() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard let self, !Task.isCancelled else { return }
+            self.prefetchMail()
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let self, !Task.isCancelled else { return }
+            self.prefetchAnalytics()
+        }
+    }
+
     /// Повторная проверка подключения из настроек и с экрана «Почта не подключена».
     /// Не зависит от открытого раздела: сначала проверяет доступ, потом читает ящик.
     public func recheckMail() {

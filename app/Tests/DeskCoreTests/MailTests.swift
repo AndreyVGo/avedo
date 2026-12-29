@@ -2006,6 +2006,42 @@ struct MailTests {
         pending.show(section: .mail)
         #expect(pendingGate.reads == 0)
     }
+
+    @Test func mailFailureOnAutomationDeniedResetsHydratedSnapshotAndRemovesCache() {
+        let cacheURL = testTempURL(prefix: "desk-mail-tests", filename: "mail-cache-reset.json")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
+        let first = DeskModel.sample()
+        first.mailIndexFileURL = testTempURL(prefix: "desk-mail-tests", filename: "mail-index-reset.json")
+        first.mailCacheFileURL = cacheURL
+        let seed = FakeMail()
+        seed.access = .full
+        seed.mailboxes = [box]
+        seed.letters = [item]
+        first.use(seed)
+        first.show(section: .mail)
+        #expect(seed.reads == 1)
+        #expect(FileManager.default.fileExists(atPath: cacheURL.path))
+
+        let second = DeskModel.sample()
+        second.mailIndexFileURL = testTempURL(prefix: "desk-mail-tests", filename: "mail-index-reset.json")
+        second.mailCacheFileURL = cacheURL
+        second.mailCacheTTL = 0
+        let denied = FakeMail()
+        denied.access = .denied
+        second.use(denied)
+        second.show(section: .mail)
+
+        #expect(second.mailLink == .notConnected)
+        #expect(second.mailIssue == .automationDenied)
+        #expect(second.mailLastLoaded == nil)
+        #expect(second.mailChecking == false)
+        #expect(!second.mailHydratedFromCache)
+        #expect(second.letterBody == nil)
+        #expect(second.selectedLetterID == nil)
+        #expect(second.outgoing == nil)
+        #expect(!FileManager.default.fileExists(atPath: cacheURL.path))
+    }
 }
 
 private final class MailIndexReadGate: @unchecked Sendable {

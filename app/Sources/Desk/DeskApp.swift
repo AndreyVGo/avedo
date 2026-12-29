@@ -191,14 +191,7 @@ struct DeskApp: App {
                     DeskRender.writeIfRequested()
                     updates.start()
                     if !CommandLine.arguments.contains("--render-dir") {
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(350))
-                            model.prefetchMail()
-                        }
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(600))
-                            model.prefetchAnalytics()
-                        }
+                        model.prefetchAfterLaunch()
                     }
                 }
         }

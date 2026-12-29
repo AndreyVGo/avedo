@@ -693,7 +693,7 @@ public enum ScreenKind: String, Equatable, Sendable {
 
 public struct ScreenSelection: Equatable, Sendable {
     public var kind: ScreenKind?
-    public var ids: [String]
+    public private(set) var ids: [String]
     public var anchorID: String?
     private let idSet: Set<String>
 
