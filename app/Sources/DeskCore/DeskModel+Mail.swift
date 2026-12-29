@@ -93,48 +93,42 @@ extension DeskModel {
         }
     }
 
-    private struct MailCacheFile: Codable {
+    private struct MailCacheFile: Codable, DeskCacheEntry {
         var picture: MailPicture
         var loadedAt: Double
     }
 
-    private enum MailCachePolicy {
-        static let maxAge: TimeInterval = 7 * 24 * 3600
+    private var hasStoreDirectory: Bool {
+        store as? any StoreDirectoryProviding != nil
     }
 
     private var mailCacheURL: URL? {
-        if let mailCacheFileURL { return mailCacheFileURL }
-        guard let store, (store as? any StoreDirectoryProviding) != nil else { return nil }
-        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        return base
-            .appendingPathComponent("Avedo", isDirectory: true)
-            .appendingPathComponent("mail-cache.json")
+        DeskCacheFile.defaultURL(
+            override: mailCacheFileURL,
+            fileName: "mail-cache.json",
+            hasStore: hasStoreDirectory
+        )
     }
 
     private func readMailCache(for mailboxID: String?) -> MailCacheFile? {
-        guard let url = mailCacheURL,
-              let data = try? Data(contentsOf: url),
-              let file = try? JSONDecoder().decode(MailCacheFile.self, from: data) else { return nil }
-        let age = mailCacheNow().timeIntervalSince1970 - file.loadedAt
-        guard age >= 0, age <= MailCachePolicy.maxAge else { return nil }
+        guard let file = DeskCacheFile.read(
+            MailCacheFile.self,
+            from: mailCacheURL,
+            now: mailCacheNow()
+        ) else { return nil }
         if let mailboxID, file.picture.mailboxID != mailboxID { return nil }
         return file
     }
 
     private func writeMailCache(_ picture: MailPicture, at date: Date) {
-        guard let url = mailCacheURL,
-              let data = try? JSONEncoder().encode(MailCacheFile(
-                  picture: picture,
-                  loadedAt: date.timeIntervalSince1970
-              )) else { return }
-        DeskCacheFile.write(data, to: url)
+        DeskCacheFile.writeEntry(
+            MailCacheFile(picture: picture, loadedAt: date.timeIntervalSince1970),
+            to: mailCacheURL
+        )
     }
 
     private func removeMailCache() {
-        guard let url = mailCacheURL else { return }
-        try? FileManager.default.removeItem(at: url)
+        DeskCacheFile.remove(at: mailCacheURL)
     }
 
     /// Показывает снимок с диска, не заполняя известные id и не обновляя TTL.
@@ -281,23 +275,24 @@ extension DeskModel {
         case .failure(let issue):
             mailIssue = issue
             if issue.needsAutomationSettings, mailHydratedFromCache {
-                mailLink = .notConnected
-                mailLastLoaded = nil
-                mailHydratedFromCache = false
+                resetMailState()
                 removeMailCache()
-                letterBody = nil
-                selectedLetterID = nil
-                outgoing = nil
                 return
             }
             guard case .connected = mailLink else {
-                mailLink = .notConnected
-                letterBody = nil
-                selectedLetterID = nil
-                outgoing = nil
+                resetMailState()
                 return
             }
         }
+    }
+
+    private func resetMailState() {
+        mailLink = .notConnected
+        mailLastLoaded = nil
+        mailHydratedFromCache = false
+        letterBody = nil
+        selectedLetterID = nil
+        outgoing = nil
     }
 
     private func mailLetter(_ id: String) -> DeskLetter? {

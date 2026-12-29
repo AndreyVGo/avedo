@@ -37,14 +37,10 @@ private final class NotesIndexWriter {
     }
 }
 
-private struct NotesCacheFile: Codable {
+private struct NotesCacheFile: Codable, DeskCacheEntry {
     var folders: [DeskNoteFolder]
     var notes: [DeskNoteSummary]
     var loadedAt: Double
-}
-
-private enum NotesCachePolicy {
-    static let maxAge: TimeInterval = 7 * 24 * 3600
 }
 
 extension DeskModel {
@@ -72,38 +68,30 @@ extension DeskModel {
     }
 
     private var notesCacheURL: URL? {
-        if let notesCacheFileURL { return notesCacheFileURL }
-        guard let store, (store as? any StoreDirectoryProviding) != nil else { return nil }
-        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        return base
-            .appendingPathComponent("Avedo", isDirectory: true)
-            .appendingPathComponent("notes-cache.json")
+        DeskCacheFile.defaultURL(
+            override: notesCacheFileURL,
+            fileName: "notes-cache.json",
+            hasStore: store as? any StoreDirectoryProviding != nil
+        )
     }
 
     private func readNotesCache() -> NotesCacheFile? {
-        guard let url = notesCacheURL,
-              let data = try? Data(contentsOf: url),
-              let file = try? JSONDecoder().decode(NotesCacheFile.self, from: data) else { return nil }
-        let age = Date().timeIntervalSince1970 - file.loadedAt
-        guard age >= 0, age <= NotesCachePolicy.maxAge else { return nil }
-        return file
+        DeskCacheFile.read(NotesCacheFile.self, from: notesCacheURL)
     }
 
     private func writeNotesCache(_ picture: NotesPicture, at date: Date) {
-        guard let url = notesCacheURL,
-              let data = try? JSONEncoder().encode(NotesCacheFile(
-                  folders: picture.folders,
-                  notes: picture.notes,
-                  loadedAt: date.timeIntervalSince1970
-              )) else { return }
-        DeskCacheFile.write(data, to: url)
+        DeskCacheFile.writeEntry(
+            NotesCacheFile(
+                folders: picture.folders,
+                notes: picture.notes,
+                loadedAt: date.timeIntervalSince1970
+            ),
+            to: notesCacheURL
+        )
     }
 
     private func removeNotesCache() {
-        guard let url = notesCacheURL else { return }
-        try? FileManager.default.removeItem(at: url)
+        DeskCacheFile.remove(at: notesCacheURL)
     }
 
     /// Единая точка присваивания списка заметок: сортировка и запись снимка.

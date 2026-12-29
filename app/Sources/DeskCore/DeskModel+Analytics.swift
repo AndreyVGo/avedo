@@ -38,6 +38,37 @@ struct AnalyticsRowCountCacheEntry {
     let rows: Int
 }
 
+/// Снимок входов сборки фактов: один список полей для синхронного чтения
+/// и фоновой предзагрузки, чтобы они не разошлись при новом источнике.
+struct AnalyticsFactsInputs {
+    let cards: [WorkCard]
+    let projects: [ContractNode]
+    let companies: [Company]
+    let people: [Person]
+    let artifacts: ArtifactsMap
+    let taskFields: [TaskFieldDefinition]
+    let calendarDays: [Date: CalendarDay]
+    let reminders: RemindersListSnapshot?
+    let mailIndex: [String: MailIndexEntry]
+    let notesIndex: [String: NotesIndexEntry]
+
+    func build(calendar: Calendar = .current) -> AnalyticsFacts {
+        AnalyticsFactsBuilder.build(
+            cards: cards,
+            projects: projects,
+            companies: companies,
+            people: people,
+            artifacts: artifacts,
+            taskFields: taskFields,
+            calendarDays: calendarDays,
+            reminders: reminders,
+            mailIndex: mailIndex,
+            notesIndex: notesIndex,
+            calendar: calendar
+        )
+    }
+}
+
 /// Построение плоских фактов из текущих моделей. Ничего не читает с диска.
 public enum AnalyticsFactsBuilder {
     public static func build(
@@ -566,18 +597,7 @@ extension DeskModel {
             return cache.facts
         }
         DeskPerf.mark("analytics.facts.begin")
-        let facts = AnalyticsFactsBuilder.build(
-            cards: cards,
-            projects: contracts,
-            companies: companies,
-            people: people,
-            artifacts: artifactsMap,
-            taskFields: taskFields,
-            calendarDays: calendarDays,
-            reminders: remindersSnapshot,
-            mailIndex: mailIndexEntries,
-            notesIndex: notesIndexEntries
-        )
+        let facts = analyticsFactsInputs().build()
         DeskPerf.mark("analytics.facts.end tasks=\(facts.tasks.count)")
         analyticsFactsBuilds += 1
         analyticsFactsCache = AnalyticsFactsCache(version: version, facts: facts)
@@ -589,29 +609,9 @@ extension DeskModel {
     public func prefetchAnalytics() {
         let version = analyticsFactsVersion
         if let cache = analyticsFactsCache, cache.version == version { return }
-        let cards = cards
-        let contracts = contracts
-        let companies = companies
-        let people = people
-        let artifacts = artifactsMap
-        let taskFields = taskFields
-        let calendarDays = calendarDays
-        let reminders = remindersSnapshot
-        let mailIndex = mailIndexEntries
-        let notesIndex = notesIndexEntries
+        let inputs = analyticsFactsInputs()
         Task.detached(priority: .utility) { [weak self] in
-            let facts = AnalyticsFactsBuilder.build(
-                cards: cards,
-                projects: contracts,
-                companies: companies,
-                people: people,
-                artifacts: artifacts,
-                taskFields: taskFields,
-                calendarDays: calendarDays,
-                reminders: reminders,
-                mailIndex: mailIndex,
-                notesIndex: notesIndex
-            )
+            let facts = inputs.build()
             await MainActor.run { [weak self] in
                 guard let self, self.analyticsFactsVersion == version else { return }
                 if let cache = self.analyticsFactsCache, cache.version == version { return }
@@ -620,6 +620,21 @@ extension DeskModel {
                 DeskPerf.mark("analytics.facts.prefetched")
             }
         }
+    }
+
+    private func analyticsFactsInputs() -> AnalyticsFactsInputs {
+        AnalyticsFactsInputs(
+            cards: cards,
+            projects: contracts,
+            companies: companies,
+            people: people,
+            artifacts: artifactsMap,
+            taskFields: taskFields,
+            calendarDays: calendarDays,
+            reminders: remindersSnapshot,
+            mailIndex: mailIndexEntries,
+            notesIndex: notesIndexEntries
+        )
     }
 
     public func analyticsRecords(for source: String) -> [AnalyticsRecord] {

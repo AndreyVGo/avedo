@@ -169,6 +169,8 @@ struct BulkSelectionTests {
         #expect(model.card("P-2") == nil)
         #expect(model.card("P-3")?.parentID == nil)
         #expect(model.card("P-1") != nil)
+        #expect(model.screenSelection.isEmpty)
+        #expect(!model.screenSelection.contains("P-2"))
         #expect(model.bulkNote == "Изменено 1.")
         #expect(store.snapshot.cards.contains { $0.id == "P-2" } == false)
         #expect(store.snapshot.cards.first { $0.id == "P-3" }?.parentID == nil)

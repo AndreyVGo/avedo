@@ -87,14 +87,14 @@ extension DeskModel {
             place.cardID = nil
         }
         if screenSelection.kind == .card, screenSelection.contains(id) {
-            var selection = screenSelection
-            selection.ids.removeAll { $0 == id }
-            if selection.ids.isEmpty {
-                selection = ScreenSelection()
-            } else if let anchor = selection.anchorID, !selection.ids.contains(anchor) {
-                selection.anchorID = selection.ids.last
+            var ids = screenSelection.ids
+            ids.removeAll { $0 == id }
+            if ids.isEmpty {
+                screenSelection = ScreenSelection()
+            } else {
+                let anchor = screenSelection.anchorID.flatMap { ids.contains($0) ? $0 : nil } ?? ids.last
+                screenSelection = ScreenSelection(kind: screenSelection.kind, ids: ids, anchorID: anchor)
             }
-            screenSelection = selection
         }
         cards = next
         persist()
