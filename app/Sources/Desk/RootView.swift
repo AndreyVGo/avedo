@@ -16,6 +16,7 @@ struct RootView: View {
     @DeskState private var sidebarDragStart: Double?
     @DeskState private var drawerDragStart: Double?
     @DeskState private var settingsCategory: SetupView.SetupCategory = .general
+    @State private var drawerReady = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -54,20 +55,27 @@ struct RootView: View {
                     }
                     sectionBody
                     if !drawerHidden {
-                        PanelResizer(
-                            identifier: "drawer-resize",
-                            onDrag: { translation in
-                                resizeDrawer(
-                                    translation: translation,
-                                    windowWidth: geometry.size.width,
-                                    sidebar: sidebar
-                                )
-                            },
-                            onEnd: { drawerDragStart = nil },
-                            onReset: { drawerWidth = 360 }
-                        )
-                        DrawerView(model: model)
-                            .frame(width: drawer)
+                        if drawerReady {
+                            PanelResizer(
+                                identifier: "drawer-resize",
+                                onDrag: { translation in
+                                    resizeDrawer(
+                                        translation: translation,
+                                        windowWidth: geometry.size.width,
+                                        sidebar: sidebar
+                                    )
+                                },
+                                onEnd: { drawerDragStart = nil },
+                                onReset: { drawerWidth = 360 }
+                            )
+                            DrawerView(model: model)
+                                .frame(width: drawer)
+                        } else {
+                            // Ширина инспектора резервируется сразу, содержимое
+                            // достраивается следующим проходом после первого кадра.
+                            Color.clear
+                                .frame(width: drawer)
+                        }
                     }
                 }
             }
@@ -89,6 +97,9 @@ struct RootView: View {
             updateDockBadge(model.mailUnreadTotal)
             if !introSeen && !CommandLine.arguments.contains("--render-dir") {
                 showIntro = true
+            }
+            if !drawerReady {
+                DispatchQueue.main.async { drawerReady = true }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .avedoShowIntro)) { _ in
