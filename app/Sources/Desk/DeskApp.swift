@@ -195,6 +195,10 @@ struct DeskApp: App {
                             try? await Task.sleep(for: .milliseconds(350))
                             model.prefetchMail()
                         }
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(600))
+                            model.prefetchAnalytics()
+                        }
                     }
                 }
         }

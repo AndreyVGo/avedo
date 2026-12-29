@@ -1244,6 +1244,53 @@ struct NotesTests {
         #expect([first, second] == ["update-ok", "delete-ok"])
         #expect(runner.operations == ["update", "delete"])
     }
+
+    @Test func notesCacheHydratesBeforeLoadAndClearsOnFailure() {
+        let cacheURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-cache.json")
+        let box = folder()
+        let first = DeskModel.sample()
+        first.notesIndexFileURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
+        first.notesCacheFileURL = cacheURL
+        let seed = FakeNotes()
+        seed.folders = [box]
+        seed.notes = [note(id: "n1", title: "План", folder: box)]
+        first.use(seed)
+        first.show(section: .notes)
+        #expect(seed.loadCalls == 1)
+        #expect(FileManager.default.fileExists(atPath: cacheURL.path))
+
+        let second = DeskModel.sample()
+        second.notesIndexFileURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
+        second.notesCacheFileURL = cacheURL
+        let deferred = DeferredNotes()
+        second.use(deferred)
+        second.show(section: .notes)
+        guard case .connected(let cached) = second.notesLink else {
+            Issue.record("снимок заметок не гидратирован")
+            return
+        }
+        #expect(cached.notes.map(\.id) == ["n1"])
+        #expect(second.notesLoading)
+        #expect(deferred.loads == 1)
+
+        deferred.finishLoad(NotesPicture(folders: [box], notes: [note(id: "n2", title: "Новая", folder: box)]))
+        guard case .connected(let refreshed) = second.notesLink else {
+            Issue.record("заметки не обновились")
+            return
+        }
+        #expect(refreshed.notes.map(\.id) == ["n2"])
+
+        let third = DeskModel.sample()
+        third.notesIndexFileURL = testTempURL(prefix: "desk-notes-tests", filename: "notes-index.json")
+        third.notesCacheFileURL = cacheURL
+        let failing = DeferredNotes()
+        third.use(failing)
+        third.show(section: .notes)
+        #expect(failing.loads == 1)
+        failing.finishLoad(nil)
+        #expect(third.notesLink == .notConnected)
+        #expect(!FileManager.default.fileExists(atPath: cacheURL.path))
+    }
 }
 
 private final class RecordingNotesRunner: NotesScriptRunning, @unchecked Sendable {

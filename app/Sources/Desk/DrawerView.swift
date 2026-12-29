@@ -24,11 +24,16 @@ struct DrawerView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Инспектор")
-        .onAppear { model.loadDayPlan() }
+        .onAppear {
+            DeskPerf.mark("drawer.appear")
+            model.loadDayPlan()
+        }
     }
 
     private var dayPlan: some View {
+        DeskPerf.mark("drawer.dayplan.begin")
         let plan = model.dayPlan()
+        DeskPerf.mark("drawer.dayplan.end tasks=\(plan.tasks.count)")
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 8) {
                 Image(systemName: plan.isToday ? "sun.max.fill" : "calendar.badge.clock")

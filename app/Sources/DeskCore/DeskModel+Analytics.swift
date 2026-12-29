@@ -565,6 +565,7 @@ extension DeskModel {
         if let cache = analyticsFactsCache, cache.version == version {
             return cache.facts
         }
+        DeskPerf.mark("analytics.facts.begin")
         let facts = AnalyticsFactsBuilder.build(
             cards: cards,
             projects: contracts,
@@ -577,9 +578,48 @@ extension DeskModel {
             mailIndex: mailIndexEntries,
             notesIndex: notesIndexEntries
         )
+        DeskPerf.mark("analytics.facts.end tasks=\(facts.tasks.count)")
         analyticsFactsBuilds += 1
         analyticsFactsCache = AnalyticsFactsCache(version: version, facts: facts)
         return facts
+    }
+
+    /// Заранее собирает факты аналитики в фоне после первого экрана, чтобы первый
+    /// вход в «Статистику» не ждал построения по всем источникам.
+    public func prefetchAnalytics() {
+        let version = analyticsFactsVersion
+        if let cache = analyticsFactsCache, cache.version == version { return }
+        let cards = cards
+        let contracts = contracts
+        let companies = companies
+        let people = people
+        let artifacts = artifactsMap
+        let taskFields = taskFields
+        let calendarDays = calendarDays
+        let reminders = remindersSnapshot
+        let mailIndex = mailIndexEntries
+        let notesIndex = notesIndexEntries
+        Task.detached(priority: .utility) { [weak self] in
+            let facts = AnalyticsFactsBuilder.build(
+                cards: cards,
+                projects: contracts,
+                companies: companies,
+                people: people,
+                artifacts: artifacts,
+                taskFields: taskFields,
+                calendarDays: calendarDays,
+                reminders: reminders,
+                mailIndex: mailIndex,
+                notesIndex: notesIndex
+            )
+            await MainActor.run { [weak self] in
+                guard let self, self.analyticsFactsVersion == version else { return }
+                if let cache = self.analyticsFactsCache, cache.version == version { return }
+                self.analyticsFactsBuilds += 1
+                self.analyticsFactsCache = AnalyticsFactsCache(version: version, facts: facts)
+                DeskPerf.mark("analytics.facts.prefetched")
+            }
+        }
     }
 
     public func analyticsRecords(for source: String) -> [AnalyticsRecord] {
@@ -599,7 +639,8 @@ extension DeskModel {
         calendar: Calendar = .current,
         now: Date = Date()
     ) -> AnalyticsTable {
-        AnalyticsEngine.evaluate(
+        DeskPerf.mark("analytics.table.begin \(report.id)")
+        let table = AnalyticsEngine.evaluate(
             report: report,
             facts: analyticsFacts,
             taskFields: taskFields,
@@ -607,6 +648,8 @@ extension DeskModel {
             calendar: calendar,
             now: now
         )
+        DeskPerf.mark("analytics.table.end rows=\(table.rows.count)")
+        return table
     }
 
     /// Число строк отчёта для списка. Считается один раз на версию фактов,

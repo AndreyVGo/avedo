@@ -1961,6 +1961,51 @@ struct MailTests {
         model.stopMailIndexing()
         model.mailAutoIndexEnabled = false
     }
+
+    @Test func mailCacheHydratesFreshSnapshotWithoutJXAAndSkipsSecondLoadDuringPrefetch() {
+        let cacheURL = testTempURL(prefix: "desk-mail-tests", filename: "mail-cache.json")
+        let box = testInbox()
+        let item = testLetter(box: box, messageID: "1", subject: "План")
+        let first = DeskModel.sample()
+        first.mailIndexFileURL = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
+        first.mailCacheFileURL = cacheURL
+        let seed = FakeMail()
+        seed.access = .full
+        seed.mailboxes = [box]
+        seed.letters = [item]
+        first.use(seed)
+        first.show(section: .mail)
+        #expect(seed.reads == 1)
+        #expect(FileManager.default.fileExists(atPath: cacheURL.path))
+
+        let second = DeskModel.sample()
+        second.mailIndexFileURL = testTempURL(prefix: "desk-mail-tests", filename: "mail-index.json")
+        second.mailCacheFileURL = cacheURL
+        let gate = FakeMail()
+        gate.access = .full
+        gate.mailboxes = [box]
+        gate.letters = [item]
+        second.use(gate)
+        second.show(section: .mail)
+        #expect(gate.reads == 0)
+        guard case .connected(let picture) = second.mailLink else {
+            Issue.record("снимок почты не гидратирован")
+            return
+        }
+        #expect(picture.letters.count == 1)
+        #expect(second.mailLastLoaded != nil)
+        #expect(second.knownMailIDs == nil)
+
+        let pending = DeskModel.sample()
+        let pendingGate = FakeMail()
+        pendingGate.access = .full
+        pendingGate.mailboxes = [box]
+        pendingGate.letters = [item]
+        pending.use(pendingGate)
+        pending.mailChecking = true
+        pending.show(section: .mail)
+        #expect(pendingGate.reads == 0)
+    }
 }
 
 private final class MailIndexReadGate: @unchecked Sendable {
