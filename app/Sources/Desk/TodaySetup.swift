@@ -397,7 +397,7 @@ struct DecisionRow: View {
 struct SetupView: View {
     @ObservedObject var model: DeskModel
     @ObservedObject var updates: AvedoUpdater
-    @DeskState private var tab: SetupTab = .general
+    @DeskState private var category: SetupCategory = .general
     @DeskState private var appLanguage = AppLanguage.current
     @DeskState private var showsLanguageRestart = false
     @DeskState private var argumentText = ""
@@ -418,52 +418,78 @@ struct SetupView: View {
     @DeskState private var showsStoreRestart = false
     private let embeddingClient = EmbeddingHTTPClient()
 
-    enum SetupTab: String, CaseIterable, Identifiable {
+    enum SetupCategory: String, CaseIterable, Identifiable {
         case general
-        case sections
         case integrations
+        case search
+        case sections
         case notifications
+        case data
         case about
 
         var id: String { rawValue }
 
         var title: String {
             switch self {
-            case .general: deskLocalized("Общие")
-            case .sections: deskLocalized("Разделы")
+            case .general: deskLocalized("Основное")
             case .integrations: deskLocalized("Интеграции")
+            case .search: deskLocalized("Поиск и ИИ")
+            case .sections: deskLocalized("Разделы")
             case .notifications: deskLocalized("Уведомления")
+            case .data: deskLocalized("Данные")
             case .about: deskLocalized("О Avedo")
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .general: "slider.horizontal.3"
+            case .integrations: "puzzlepiece.extension"
+            case .search: "sparkles"
+            case .sections: "list.bullet"
+            case .notifications: "bell"
+            case .data: "internaldrive"
+            case .about: "info.circle"
             }
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DeskSpacing.section) {
-            Picker("Вкладка настроек", selection: $tab) {
-                ForEach(SetupTab.allCases) { item in
-                    Text(item.title).tag(item)
-                }
-            }
-            .pickerStyle(.segmented)
-            .controlSize(.small)
-            .labelsHidden()
-            .accessibilityIdentifier("settings-tabs")
+        HStack(spacing: 0) {
+            settingsCategoryNav
             Divider()
-            switch tab {
-            case .general:
-                generalTab
-            case .sections:
-                sectionsTab
-            case .integrations:
-                integrationsTab
-            case .notifications:
-                notificationsTab
-            case .about:
-                aboutTab
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Настройки")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .padding(.bottom, 22)
+                    switch category {
+                    case .general:
+                        generalTab
+                    case .integrations:
+                        integrationsTab
+                    case .search:
+                        searchTab
+                    case .sections:
+                        sectionsTab
+                    case .notifications:
+                        notificationsTab
+                    case .data:
+                        dataTab
+                    case .about:
+                        aboutTab
+                    }
+                }
+                .padding(.top, 26)
+                .padding(.leading, 34)
+                .padding(.trailing, 36)
+                .padding(.bottom, 40)
+                .frame(maxWidth: 650, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task {
             notificationStatus = await NotificationPermission.currentStatus()
         }
@@ -496,80 +522,215 @@ struct SetupView: View {
         }
     }
 
-    // MARK: - Вкладка «Общие»
+    // MARK: - Навигация настроек
+
+    private var settingsCategoryNav: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Настройки")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 7)
+            ForEach(SetupCategory.allCases) { item in
+                Button {
+                    category = item
+                } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: item.symbol)
+                            .font(.system(size: 13, weight: .medium))
+                            .frame(width: 16, height: 16)
+                        Text(verbatim: item.title)
+                            .font(.system(size: 13, weight: category == item ? .semibold : .regular))
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(category == item ? Color.accentColor : Color.primary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        category == item ? Color.accentColor.opacity(0.13) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings-tab-\(item.rawValue)")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 26)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 18)
+        .frame(width: 168, alignment: .topLeading)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    // MARK: - Общие элементы настроек
+
+    private enum SettingsStatus {
+        case ok
+        case idle
+        case warn
+        case busy
+    }
+
+    private func statusDot(_ status: SettingsStatus?) -> AnyView? {
+        guard let status else { return nil }
+        if status == .busy {
+            return AnyView(ProgressView().controlSize(.small))
+        }
+        let color: Color
+        switch status {
+        case .ok: color = Color(nsColor: .systemGreen)
+        case .warn: color = Color(nsColor: .systemOrange)
+        case .idle: color = Color(nsColor: .tertiaryLabelColor)
+        case .busy: color = .clear
+        }
+        return AnyView(
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+        )
+    }
+
+    private func settingsGroupLabel(_ title: String) -> some View {
+        Text(LocalizedStringKey(title))
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.leading, 4)
+    }
+
+    private func settingsPanel<Content: View>(
+        _ label: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if let label {
+                settingsGroupLabel(label)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                Color(nsColor: .controlBackgroundColor),
+                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.5)
+            )
+        }
+    }
+
+    private func settingsRowDivider(leading: CGFloat = 54) -> some View {
+        Divider().padding(.leading, leading)
+    }
+
+    private func settingsRow<Trailing: View>(
+        icon: String?,
+        title: String,
+        subtitle: String? = nil,
+        status: SettingsStatus? = nil,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: 28, height: 28)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                if let subtitle {
+                    HStack(spacing: 6) {
+                        if let dot = statusDot(status) { dot }
+                        Text(verbatim: subtitle)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailing()
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 54)
+    }
+
+    private func settingsRow(
+        icon: String?,
+        title: String,
+        subtitle: String? = nil,
+        status: SettingsStatus? = nil
+    ) -> some View {
+        settingsRow(icon: icon, title: title, subtitle: subtitle, status: status) {
+            EmptyView()
+        }
+    }
+
+    // MARK: - Категория «Основное»
 
     private var generalTab: some View {
-        VStack(alignment: .leading, spacing: DeskSpacing.section) {
-            settingsSection("Язык") {
-                Picker("Язык интерфейса", selection: $appLanguage) {
-                    ForEach(AppLanguage.allCases) { language in
-                        Text(language.title).tag(language)
-                    }
-                }
-                .pickerStyle(.radioGroup)
-                .accessibilityIdentifier("app-language")
-                .onChange(of: appLanguage) { newValue in
-                    newValue.apply()
-                    showsLanguageRestart = true
-                }
-            }
-            settingsSection("Модель эмбеддингов") {
-                if embeddingFormIsOpen {
-                    embeddingEditor
-                } else {
-                    embeddingSummary
-                }
-            }
-            settingsSection("Команды") {
-                if model.commands.isEmpty {
-                    Text("Список команд пуст.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    Picker("Строка", selection: $model.editingCommandID) {
-                        ForEach(model.commands) { command in
-                            Text(command.title).tag(Optional(command.id))
+        VStack(alignment: .leading, spacing: 20) {
+            settingsPanel("Язык") {
+                HStack(spacing: 12) {
+                    Text("Язык интерфейса")
+                    Spacer(minLength: 8)
+                    Picker("Язык интерфейса", selection: $appLanguage) {
+                        ForEach(AppLanguage.allCases) { language in
+                            Text(language.title).tag(language)
                         }
                     }
-                    .pickerStyle(.radioGroup)
-                    .accessibilityIdentifier("agent-command")
-                    TextEditor(text: $argumentText)
-                        .font(.body)
-                        .frame(minHeight: 80)
-                        .accessibilityLabel("Флаги команды")
-                        .accessibilityIdentifier("agent-arguments")
-                        .task(id: argumentText) {
-                            try? await Task.sleep(for: .milliseconds(400))
-                            guard !Task.isCancelled else { return }
-                            model.setCommandArguments(argumentText)
-                        }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(width: 140)
+                    .accessibilityIdentifier("app-language")
+                    .onChange(of: appLanguage) { newValue in
+                        newValue.apply()
+                        showsLanguageRestart = true
+                    }
                 }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
             }
-            settingsSection("Что показывать на сегодня") {
+            settingsPanel("Сегодня") {
                 Toggle("Управленческие решения", isOn: $model.showManage)
                     .toggleStyle(.checkbox)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 38)
+                Divider().padding(.horizontal, 14)
                 Toggle("Проектные: вернувшиеся и квадрант 1", isOn: $model.showProject)
                     .toggleStyle(.checkbox)
-                Toggle("Показывать колонку «Закрыты» на доске", isOn: $model.showClosed)
-                    .toggleStyle(.checkbox)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 38)
             }
         }
     }
 
-    // MARK: - Вкладка «Разделы»
+    // MARK: - Категория «Разделы»
 
     private var sectionsTab: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(DeskCore.Section.allCases.filter(\.canHide)) { section in
-                    HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 20) {
+            settingsPanel("Показывать разделы") {
+                let sections = DeskCore.Section.allCases.filter(\.canHide)
+                ForEach(Array(sections.enumerated()), id: \.element) { index, section in
+                    HStack(spacing: 12) {
                         Image(systemName: sectionIcon(section))
-                            .font(.system(size: 14))
+                            .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(.secondary)
-                            .frame(width: 20, height: 20)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(section.title)
-                                .font(.body.weight(.medium))
-                        }
+                            .frame(width: 24, height: 24)
+                            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        Text(verbatim: section.title)
+                            .font(.system(size: 13, weight: .medium))
                         Spacer(minLength: 12)
                         Toggle("", isOn: Binding(
                             get: { model.isSectionVisible(section) },
@@ -580,28 +741,43 @@ struct SetupView: View {
                         .accessibilityLabel("Показывать раздел «\(section.title)»")
                         .accessibilityIdentifier("settings-section-\(section.rawValue)")
                     }
-                    .padding(.vertical, 8)
-                    if section != DeskCore.Section.allCases.filter(\.canHide).last {
-                        Divider()
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    if index < sections.count - 1 {
+                        Divider().padding(.leading, 50)
                     }
                 }
             }
-            .padding(.horizontal, DeskSpacing.card)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            settingsPanel("Задачи") {
+                Toggle("Показывать колонку «Закрыты» на доске", isOn: $model.showClosed)
+                    .toggleStyle(.checkbox)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 38)
+                    .accessibilityIdentifier("settings-show-closed")
+            }
         }
     }
 
-    // MARK: - Вкладка «Интеграции»
+    // MARK: - Категория «Интеграции»
 
     private var integrationsTab: some View {
-        VStack(alignment: .leading, spacing: DeskSpacing.section) {
-            calendarSettingsSection
-            mailSettingsSection
-            remindersSettingsSection
-            notesSettingsSection
-            spotlightSettingsSection
-            mcpSettingsSection
-            dataSettingsSection
+        VStack(alignment: .leading, spacing: 20) {
+            settingsPanel("Системные приложения") {
+                calendarSettingsBlock
+                settingsRowDivider()
+                mailSettingsBlock
+                settingsRowDivider()
+                mailIndexRow
+                settingsRowDivider()
+                remindersSettingsBlock
+                settingsRowDivider()
+                notesSettingsBlock
+            }
+            settingsPanel("Поиск и агенты") {
+                spotlightSettingsBlock
+                settingsRowDivider()
+                mcpSettingsBlock
+            }
         }
     }
 
@@ -610,32 +786,47 @@ struct SetupView: View {
     /// Локальный MCP-сервер: тумблер, статус и два готовых JSON для клиента.
     /// Пользователь сам выбирает современный (macOS 15+) или совместимый
     /// (macOS 13+) helper; на 13–14 современный показан недоступным.
-    private var mcpSettingsSection: some View {
-        settingsSection("MCP") {
+    @ViewBuilder
+    private var mcpSettingsBlock: some View {
+        settingsRow(
+            icon: "puzzlepiece.extension",
+            title: deskLocalized("MCP-сервер"),
+            subtitle: model.mcpStatus.title,
+            status: model.mcpEnabled ? .ok : .idle
+        ) {
             Toggle("MCP-сервер", isOn: $model.mcpEnabled)
+                .labelsHidden()
                 .toggleStyle(.switch)
                 .accessibilityIdentifier("mcp-enabled")
-            Text(verbatim: model.mcpStatus.title)
-                .font(.callout)
+        }
+        Divider().padding(.leading, 54)
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Разрешить изменение задач")
+                    .font(.system(size: 13, weight: .medium))
+                Text(
+                    LocalizedStringKey(
+                        model.mcpEnabled && model.mcpAllowTaskWrites
+                            ? "Изменение задач разрешено"
+                            : "Только чтение"
+                    )
+                )
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-                .accessibilityIdentifier("mcp-status")
+                .accessibilityIdentifier("mcp-task-writes-status")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Toggle("Разрешить изменение задач", isOn: $model.mcpAllowTaskWrites)
+                .labelsHidden()
                 .toggleStyle(.switch)
                 .disabled(!model.mcpEnabled)
                 .accessibilityIdentifier("mcp-allow-task-writes")
-            Text(
-                LocalizedStringKey(
-                    model.mcpEnabled && model.mcpAllowTaskWrites
-                        ? "Изменение задач разрешено"
-                        : "Только чтение"
-                )
-            )
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("mcp-task-writes-status")
-            ForEach(MCPConfiguration.Helper.allCases, id: \.self) { helper in
-                mcpHelperRow(helper)
-            }
+        }
+        .padding(.leading, 54)
+        .padding(.trailing, 14)
+        .frame(minHeight: 52)
+        ForEach(MCPConfiguration.Helper.allCases, id: \.self) { helper in
+            mcpHelperRow(helper)
         }
     }
 
@@ -644,71 +835,105 @@ struct SetupView: View {
         let available = helper.isAvailable(
             onMacOSMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion
         )
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(LocalizedStringKey(helper.titleKey))
-                    .font(.callout.weight(.medium))
-                Spacer(minLength: 8)
-                if !available, let unavailableKey = helper.unavailableKey {
-                    Text(LocalizedStringKey(unavailableKey))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier(helper.availabilityAccessibilityIdentifier)
+        VStack(spacing: 0) {
+            Divider().padding(.leading, 54)
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(LocalizedStringKey(helper.titleKey))
+                        .font(.system(size: 12, weight: .medium))
+                    if !available, let unavailableKey = helper.unavailableKey {
+                        Text(LocalizedStringKey(unavailableKey))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier(helper.availabilityAccessibilityIdentifier)
+                    }
                 }
+                Spacer(minLength: 8)
+                Button("Скопировать конфигурацию") {
+                    let json = MCPConfiguration.clientJSON(
+                        bundleURL: Bundle.main.bundleURL,
+                        variant: helper
+                    )
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(json, forType: .string)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!available)
+                .accessibilityIdentifier(helper.copyAccessibilityIdentifier)
             }
-            Button("Скопировать конфигурацию") {
-                let json = MCPConfiguration.clientJSON(
-                    bundleURL: Bundle.main.bundleURL,
-                    variant: helper
-                )
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(json, forType: .string)
-            }
-            .buttonStyle(.bordered)
-            .disabled(!available)
-            .accessibilityIdentifier(helper.copyAccessibilityIdentifier)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 40)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(helper.accessibilityIdentifier)
     }
 
-    // MARK: - Данные
+    // MARK: - Категория «Данные»
 
     /// Резервная копия Store и восстановление из архива.
-    private var dataSettingsSection: some View {
-        settingsSection("Данные") {
-            Text("Копия Store: задачи, проекты, люди, компании, аналитика и настройки.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                Button("Экспортировать копию…") {
-                    exportStore()
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("store-export")
-                Button("Восстановить из копии…") {
-                    restoreStore()
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("store-restore")
-                if storeDataBusy {
-                    ProgressView()
+    private var dataTab: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            settingsPanel("Резервная копия") {
+                settingsRow(
+                    icon: "internaldrive",
+                    title: deskLocalized("Копия Store"),
+                    subtitle: deskLocalized("Задачи, проекты, люди, компании, аналитика и настройки")
+                ) {
+                    HStack(spacing: 8) {
+                        Button("Экспортировать…") {
+                            exportStore()
+                        }
+                        .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .accessibilityIdentifier("store-export")
+                        Button("Восстановить…") {
+                            restoreStore()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("store-restore")
+                        if storeDataBusy {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+                    .disabled(storeDataBusy || model.storeDirectory == nil)
                 }
-            }
-            .disabled(storeDataBusy || model.storeDirectory == nil)
-            if let text = storeDataStatus.text {
-                Text(verbatim: text)
-                    .font(.callout)
-                    .foregroundStyle(storeDataStatus.isError ? Color(nsColor: .systemRed) : .secondary)
-                    .accessibilityIdentifier("store-status")
-            }
-            if storeDataNeedsRestart {
-                Button("Перезапустить Avedo") {
-                    AppLanguage.relaunch()
+                if let text = storeDataStatus.text {
+                    Text(verbatim: text)
+                        .font(.system(size: 12))
+                        .foregroundStyle(storeDataStatus.isError ? Color(nsColor: .systemRed) : .secondary)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
+                        .accessibilityIdentifier("store-status")
                 }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("store-restart")
+                if storeDataNeedsRestart {
+                    Button("Перезапустить Avedo") {
+                        AppLanguage.relaunch()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+                    .accessibilityIdentifier("store-restart")
+                }
+                settingsRowDivider()
+                HStack(spacing: 12) {
+                    Text("Папка данных")
+                        .font(.system(size: 13, weight: .medium))
+                    Spacer(minLength: 8)
+                    Button("Показать в Finder") {
+                        openURL(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                            .appendingPathComponent("Avedo", isDirectory: true).absoluteString ?? "")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityIdentifier("settings-data-folder")
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 40)
             }
         }
     }
@@ -820,231 +1045,308 @@ struct SetupView: View {
     // MARK: - Spotlight в настройках
 
     /// Системный индекс: тумблер, короткая подпись и состояние индексации.
-    private var spotlightSettingsSection: some View {
-        settingsSection("Spotlight") {
+    @ViewBuilder
+    private var spotlightSettingsBlock: some View {
+        let status = model.spotlightIndexStatus
+        settingsRow(
+            icon: "magnifyingglass",
+            title: deskLocalized("Spotlight"),
+            subtitle: spotlightSubtitle(status),
+            status: spotlightDot(status)
+        ) {
             Toggle("Показывать элементы Avedo", isOn: $model.spotlightEnabled)
+                .labelsHidden()
                 .toggleStyle(.switch)
                 .accessibilityIdentifier("spotlight-enabled")
-            Text("Задачи, заметки и письма.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            if let title = model.spotlightIndexStatus.title {
-                HStack(spacing: 6) {
-                    if model.spotlightIndexStatus.isBusy {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    Text(verbatim: title)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityIdentifier("spotlight-status")
-            }
         }
+    }
+
+    private func spotlightSubtitle(_ status: SpotlightIndexStatus) -> String {
+        let base = deskLocalized("Задачи, заметки и письма.")
+        if let title = status.title {
+            return "\(title) · \(base)"
+        }
+        return base
+    }
+
+    private func spotlightDot(_ status: SpotlightIndexStatus) -> SettingsStatus {
+        if status.isBusy { return .busy }
+        if let title = status.title, title == deskLocalized("Не удалось обновить индекс Spotlight.") {
+            return .warn
+        }
+        if status.title != nil { return .ok }
+        return model.spotlightEnabled ? .idle : .idle
     }
 
     // MARK: - Календарь в настройках
 
     /// Состояние календаря: подключение, причина, сводка и повторная проверка.
-    private var calendarSettingsSection: some View {
+    @ViewBuilder
+    private var calendarSettingsBlock: some View {
         let status = model.calendarStatus
-        return settingsSection("Календарь") {
-            HStack(spacing: 6) {
-                if status.checking {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-                if status.connected {
-                    Label("Календарь подключён", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                } else {
-                    Label("Календарь не подключён", systemImage: "calendar.badge.exclamationmark")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityIdentifier("settings-calendar-status")
-            if let issue = status.issue {
-                Text(issue.title)
-                    .font(.callout.weight(.medium))
-                Text(issue.message)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("settings-calendar-issue")
-            }
-            if status.connected {
-                Text("Календари: \(status.calendars) · События: \(status.events)")
-                    .font(.callout)
-                    .accessibilityIdentifier("settings-calendar-summary")
-                Text(status.lastLoaded.map { "Последняя загрузка: \($0.formatted(date: .abbreviated, time: .shortened))" }
-                    ?? "События ещё не читали")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("settings-calendar-last-loaded")
-            }
+        settingsRow(
+            icon: "calendar",
+            title: deskLocalized("Календарь"),
+            subtitle: calendarSubtitle(status),
+            status: status.checking ? .busy : (status.connected ? .ok : (status.issue != nil ? .warn : .idle))
+        ) {
             HStack(spacing: 8) {
-                Button("Проверить снова") {
+                Button("Проверить") {
                     model.recheckCalendar()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 .disabled(status.checking)
                 .accessibilityIdentifier("settings-calendar-recheck")
                 if !status.connected {
-                    Button("Подключить календарь") {
+                    Button("Подключить") {
                         model.connectCalendar()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                     .disabled(status.checking)
                     .accessibilityIdentifier("settings-calendar-connect")
                 }
-                if status.issue?.needsAccessSettings ?? false {
-                    Button("Открыть настройки доступа") {
-                        openURL("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
+                Menu {
+                    if status.issue?.needsAccessSettings ?? false {
+                        Button("Открыть настройки доступа") {
+                            openURL("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
+                        }
+                        .accessibilityIdentifier("settings-calendar-access")
                     }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("settings-calendar-access")
+                    Button("Открыть Интернет-аккаунты…") {
+                        openURL("x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension")
+                    }
+                    .accessibilityIdentifier("settings-calendar-accounts")
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
                 }
-                Button("Открыть Интернет-аккаунты…") {
-                    openURL("x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension")
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("settings-calendar-accounts")
-                .help("Добавить Google, Яндекс или другой календарный аккаунт в macOS")
-            }
-            if status.connected {
-                Button("Открыть календарь") {
-                    model.show(section: .calendar)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("settings-calendar-open")
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel("Ещё")
+                .accessibilityIdentifier("settings-calendar-menu")
             }
         }
+        if let issue = status.issue {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: issue.title)
+                    .font(.system(size: 12, weight: .medium))
+                Text(verbatim: issue.message)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-calendar-issue")
+            }
+            .padding(.leading, 54)
+            .padding(.trailing, 14)
+            .padding(.bottom, 10)
+        }
+    }
+
+    private func calendarSubtitle(_ status: CalendarStatus) -> String {
+        if status.checking { return deskLocalized("Проверяю…") }
+        if status.connected {
+            return String(
+                format: deskLocalized("Подключено · календари: %d · события: %d"),
+                status.calendars,
+                status.events
+            )
+        }
+        if let issue = status.issue { return issue.title }
+        return deskLocalized("Не проверено")
     }
 
     // MARK: - Почта в настройках
 
     /// Состояние почты: подключение, сводка, повторная проверка и автоматическая индексация.
-    private var mailSettingsSection: some View {
+    @ViewBuilder
+    private var mailSettingsBlock: some View {
         let status = model.mailStatus
-        return settingsSection("Почта") {
-            HStack(spacing: 6) {
-                if status.checking {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-                if status.connected {
-                    Label("Почта подключена", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                } else {
-                    Label("Почта не подключена", systemImage: "envelope.badge.shield.half.filled")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityIdentifier("settings-mail-status")
-            if let issue = status.issue {
-                Text(issue.title)
-                    .font(.callout.weight(.medium))
-                Text(issue.message)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("settings-mail-issue")
-            }
-            if status.connected {
-                Text("Аккаунты: \(status.accounts) · Ящики: \(status.mailboxes) · Непрочитанных: \(status.unread)")
-                    .font(.callout)
-                    .accessibilityIdentifier("settings-mail-summary")
-                Text(status.lastLoaded.map { "Последняя загрузка: \($0.formatted(date: .abbreviated, time: .shortened))" }
-                    ?? "Письма ещё не читали")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("settings-mail-last-loaded")
-            }
+        settingsRow(
+            icon: "envelope",
+            title: deskLocalized("Почта"),
+            subtitle: mailSubtitle(status),
+            status: status.checking ? .busy : (status.connected ? .ok : (status.issue != nil ? .warn : .idle))
+        ) {
             HStack(spacing: 8) {
-                Button("Проверить снова") {
+                Button("Проверить") {
                     model.recheckMail()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 .disabled(status.checking)
                 .accessibilityIdentifier("settings-mail-recheck")
-                Button("Открыть Почту") {
-                    MailApp.open()
+                Menu {
+                    Button("Открыть Почту") {
+                        MailApp.open()
+                    }
+                    Button("Настройки автоматизации") {
+                        MailApp.openAutomationSettings()
+                    }
+                    Button("Открыть Интернет-аккаунты…") {
+                        MailApp.openInternetAccounts()
+                    }
+                    .accessibilityIdentifier("settings-mail-accounts")
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.bordered)
-                Button("Настройки автоматизации") {
-                    MailApp.openAutomationSettings()
-                }
-                .buttonStyle(.bordered)
-                Button("Открыть Интернет-аккаунты…") {
-                    MailApp.openInternetAccounts()
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("settings-mail-accounts")
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel("Ещё")
+                .accessibilityIdentifier("settings-mail-menu")
             }
+        }
+        if let issue = status.issue {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: issue.title)
+                    .font(.system(size: 12, weight: .medium))
+                Text(verbatim: issue.message)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-mail-issue")
+            }
+            .padding(.leading, 54)
+            .padding(.trailing, 14)
+            .padding(.bottom, 10)
+        }
+    }
+
+    private var mailIndexRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text("Индексировать письма локально")
+                .font(.system(size: 13, weight: .medium))
+            Spacer(minLength: 8)
             Toggle("Индексировать письма локально", isOn: $model.mailAutoIndexEnabled)
+                .labelsHidden()
                 .toggleStyle(.switch)
                 .accessibilityIdentifier("settings-mail-index")
                 .help("В фоне читать тела писем текущего ящика для поиска по тексту")
-            if model.isSectionVisible(.mail) {
-                Button("Открыть раздел «Почта»") {
-                    model.show(section: .mail)
-                }
-                .buttonStyle(.bordered)
-            }
         }
+        .padding(.leading, 54)
+        .padding(.trailing, 14)
+        .frame(minHeight: 40)
+    }
+
+    private func mailSubtitle(_ status: MailStatus) -> String {
+        if status.checking { return deskLocalized("Проверяю…") }
+        if status.connected {
+            return String(
+                format: deskLocalized("Подключена · аккаунты: %d · непрочитанных: %d"),
+                status.accounts,
+                status.unread
+            )
+        }
+        if let issue = status.issue { return issue.title }
+        return deskLocalized("Не проверено")
     }
 
     // MARK: - Напоминания в настройках
 
     /// Список «Avedo»: где он лежит и как задачи с телефона попадают в «Разобрать».
-    private var remindersSettingsSection: some View {
-        settingsSection("Напоминания") {
-            Label("Список «Avedo»", systemImage: "list.bullet")
-                .accessibilityIdentifier("settings-reminders-list")
-            if model.remindersListIsLocal {
-                Label("Список локальный: на телефон он не попадёт.", systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("settings-reminders-local")
-            }
-            Text("Задачи с телефона из списка «Avedo» попадают в „Разобрать“.")
-                .font(.callout)
+    @ViewBuilder
+    private var remindersSettingsBlock: some View {
+        settingsRow(
+            icon: "checklist",
+            title: deskLocalized("Напоминания"),
+            subtitle: deskLocalized("Список «Avedo»"),
+            status: .ok
+        )
+        if model.remindersListIsLocal {
+            Text("Список локальный: на телефон он не попадёт.")
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-                .accessibilityIdentifier("settings-reminders-triage")
-            Button("Открыть Напоминания") {
-                SystemApp.open(bundleIdentifier: SystemApp.remindersBundleIdentifier)
-            }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("settings-reminders-open")
+                .padding(.leading, 54)
+                .padding(.trailing, 14)
+                .padding(.bottom, 10)
+                .accessibilityIdentifier("settings-reminders-local")
         }
     }
 
     // MARK: - Заметки в настройках
 
-    private var notesSettingsSection: some View {
-        settingsSection("Заметки") {
-            Text("Заметки читаются из всех папок.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("settings-notes-folders")
-            Text("Папка «Avedo» создаётся при создании заметки.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("settings-notes-folder")
-            Button("Открыть Заметки") {
-                SystemApp.open(bundleIdentifier: SystemApp.notesBundleIdentifier)
+    @ViewBuilder
+    private var notesSettingsBlock: some View {
+        settingsRow(
+            icon: "note.text",
+            title: deskLocalized("Заметки"),
+            subtitle: notesSubtitle,
+            status: .ok
+        )
+    }
+
+    private var notesSubtitle: String {
+        if case .connected(let picture) = model.notesLink {
+            return String(format: deskLocalized("%d заметок · все папки"), picture.notes.count)
+        }
+        return deskLocalized("Все папки")
+    }
+
+    // MARK: - Категория «Поиск и ИИ»
+
+    private var searchTab: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            settingsPanel("Модель эмбеддингов") {
+                Group {
+                    if embeddingFormIsOpen {
+                        embeddingEditor
+                    } else {
+                        embeddingSummary
+                    }
+                }
+                .padding(14)
             }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("settings-notes-open")
+            settingsPanel("Команды агента") {
+                if model.commands.isEmpty {
+                    Text("Команд нет")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 42)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("Строка", selection: $model.editingCommandID) {
+                            ForEach(model.commands) { command in
+                                Text(command.title).tag(Optional(command.id))
+                            }
+                        }
+                        .pickerStyle(.radioGroup)
+                        .accessibilityIdentifier("agent-command")
+                        Text("Флаги запуска выбранной команды")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        TextEditor(text: $argumentText)
+                            .font(.body)
+                            .frame(minHeight: 80)
+                            .accessibilityLabel("Флаги команды")
+                            .accessibilityIdentifier("agent-arguments")
+                            .task(id: argumentText) {
+                                try? await Task.sleep(for: .milliseconds(400))
+                                guard !Task.isCancelled else { return }
+                                model.setCommandArguments(argumentText)
+                            }
+                    }
+                    .padding(14)
+                }
+            }
         }
     }
 
-    // MARK: - Вкладка «Уведомления»
+    // MARK: - Категория «Уведомления»
 
+    @ViewBuilder
     private var notificationsTab: some View {
-        VStack(alignment: .leading, spacing: DeskSpacing.section) {
-            settingsSection("Уведомления") {
-                Label(NotificationPermission.statusTitle(notificationStatus), systemImage: notificationStatus == .authorized ? "bell.fill" : "bell.slash")
-                    .foregroundStyle(notificationStatus == .authorized ? .green : .secondary)
-                    .accessibilityIdentifier("settings-notification-status")
+        settingsPanel("Уведомления") {
+            settingsRow(
+                icon: "bell",
+                title: NotificationPermission.statusTitle(notificationStatus),
+                subtitle: notificationSubtitle,
+                status: notificationStatus == .authorized ? .ok : .idle
+            ) {
                 HStack(spacing: 8) {
                     if notificationStatus == .notDetermined {
                         Button("Запросить доступ") {
@@ -1054,12 +1356,14 @@ struct SetupView: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
                         .accessibilityIdentifier("settings-notification-request")
                     }
-                    Button("Открыть настройки уведомлений") {
+                    Button("Открыть настройки…") {
                         NotificationPermission.openSystemSettings()
                     }
                     .buttonStyle(.bordered)
+                    .controlSize(.small)
                     .accessibilityIdentifier("settings-notification-settings")
                 }
             }
@@ -1069,32 +1373,51 @@ struct SetupView: View {
         }
     }
 
-    // MARK: - Вкладка «О приложении»
+    private var notificationSubtitle: String {
+        if notificationStatus == .authorized {
+            return deskLocalized("Новые письма")
+        }
+        return deskLocalized("Системные уведомления")
+    }
+
+    // MARK: - Категория «О приложении»
 
     private var aboutTab: some View {
-        VStack(alignment: .leading, spacing: DeskSpacing.section) {
-            settingsSection("Avedo") {
-                Text("Универсальный личный стол для всех должностей и личных дел: задачи, почта, календарь, заметки, файлы, проекты и контакты в одном месте.")
-                Text(versionText)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                HStack(spacing: 8) {
-                    Button("Показать знакомство") {
-                        NotificationCenter.default.post(name: .avedoShowIntro, object: nil)
-                    }
-                    .buttonStyle(.bordered)
+        settingsPanel {
+            HStack(spacing: 13) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Avedo")
+                        .font(.system(size: 15, weight: .bold))
+                    Text(verbatim: versionText)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 8)
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
             if updates.isEnabled {
+                Divider()
                 updatesSection
             }
-            settingsSection("Хранилище") {
-                Button("Показать папку данных") {
-                    openURL(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-                        .appendingPathComponent("Avedo", isDirectory: true).absoluteString ?? "")
+            Divider()
+            HStack(spacing: 12) {
+                Text("Знакомство")
+                    .font(.system(size: 13, weight: .medium))
+                Spacer(minLength: 8)
+                Button("Показать") {
+                    NotificationCenter.default.post(name: .avedoShowIntro, object: nil)
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityIdentifier("settings-intro-show")
             }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 42)
         }
     }
 
@@ -1480,41 +1803,43 @@ struct SetupView: View {
         }
     }
 
-    private func settingsSection<Content: View>(
-        _ title: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(LocalizedStringKey(title))
-                .font(.headline)
-            content()
-        }
-        .padding(DeskSpacing.card)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-    }
-
     private var versionText: String {
         let version = updates.version.isEmpty ? "—" : updates.version
-        return String(format: deskLocalized("Версия %@"), version)
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        let value = build.isEmpty ? version : "\(version) (\(build))"
+        return String(format: deskLocalized("Версия %@"), value)
     }
 
-    /// Блок «Обновления»: версия, состояние, ручная проверка и автообновление.
+    /// Блок «Обновления»: состояние, ручная проверка и автообновление.
+    @ViewBuilder
     private var updatesSection: some View {
-        settingsSection("Обновления") {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(versionText)
-                    .font(.callout.weight(.medium))
-                Text(updates.statusText)
-                    .font(.callout)
+        HStack(spacing: 12) {
+            Text("Автообновление")
+                .font(.system(size: 13, weight: .medium))
+            Spacer(minLength: 8)
+            Toggle("Автообновление", isOn: $updates.automaticUpdates)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .accessibilityIdentifier("settings-update-automatic")
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 42)
+        Divider()
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: updates.statusText)
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-update-status")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
-                Button("Проверить обновления") {
+                Button("Проверить обновления…") {
                     updates.checkForUpdates()
                 }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
                 .disabled(!updates.canCheckForUpdates)
                 .accessibilityIdentifier("settings-update-check")
                 // В автообновлении кнопок нет: готовая версия ставится при выходе.
@@ -1527,21 +1852,23 @@ struct SetupView: View {
                         updates.performPrimaryAction()
                     }
                     .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                     .accessibilityIdentifier("settings-update-install")
                 case .download:
                     Button("Обновить приложение") {
                         updates.performPrimaryAction()
                     }
                     .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                     .accessibilityIdentifier("settings-update-download")
                 case .none:
                     EmptyView()
                 }
             }
-            Toggle("Автообновление", isOn: $updates.automaticUpdates)
-                .toggleStyle(.switch)
-                .accessibilityIdentifier("settings-update-automatic")
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .frame(minHeight: 42)
     }
 
     private func sectionIcon(_ section: DeskCore.Section) -> String {

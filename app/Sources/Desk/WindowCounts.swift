@@ -3,8 +3,6 @@ import SwiftUI
 
 @MainActor
 enum WindowCounts {
-    static let setupTodayRows = 4
-
     static func color(_ section: DeskCore.Section) -> Color {
         switch section {
         case .today: Color(nsColor: .systemBlue)
@@ -72,16 +70,12 @@ enum WindowCounts {
         case .companies: return model.companies.count
         case .people: return model.people.count
         case .analytics: return 0
-        case .setup: return setupRows(model)
+        case .setup: return 0
         default: return 0
         }
     }
 
     private static func boardCards(_ model: DeskModel) -> Int {
         model.visibleColumns.reduce(0) { $0 + model.boardCards(in: $1).count }
-    }
-
-    private static func setupRows(_ model: DeskModel) -> Int {
-        EmbeddingProtocol.allCases.count + model.commands.count + setupTodayRows
     }
 }

@@ -15,7 +15,7 @@ struct RootView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let drawerHidden = drawerUserChoice ?? (geometry.size.width < 1400)
+            let drawerHidden = model.place.section == .setup || (drawerUserChoice ?? (geometry.size.width < 1400))
             VStack(spacing: 0) {
                 panel(drawerHidden: drawerHidden)
                 Divider()
@@ -117,19 +117,21 @@ struct RootView: View {
                     .keyboardShortcut("s", modifiers: [.command, .option])
                     .accessibilityLabel(sidebarCollapsed ? "Показать разделы" : "Скрыть разделы")
                     .accessibilityIdentifier("sidebar-toggle")
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            drawerUserChoice = drawerHidden ? false : true
+                    if model.place.section != .setup {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                drawerUserChoice = drawerHidden ? false : true
+                            }
+                        } label: {
+                            Image(systemName: "sidebar.right")
+                                .frame(width: 18, height: 18)
                         }
-                    } label: {
-                        Image(systemName: "sidebar.right")
-                            .frame(width: 18, height: 18)
+                        .buttonStyle(.borderless)
+                        .help(drawerHidden ? "Показать инспектор (⌘⌥I)" : "Скрыть инспектор (⌘⌥I)")
+                        .keyboardShortcut("i", modifiers: [.command, .option])
+                        .accessibilityLabel(drawerHidden ? "Показать инспектор" : "Скрыть инспектор")
+                        .accessibilityIdentifier("drawer-toggle")
                     }
-                    .buttonStyle(.borderless)
-                    .help(drawerHidden ? "Показать инспектор (⌘⌥I)" : "Скрыть инспектор (⌘⌥I)")
-                    .keyboardShortcut("i", modifiers: [.command, .option])
-                    .accessibilityLabel(drawerHidden ? "Показать инспектор" : "Скрыть инспектор")
-                    .accessibilityIdentifier("drawer-toggle")
                     Spacer(minLength: 8)
                     UpdateHeaderControl(updates: updates)
                 }
@@ -287,7 +289,9 @@ struct RootView: View {
 
     private var sectionBody: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionHeader
+            if model.place.section != .setup {
+                sectionHeader
+            }
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
@@ -360,13 +364,7 @@ struct RootView: View {
         case .people:
             PeopleView(model: model)
         case .setup:
-            ScrollView {
-                VStack(alignment: .leading, spacing: DeskSpacing.section) {
-                    SetupView(model: model, updates: updates)
-                }
-                .padding(DeskSpacing.page)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
+            SetupView(model: model, updates: updates)
         case .calendar:
             CalendarView(model: model)
         case .mail:
