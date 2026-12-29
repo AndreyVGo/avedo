@@ -5,6 +5,13 @@ public enum DeskDateText {
     public static let time = Date.FormatStyle(date: .omitted, time: .shortened)
     public static let longDate = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
 
+    /// Длинная дата с заглавной первой буквой: «Понедельник, 29 декабря».
+    public static func longDateTitle(_ date: Date = Date()) -> String {
+        let text = date.formatted(longDate)
+        guard let first = text.first else { return text }
+        return first.uppercased() + text.dropFirst()
+    }
+
     public static func calendarWhen(_ event: DeskEvent) -> String {
         if event.allDay { return "Весь день" }
         return "\(event.starts.formatted(time))–\(event.ends.formatted(time))"

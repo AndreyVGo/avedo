@@ -354,6 +354,20 @@ extension DeskModel {
         decisionsDerived().byGroup[group] ?? []
     }
 
+    /// Активные приоритетные задачи «Главного на сегодня»: вернувшиеся или
+    /// первый квадрант, без закрытых и без повторов по одному id.
+    public func todayPriorityCards() -> [WorkCard] {
+        var seen: Set<String> = []
+        return todayCards().filter { card in
+            card.column != .done && seen.insert(card.id).inserted
+        }
+    }
+
+    /// Неотвеченные решения очереди «Ждут ответа».
+    public func todayOpenDecisions(in group: DecisionGroup) -> [Decision] {
+        todayDecisions(in: group).filter { answers[$0.id] == nil }
+    }
+
     public func quadrantTitle(_ id: Int) -> String {
         quadrants.first { $0.id == id }?.title ?? "Квадрант \(id)"
     }

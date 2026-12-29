@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SidebarView: View {
     @ObservedObject var model: DeskModel
+    @DeskState private var waitingExpanded = false
 
     private static let primarySections: [DeskCore.Section] = [.today, .tasks, .mail, .calendar]
     private static let directorySections: [DeskCore.Section] = [.contracts, .companies, .people]
@@ -101,14 +102,39 @@ struct SidebarView: View {
         let items = model.waiting
         return VStack(alignment: .leading, spacing: 2) {
             if !items.isEmpty {
-                Text("Ждут вас")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                Button {
+                    waitingExpanded.toggle()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: waitingExpanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 12, height: 12)
+                        Text("Ждут вас")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        Text(verbatim: "\(items.count)")
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color(nsColor: .labelColor).opacity(0.08), in: Capsule())
+                    }
                     .padding(.horizontal, 8)
-                    .padding(.bottom, 2)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ждут вас")
+                .accessibilityValue("\(items.count)")
+                .accessibilityIdentifier("sidebar-waiting-toggle")
             }
-            ForEach(items) { item in
-                waitingRow(item)
+            if waitingExpanded {
+                ForEach(items) { item in
+                    waitingRow(item)
+                }
             }
         }
     }
@@ -121,13 +147,15 @@ struct SidebarView: View {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: waitingSymbol(item))
                     .frame(width: 16, height: 16)
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title)
-                        .foregroundStyle(selected ? Color.white : Color(nsColor: .labelColor))
+                    Text(verbatim: item.title)
+                        .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? Color.accentColor : Color(nsColor: .labelColor))
                         .multilineTextAlignment(.leading)
                     Text(waitingKicker(item))
                         .font(.caption)
-                        .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)
+                        .foregroundStyle(selected ? Color.accentColor.opacity(0.85) : Color.secondary)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
@@ -136,7 +164,7 @@ struct SidebarView: View {
             .padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                selected ? Color(nsColor: .selectedContentBackgroundColor) : Color.clear,
+                selected ? Color.accentColor.opacity(0.16) : Color.clear,
                 in: RoundedRectangle(cornerRadius: 8)
             )
         }
@@ -144,6 +172,7 @@ struct SidebarView: View {
         .help(item.id)
         .accessibilityLabel(item.title)
         .accessibilityIdentifier("waiting-\(item.id)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func waitingSymbol(_ item: WaitingItem) -> String {

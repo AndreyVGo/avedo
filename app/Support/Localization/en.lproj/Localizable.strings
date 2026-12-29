@@ -1269,3 +1269,6 @@
 "Поле «parent_id» должно быть строкой или null." = "The “parent_id” field must be a string or null.";
 "Неизвестный аргумент: %@" = "Unknown argument: %@";
 "Не удалось создать задачу." = "Couldn't create the task.";
+"Ждут ответа" = "Awaiting reply";
+"Ещё %d" = "%d more";
+"Сегодня, %@" = "Today, %@";

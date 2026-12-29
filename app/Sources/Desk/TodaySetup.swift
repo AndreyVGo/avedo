@@ -33,225 +33,360 @@ private enum StoreDataStatus: Equatable {
 
 struct TodayView: View {
     @ObservedObject var model: DeskModel
+    @DeskState private var showsAllDecisions = false
+
+    private static let rightColumnWidth: CGFloat = 280
+    private static let columnSpacing: CGFloat = 20
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            morningFeed
-            queues
+        VStack(alignment: .leading, spacing: Self.columnSpacing) {
+            if model.showManage || model.showProject {
+                dashboard
+            } else {
+                hiddenQueuesPlaceholder
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .onAppear {
+            model.loadDayPlan()
         }
     }
 
-    private var morningFeed: some View {
-        let blocks = model.morningBlocks()
-        let priority = blocks.first { $0.id == "priority" }
-        let closed = blocks.first { $0.id == "closed" }
-        let mainTitles = (priority?.titles ?? []) + (closed?.titles ?? [])
-        let rest = blocks.filter { block in
-            block.id != "priority" && block.id != "closed" && !block.titles.isEmpty
+    private var hiddenQueuesPlaceholder: some View {
+        DeskPlaceholder(
+            title: "Очереди «Сегодня» скрыты.",
+            systemImage: "eye.slash",
+            message: "Включите управленческие или проектные в настройке.",
+            actionTitle: "Открыть настройку"
+        ) {
+            model.show(section: .setup)
         }
-        let disconnected = blocks.filter { block in
-            if case .disconnected = block.state { return true }
-            return false
-        }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Сводка на сегодня")
-                    .font(.headline)
-                Spacer(minLength: 8)
-                Button {
-                    model.refreshMorning()
-                } label: {
-                    Label("Обновить", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("morning-refresh")
-            }
-            panel(title: "Главное на сегодня", note: "") {
-                if mainTitles.isEmpty {
-                    Text("Срочных задач и закрытых вчера дел нет.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    blockTitles(mainTitles)
-                }
-            }
-            .accessibilityIdentifier("morning-main")
-            ForEach(rest) { block in
-                panel(title: capitalized(deskLocalized(block.title)), note: block.statusText.map { capitalized(deskLocalized($0)) } ?? "") {
-                    blockTitles(block.titles)
-                }
-                .accessibilityIdentifier("morning-\(block.id)")
-            }
-            if !disconnected.isEmpty {
-                panel(title: "Подключите источники", note: "") {
-                    HStack(spacing: 8) {
-                        if disconnected.contains(where: { $0.id == "mail" }) {
-                            Button("Открыть почту") { model.show(section: .mail) }
-                                .buttonStyle(.bordered)
-                                .accessibilityIdentifier("morning-connect-mail")
-                        }
-                        if disconnected.contains(where: { $0.id == "meetings" }) {
-                            Button("Открыть календарь") { model.show(section: .calendar) }
-                                .buttonStyle(.bordered)
-                                .accessibilityIdentifier("morning-connect-calendar")
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .accessibilityIdentifier("morning-disconnected")
-            }
-        }
-        .onAppear { model.openMorning() }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func blockTitles(_ titles: [String]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
-                if index > 0 { Divider() }
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "circle")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16, height: 16)
-                    Text(title)
-                        .multilineTextAlignment(.leading)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8)
-            }
-        }
+    private var priorityCards: [WorkCard] { model.todayPriorityCards() }
+    private var openDecisions: [Decision] { model.todayOpenDecisions(in: .manage) }
+
+    private var meetings: [DayPlanEntry] {
+        let plan = model.dayPlan()
+        return plan.isToday ? plan.meetings : []
     }
 
-    private func capitalized(_ text: String) -> String {
-        guard let first = text.first else { return text }
-        return first.uppercased() + text.dropFirst()
+    private var unreadLetters: [DeskLetter] { model.todayUnreadLetters(limit: 3) }
+    private var unreadTotal: Int { model.todayUnreadLetters(limit: .max).count }
+
+    private var hasMainColumn: Bool {
+        (model.showProject && !priorityCards.isEmpty) || (model.showManage && !openDecisions.isEmpty)
+    }
+
+    private var hasRightColumn: Bool {
+        !meetings.isEmpty || !unreadLetters.isEmpty
     }
 
     @ViewBuilder
-    private var queues: some View {
-        let shown = model.showManage || model.showProject
-        if !shown {
-            DeskPlaceholder(
-                title: "Очереди «Сегодня» скрыты.",
-                systemImage: "eye.slash",
-                message: "Включите управленческие или проектные в настройке.",
-                actionTitle: "Открыть настройку"
-            ) {
-                model.show(section: .setup)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private var dashboard: some View {
+        if !hasMainColumn && !hasRightColumn {
+            DeskPlaceholder(title: "Пока пусто.")
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if !hasRightColumn {
+            mainColumn
+        } else if !hasMainColumn {
+            rightColumn
+                .frame(maxWidth: Self.rightColumnWidth, alignment: .topLeading)
         } else {
-            todayColumns
-        }
-    }
-
-    private var todayColumns: some View {
-        HStack(alignment: .top, spacing: 12) {
-            if model.showManage {
-                queue(
-                    title: "Управленческие",
-                    note: "",
-                    decisions: model.todayDecisions(in: .manage)
-                )
-            }
-            if model.showProject {
-                projectQueue
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: Self.columnSpacing) {
+                    mainColumn
+                        .frame(minWidth: 360, idealWidth: 420, maxWidth: .infinity, alignment: .topLeading)
+                    rightColumn
+                        .frame(width: Self.rightColumnWidth, alignment: .topLeading)
+                }
+                VStack(alignment: .leading, spacing: Self.columnSpacing) {
+                    mainColumn
+                    rightColumn
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
             }
         }
     }
 
-    private var projectQueue: some View {
-        panel(title: "Проектные", note: "") {
-            let cards = model.todayCards()
-            if cards.isEmpty {
-                Text("Сейчас нет вернувшихся и срочных.")
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                        if index > 0 { Divider() }
-                        let selected = model.screenShowsChosen(card.id, kind: .card)
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: card.column == .done ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(.secondary)
-                                .frame(width: 16, height: 16)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(card.column == .back ? "Вернулась" : "Квадрант 1")
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
-                                Text(card.title)
-                                    .multilineTextAlignment(.leading)
-                                Text(card.column.title)
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 8)
-                        .background(selected ? Color.accentColor.opacity(0.28) : Color.clear)
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { model.open(card.id) }
-                        .onTapGesture(count: 1) { ScreenClick.choose(card.id, kind: .card, model: model) }
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityIdentifier("today-\(card.id)")
+    @ViewBuilder
+    private var mainColumn: some View {
+        VStack(alignment: .leading, spacing: Self.columnSpacing) {
+            if model.showProject && !priorityCards.isEmpty {
+                priorityPanel
+            }
+            if model.showManage && !openDecisions.isEmpty {
+                decisionsPanel
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private var rightColumn: some View {
+        VStack(alignment: .leading, spacing: Self.columnSpacing) {
+            if !meetings.isEmpty {
+                meetingsPanel
+            }
+            if !unreadLetters.isEmpty {
+                mailPanel
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private var priorityPanel: some View {
+        let cards = priorityCards
+        return todayPanel(title: "Главное на сегодня", count: cards.count) {
+            VStack(spacing: 0) {
+                ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                    if index > 0 { Divider() }
+                    priorityRow(card)
+                }
+            }
+        }
+    }
+
+    private var decisionsPanel: some View {
+        let all = openDecisions
+        let shown = showsAllDecisions ? all : Array(all.prefix(2))
+        let hidden = all.count - shown.count
+        return todayPanel(
+            title: "Ждут ответа",
+            count: all.count,
+            trailing: {
+                if hidden > 0 {
+                    Button {
+                        showsAllDecisions = true
+                    } label: {
+                        Text(verbatim: String(format: deskLocalized("Ещё %d"), hidden))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("today-decisions-more")
+                }
+            }
+        ) {
+            VStack(spacing: 0) {
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, decision in
+                    if index > 0 { Divider() }
+                    DecisionRow(decision: decision) {
+                        model.open(decision.id)
                     }
                 }
             }
         }
     }
 
-    private func queue(title: String, note: String, decisions: [Decision]) -> some View {
-        panel(title: title, note: "") {
-            if decisions.isEmpty {
-                Text("В этой очереди пусто.")
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(decisions.enumerated()), id: \.element.id) { index, decision in
-                        if index > 0 { Divider() }
-                        DecisionRow(
-                            decision: decision,
-                            answer: model.answers[decision.id],
-                            open: { model.open(decision.id) }
-                        )
-                    }
+    private var meetingsPanel: some View {
+        let items = meetings
+        return todayPanel(title: "Встречи", count: items.count) {
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 { Divider() }
+                    meetingRow(entry)
                 }
             }
         }
     }
 
-    private func panel<Content: View>(title: String, note: String, @ViewBuilder content: () -> Content) -> some View {
-        PanelBox(title: title, note: note) {
+    private var mailPanel: some View {
+        let letters = unreadLetters
+        return todayPanel(title: "Почта", count: unreadTotal) {
+            VStack(spacing: 0) {
+                ForEach(Array(letters.enumerated()), id: \.element.id) { index, letter in
+                    if index > 0 { Divider() }
+                    mailRow(letter)
+                }
+            }
+        }
+    }
+
+    private func priorityRow(_ card: WorkCard) -> some View {
+        Button {
+            model.open(card.id)
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: card.title)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(nsColor: .labelColor))
+                        .multilineTextAlignment(.leading)
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(priorityDotColor(card))
+                            .frame(width: 5, height: 5)
+                        Text(LocalizedStringKey(priorityNote(card)))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Text(verbatim: "Q\(card.quadrant)")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(card.title)
+        .accessibilityIdentifier("today-\(card.id)")
+    }
+
+    private func meetingRow(_ entry: DayPlanEntry) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(verbatim: entry.detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .frame(width: 82, alignment: .leading)
+            Text(verbatim: entry.title)
+                .font(.system(size: 13))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func mailRow(_ letter: DeskLetter) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle()
+                .fill(Color(nsColor: .systemBlue))
+                .frame(width: 6, height: 6)
+                .padding(.top, 5)
+            VStack(alignment: .leading, spacing: 3) {
+                mailTitle(letter)
+                Text(verbatim: mailTime(letter.received))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func mailTitle(_ letter: DeskLetter) -> some View {
+        let subject = letter.subject.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = Text(verbatim: letter.sender).fontWeight(.semibold)
+            + Text(verbatim: " · ")
+            + Text(verbatim: subject.isEmpty ? deskLocalized("(без темы)") : subject)
+        return text
+            .font(.system(size: 13))
+            .foregroundStyle(Color(nsColor: .labelColor))
+            .multilineTextAlignment(.leading)
+    }
+
+    private func mailTime(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) {
+            return String(format: deskLocalized("Сегодня, %@"), date.formatted(DeskDateText.time))
+        }
+        return date.formatted(DeskDateText.dateTime)
+    }
+
+    private func priorityNote(_ card: WorkCard) -> String {
+        card.column == .back ? "Вернулась" : "Квадрант 1"
+    }
+
+    private func priorityDotColor(_ card: WorkCard) -> Color {
+        card.column == .back ? Color(nsColor: .systemOrange) : Color(nsColor: .tertiaryLabelColor)
+    }
+
+    private func todayPanel<Trailing: View, Content: View>(
+        title: String,
+        count: Int,
+        @ViewBuilder trailing: () -> Trailing,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(LocalizedStringKey(title))
+                    .font(.system(size: 13, weight: .semibold))
+                Text(verbatim: "\(count)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Spacer(minLength: 4)
+                trailing()
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 15)
+            .padding(.bottom, 10)
             content()
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
+        )
+    }
+
+    private func todayPanel<Content: View>(
+        title: String,
+        count: Int,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        todayPanel(title: title, count: count, trailing: { EmptyView() }, content: content)
     }
 }
 
 struct DecisionRow: View {
     var decision: Decision
-    var answer: String?
     var open: () -> Void
 
     var body: some View {
         Button {
             open()
         } label: {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "circle")
-                    .foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: decision.blocked ? "exclamationmark.circle" : "questionmark.circle")
+                    .font(.system(size: 13))
+                    .foregroundStyle(decision.blocked ? Color(nsColor: .systemRed) : Color(nsColor: .secondaryLabelColor))
                     .frame(width: 16, height: 16)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(answer == nil ? decision.kind : "Решено")
-                        .font(.caption)
-                        .foregroundStyle(decision.blocked && answer == nil ? Color.red : Color.orange)
-                    Text(decision.title)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: decision.title)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(nsColor: .labelColor))
                         .multilineTextAlignment(.leading)
-                    Text(answer ?? decision.id)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    HStack(spacing: 6) {
+                        Text(verbatim: decision.kind)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                Color(nsColor: .labelColor).opacity(0.06),
+                                in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            )
+                        Text(verbatim: decision.id)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
                 }
+                Spacer(minLength: 8)
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(decision.id)

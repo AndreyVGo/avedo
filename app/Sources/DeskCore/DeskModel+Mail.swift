@@ -1233,6 +1233,12 @@ extension DeskModel {
         return 0
     }
 
+    /// Непрочитанные письма подключённого ящика для сводки «Сегодня».
+    public func todayUnreadLetters(limit: Int = 3) -> [DeskLetter] {
+        guard case .connected(let picture) = mailLink, !picture.mailboxes.isEmpty else { return [] }
+        return Array(picture.letters.filter { !$0.read }.prefix(max(limit, 0)))
+    }
+
     public var mailLetterLoading: Bool {
         guard let selectedLetterID else { return false }
         return letterBody?.letter.id != selectedLetterID

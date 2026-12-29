@@ -297,17 +297,34 @@ struct RootView: View {
     private var sectionHeader: some View {
         let section = model.place.section
         let count = WindowCounts.header(model)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(section.title)
-                .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(.primary)
-                .accessibilityIdentifier("section-title")
-            if section != .analytics {
-                Text(WindowCounts.phrase(count))
-                    .foregroundStyle(.secondary)
+        return HStack(alignment: .bottom, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(section.title)
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("section-title")
+                if section == .today {
+                    Text(verbatim: DeskDateText.longDateTitle())
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("section-date")
+                } else if section != .analytics {
+                    Text(WindowCounts.phrase(count))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if section == .today {
+                Button {
+                    model.loadDayPlan()
+                    model.refreshMorning()
+                } label: {
+                    Label("Обновить", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityIdentifier("morning-refresh")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, DeskSpacing.page)
         .padding(.top, 18)
         .padding(.bottom, 12)
