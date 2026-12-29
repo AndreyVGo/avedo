@@ -70,17 +70,17 @@ struct MailView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             case .connected(let picture):
-                VStack(alignment: .leading, spacing: 12) {
-                    toolbar
+                VStack(alignment: .leading, spacing: 0) {
                     if let issue = model.mailIssue, issue.isConnectionFailure {
                         connectionBanner(issue)
+                            .padding(.bottom, 8)
                     }
                     if let note = model.mailNote {
                         Text(note)
                             .font(.callout)
                             .foregroundStyle(Color(nsColor: .systemRed))
-                            .padding(.horizontal, 16)
                             .accessibilityIdentifier("mail-note")
+                            .padding(.bottom, 8)
                     }
                     if picture.mailboxes.isEmpty {
                         noAccountsView
@@ -92,8 +92,20 @@ struct MailView: View {
                             Divider()
                             detail
                         }
+                        .background(
+                            Color(nsColor: .textBackgroundColor),
+                            in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.5)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                     }
                 }
+                .padding(.horizontal, DeskSpacing.page)
+                .padding(.top, 2)
+                .padding(.bottom, 16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .focusable()
                 .background(MailKeyMonitor(onKey: handleKeyPress))
@@ -218,25 +230,23 @@ struct MailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var toolbar: some View {
-        HStack(spacing: 6) {
-            iconButton("Обновить", symbol: "arrow.clockwise", id: "mail-refresh") {
+    var folderToolbar: some View {
+        HStack(spacing: 2) {
+            iconButton("Обновить", symbol: "arrow.clockwise", id: "mail-refresh", bordered: false, size: 15) {
                 model.loadMail(force: true)
             }
-            iconButton("Новое письмо", symbol: "square.and.pencil", id: "mail-new") {
+            iconButton("Новое письмо", symbol: "square.and.pencil", id: "mail-new", bordered: false, size: 15) {
                 model.composeLetter()
             }
-            iconButton("Отметить все прочитанными", symbol: "envelope.open", id: "mail-mark-all-read") {
+            iconButton("Отметить все прочитанными", symbol: "envelope.open", id: "mail-mark-all-read", bordered: false, size: 15) {
                 model.markAllRead()
             }
             .disabled(!hasUnreadInMailbox)
             .help(hasUnreadInMailbox ? "Отметить все письма в ящике прочитанными" : "В ящике нет непрочитанных писем")
-            Spacer(minLength: 6)
-            filterMenu
-            searchField
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 4)
+        .padding(.horizontal, 2)
+        .padding(.bottom, 3)
     }
 
     var currentLetters: [DeskLetter] {
@@ -478,34 +488,25 @@ struct MailView: View {
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if let letter = model.letterBody {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(letter.letter.subject.isEmpty ? "Без темы" : letter.letter.subject)
-                    .font(.title2)
-                    .foregroundStyle(Color(nsColor: .labelColor))
-                    .accessibilityIdentifier("mail-letter-subject")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(letter.letter.sender)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(letter.letter.received.formatted(date: .abbreviated, time: .shortened))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                letterActions(letter.letter)
-                linkedTasksRow(letter.letter)
-                if !letter.attachments.isEmpty {
-                    attachmentsBlock(letter.attachments, letterID: letter.letter.id)
-                }
+            VStack(alignment: .leading, spacing: 0) {
+                readerHeader(letter.letter)
                 Divider()
                 ScrollView {
-                    Text(letter.body)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("mail-letter-body")
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(letter.body)
+                            .font(.system(size: 13))
+                            .lineSpacing(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("mail-letter-body")
+                        if !letter.attachments.isEmpty {
+                            attachmentsBlock(letter.attachments, letterID: letter.letter.id)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
                 }
             }
-            .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if model.mailLetterLoading {
             VStack(alignment: .leading, spacing: 8) {
@@ -532,29 +533,79 @@ struct MailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .accessibilityIdentifier("mail-letter-loading")
         } else {
-            Text("Выберите письмо")
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(16)
-                .accessibilityIdentifier("mail-choose")
+            VStack(spacing: 8) {
+                Image(systemName: "envelope.open")
+                    .font(.system(size: 26))
+                    .foregroundStyle(.tertiary)
+                Text("Выберите письмо")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("mail-choose")
         }
+    }
+
+    private func readerHeader(_ letter: DeskLetter) -> some View {
+        let boxes = mailboxBoxes(excluding: model.mailMailboxID)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(letter.subject.isEmpty ? "Без темы" : letter.subject)
+                .font(.system(size: 17, weight: .bold))
+                .lineLimit(3)
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .accessibilityIdentifier("mail-letter-subject")
+            HStack(alignment: .center, spacing: 9) {
+                Text(verbatim: readerInitials(letter.sender))
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 28, height: 28)
+                    .background(Color.accentColor.opacity(0.13), in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(letter.sender)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(letter.received.formatted(date: .abbreviated, time: .shortened))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
+                HStack(spacing: 1) {
+                    actionIcons(letter, boxes: boxes)
+                }
+            }
+            HStack(spacing: 6) {
+                linkedTasksRow(letter)
+                Spacer(minLength: 0)
+                toTasksButton(letter)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+    }
+
+    private func readerInitials(_ sender: String) -> String {
+        let name = sender.split(separator: "<").first.map(String.init) ?? sender
+        let parts = name.split(whereSeparator: { $0 == " " || $0 == "." || $0 == "," }).filter { !$0.isEmpty }
+        let letters = parts.prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
+        return letters.isEmpty ? String(sender.prefix(1)).uppercased() : letters
     }
 
     private func attachmentsBlock(_ items: [DeskAttachment], letterID: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Вложения")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             ForEach(items) { item in
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Image(systemName: item.downloaded ? "paperclip" : "icloud.and.arrow.down")
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Text(item.name)
+                        .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)
-                    Spacer(minLength: 4)
                     Text(attachmentSize(item.size))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                    Spacer(minLength: 4)
                     Button {
                         openAttachment(item, letterID: letterID)
                     } label: {
@@ -579,9 +630,14 @@ struct MailView: View {
                 .accessibilityIdentifier("mail-attachment-\(item.id)")
             }
         }
-        .padding(6)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.3), lineWidth: 0.5)
+        )
     }
 
     private func openAttachment(_ item: DeskAttachment, letterID: String) {
@@ -713,31 +769,15 @@ struct MailView: View {
         return deskLocalized("\(bytes) Б")
     }
 
-    private func letterActions(_ letter: DeskLetter) -> some View {
-        let boxes = mailboxBoxes(excluding: model.mailMailboxID)
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                actionIcons(letter, boxes: boxes)
-                toTasksButton(letter)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    actionIcons(letter, boxes: boxes)
-                }
-                toTasksButton(letter)
-            }
-        }
-    }
-
     @ViewBuilder
     private func actionIcons(_ letter: DeskLetter, boxes: [DeskMailbox]) -> some View {
-        iconButton("Ответить", symbol: "arrowshape.turn.up.left", id: "mail-reply") {
+        iconButton("Ответить", symbol: "arrowshape.turn.up.left", id: "mail-reply", bordered: false, size: 16) {
             model.replyToLetter(letter.id)
         }
-        iconButton("Ответить всем", symbol: "arrowshape.turn.up.left.2", id: "mail-reply-all") {
+        iconButton("Ответить всем", symbol: "arrowshape.turn.up.left.2", id: "mail-reply-all", bordered: false, size: 16) {
             model.replyAllToLetter(letter.id)
         }
-        iconButton("Переслать", symbol: "arrowshape.turn.up.right", id: "mail-forward") {
+        iconButton("Переслать", symbol: "arrowshape.turn.up.right", id: "mail-forward", bordered: false, size: 16) {
             model.forwardLetter(letter.id)
         }
         Menu {
@@ -759,6 +799,7 @@ struct MailView: View {
             showsTaskPicker.toggle()
         }
         .buttonStyle(.bordered)
+        .controlSize(.small)
         .fixedSize()
         .help("Привязать письмо к задаче или создать задачу из письма")
         .accessibilityIdentifier("mail-to-tasks")
@@ -771,23 +812,26 @@ struct MailView: View {
     private func linkedTasksRow(_ letter: DeskLetter) -> some View {
         let cards = model.linkedCards(for: letter)
         if !cards.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("Задачи:")
-                    .font(.callout)
+            HStack(spacing: 5) {
+                Image(systemName: "link")
+                    .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                 ForEach(cards) { card in
                     Button {
                         model.open(card.id)
                     } label: {
                         Text(card.title)
+                            .font(.system(size: 11))
                             .lineLimit(1)
                     }
                     .buttonStyle(.link)
                     .help("Открыть задачу «\(card.title)»")
                     .accessibilityIdentifier("mail-linked-task-\(card.id)")
                 }
-                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .accessibilityIdentifier("mail-linked-tasks-row")
         }
     }

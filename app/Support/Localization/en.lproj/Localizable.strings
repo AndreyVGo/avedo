@@ -1301,3 +1301,14 @@
 "Новая задача…" = "New task…";
 "Родитель: нет" = "Parent: none";
 "Родитель: выбран" = "Parent: selected";
+"Все письма" = "All mail";
+"Фильтр" = "Filter";
+"Нет непрочитанных" = "No unread";
+"1 непрочитанное" = "1 unread";
+"%d непрочитанных" = "%d unread";
+"Закрытые" = "Closed";
+"Разобрать нечего" = "Nothing to sort";
+"Поиск в очереди" = "Search queue";
+"Нет доступных родителей" = "No available parents";
+"Всё разобрано" = "All sorted";
+"%d в очереди" = "%d in queue";

@@ -9,54 +9,39 @@ extension MailView {
             Button {
                 filter.unreadOnly.toggle()
             } label: {
-                Label("Непрочитанные", systemImage: filter.unreadOnly ? "checkmark.circle.fill" : "circle")
+                menuChoice("Непрочитанные", selected: filter.unreadOnly)
             }
             Button {
                 filter.flaggedOnly.toggle()
             } label: {
-                Label("С флажком", systemImage: filter.flaggedOnly ? "checkmark.circle.fill" : "circle")
+                menuChoice("С флажком", selected: filter.flaggedOnly)
             }
             Button {
                 filter.linkedOnly.toggle()
             } label: {
-                Label("Связанные с задачами", systemImage: filter.linkedOnly ? "checkmark.circle.fill" : "circle")
+                menuChoice("Связанные с задачами", selected: filter.linkedOnly)
             }
             Divider()
             ForEach(MailFilter.Period.allCases, id: \.rawValue) { period in
                 Button {
                     filter.period = filter.period == period ? nil : period
                 } label: {
-                    Label(period.title, systemImage: filter.period == period ? "checkmark.circle.fill" : "circle")
+                    menuChoice(period.title, selected: filter.period == period)
                 }
             }
             if !model.mailBlockedSenders.isEmpty {
                 Button {
                     showBlocked.toggle()
                 } label: {
-                    Label("Показать заблокированных", systemImage: showBlocked ? "checkmark.circle.fill" : "circle")
+                    menuChoice("Показать заблокированных", selected: showBlocked)
                 }
-            }
-            Button {
-                searchAllMailboxes.toggle()
-            } label: {
-                Label("Искать во всех ящиках (индекс)", systemImage: searchAllMailboxes ? "checkmark.circle.fill" : "circle")
-            }
-            Button {
-                if model.mailIndexRunning {
-                    model.stopMailIndexing()
-                } else {
-                    model.startMailIndexing()
-                }
-            } label: {
-                MailIndexActionLabel(progress: model.mailIndexProgress)
             }
             Divider()
-            Text("Сортировка")
             ForEach(MailFilter.SortOrder.allCases, id: \.rawValue) { order in
                 Button {
                     filter.sort = order
                 } label: {
-                    Label(order.title, systemImage: filter.sort == order ? "checkmark.circle.fill" : "circle")
+                    menuChoice(order.title, selected: filter.sort == order)
                 }
             }
             if filter.isActive {
@@ -67,32 +52,85 @@ extension MailView {
                 }
             }
         } label: {
-            Image(systemName: filter.hasQuickFilter
-                ? "line.3.horizontal.decrease.circle.fill"
-                : "line.3.horizontal.decrease.circle")
-                .frame(width: 18, height: 18)
+            HStack(spacing: 5) {
+                Image(systemName: filter.hasQuickFilter
+                    ? "line.3.horizontal.decrease.circle.fill"
+                    : "line.3.horizontal.decrease")
+                    .font(.system(size: 12))
+                Text(verbatim: filter.isActive ? deskLocalized("Фильтр") : deskLocalized("Все письма"))
+                    .font(.system(size: 11.5))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .frame(height: 24)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.5)
+            )
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Быстрый фильтр: непрочитанные, с флажком, связанные с задачами, сегодня, последние 7 дней")
-        .accessibilityLabel("Быстрый фильтр")
+        .help("Фильтр: непрочитанные, с флажком, связанные с задачами, период")
+        .accessibilityLabel("Фильтр писем")
         .accessibilityIdentifier("mail-filter")
     }
 
+    @ViewBuilder
+    private func menuChoice(_ title: String, selected: Bool) -> some View {
+        HStack {
+            Text(verbatim: deskLocalized(title))
+            if selected {
+                Image(systemName: "checkmark")
+            }
+        }
+    }
+
+    var mailMoreMenu: some View {
+        Menu {
+            Button {
+                searchAllMailboxes.toggle()
+            } label: {
+                menuChoice("Искать во всех ящиках (индекс)", selected: searchAllMailboxes)
+            }
+            Button {
+                if model.mailIndexRunning {
+                    model.stopMailIndexing()
+                } else {
+                    model.startMailIndexing()
+                }
+            } label: {
+                MailIndexActionLabel(progress: model.mailIndexProgress)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13))
+                .frame(width: 24, height: 24)
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Индекс писем и поиск по всем ящикам")
+        .accessibilityLabel("Индекс и дополнительные действия")
+        .accessibilityIdentifier("mail-more")
+    }
+
     var searchField: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 5) {
             Menu {
                 ForEach(MailFilter.Scope.allCases, id: \.rawValue) { scope in
                     Button {
                         filter.scope = scope
                     } label: {
-                        Label(scope.title, systemImage: filter.scope == scope ? "checkmark.circle.fill" : "circle")
+                        menuChoice(scope.title, selected: filter.scope == scope)
                     }
                 }
             } label: {
-                Text(filter.scope.shortTitle)
-                    .font(.caption)
+                Text(verbatim: filter.scope.shortTitle)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
             .menuStyle(.borderlessButton)
@@ -101,9 +139,11 @@ extension MailView {
             .help("Где искать: везде, отправитель, тема")
             .accessibilityIdentifier("mail-search-scope")
             Image(systemName: "magnifyingglass")
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
             TextField("Поиск по почте", text: $searchText)
                 .textFieldStyle(.plain)
+                .font(.system(size: 12))
                 .accessibilityIdentifier("mail-search")
                 .task(id: searchText) {
                     if searchText == filter.query { return }
@@ -130,10 +170,30 @@ extension MailView {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .frame(maxWidth: 280)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+        .frame(height: 28)
+        .frame(maxWidth: .infinity)
+        .background(
+            Color(nsColor: .textBackgroundColor),
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.4), lineWidth: 0.5)
+        )
+    }
+
+    var mailListHeader: some View {
+        VStack(spacing: 6) {
+            searchField
+            HStack(spacing: 5) {
+                filterMenu
+                mailMoreMenu
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
     }
 
     func visibleLetters(_ picture: MailPicture) -> [DeskLetter] {
@@ -157,28 +217,31 @@ extension MailView {
     func mailboxList(_ picture: MailPicture) -> some View {
         let accounts = model.orderedMailAccounts()
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
+            LazyVStack(alignment: .leading, spacing: 1) {
+                folderToolbar
                 smartUnreadRow(picture)
                 let favorites = model.favoriteMailboxes()
                 if !favorites.isEmpty {
                     Text("Избранные")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tertiary)
                         .padding(.horizontal, 8)
-                        .padding(.top, 6)
+                        .padding(.top, 7)
                         .accessibilityIdentifier("mail-favorites")
                     ForEach(favorites) { box in
                         mailboxRow(box)
                     }
                     Divider()
-                        .padding(.vertical, 4)
+                        .padding(.vertical, 5)
+                        .padding(.horizontal, 4)
                 }
                 ForEach(accounts, id: \.self) { account in
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 1) {
                         accountHeader(account)
                         if !model.isMailAccountCollapsed(account) {
                             ForEach(model.orderedMailboxes(account: account)) { box in
                                 mailboxRow(box)
+                                    .padding(.leading, 14)
                             }
                         }
                     }
@@ -208,10 +271,11 @@ extension MailView {
                     }
                 }
             }
-            .padding(6)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 7)
         }
-        .frame(width: 200)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .frame(width: 162)
+        .background(Color.primary.opacity(0.035))
         .accessibilityIdentifier("mail-boxes")
     }
 
@@ -221,23 +285,27 @@ extension MailView {
             .filter { $0.inbox && $0.account != MailIdentity.smartUnreadAccount }
             .reduce(0) { $0 + $1.unread }
         return HStack(spacing: 6) {
-            Image(systemName: "envelope.badge")
+            Image(systemName: "envelope")
+                .font(.system(size: 12))
                 .foregroundStyle(active ? Color.accentColor : .secondary)
+                .frame(width: 14, height: 14)
             Text("Непрочитанные")
+                .font(.system(size: 12.5))
                 .foregroundStyle(Color(nsColor: .labelColor))
+                .lineLimit(1)
             Spacer(minLength: 4)
             if unread > 0 {
                 Text("\(unread)")
-                    .font(.caption.monospacedDigit())
+                    .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 7)
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            active ? Color.accentColor.opacity(0.16) : Color.clear,
-            in: RoundedRectangle(cornerRadius: 6)
+            active ? Color.accentColor.opacity(0.14) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -253,18 +321,18 @@ extension MailView {
         if !account.isEmpty {
             HStack(spacing: 4) {
                 Image(systemName: model.isMailAccountCollapsed(account) ? "chevron.right" : "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.tertiary)
                     .frame(width: 10)
                 Text(account)
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 8)
-            .padding(.top, 8)
-            .padding(.bottom, 2)
+            .padding(.horizontal, 7)
+            .padding(.top, 7)
+            .padding(.bottom, 1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture {
@@ -296,29 +364,30 @@ extension MailView {
 
     func mailboxRow(_ box: DeskMailbox) -> some View {
         let selected = box.id == model.mailMailboxID
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+        return HStack(spacing: 6) {
+            Text(box.name)
+                .font(.system(size: 12.5))
+                .lineLimit(1)
+                .foregroundStyle(Color(nsColor: .labelColor))
             if model.isFavoriteMailbox(box.id) {
                 Image(systemName: "star.fill")
-                    .font(.caption2)
+                    .font(.system(size: 8))
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("В избранном")
             }
-            Text(box.name)
-                .lineLimit(1)
-                .foregroundStyle(Color(nsColor: .labelColor))
             Spacer(minLength: 4)
             if box.unread > 0 {
                 Text("\(box.unread)")
-                    .font(.caption.monospacedDigit())
+                    .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            selected ? Color.accentColor.opacity(0.16) : Color.clear,
-            in: RoundedRectangle(cornerRadius: 6)
+            selected ? Color.accentColor.opacity(0.14) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -383,7 +452,9 @@ extension MailView {
         let linkedLetterIDs = projection.linkedLetterIDs
         let linkedThreads = projection.linkedThreads
         let threads = projection.threads
-        return Group {
+        return VStack(spacing: 0) {
+            mailListHeader
+            Divider()
             if globalSearch && letters.isEmpty {
                 Text("В индексе ничего не найдено")
                     .foregroundStyle(.secondary)
@@ -412,21 +483,21 @@ extension MailView {
                         Text("Найдено в индексе: \(letters.count)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.top, 6)
+                            .padding(.horizontal, 10)
+                            .padding(.top, 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("mail-index-count")
                     } else if filter.isActive {
                         Text("Найдено: \(letters.count) из \(picture.letters.count)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.top, 6)
+                            .padding(.horizontal, 10)
+                            .padding(.top, 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("mail-filter-count")
                     }
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 2) {
+                        LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(threads) { thread in
                                 if thread.letters.count == 1 {
                                     letterListRow(
@@ -449,13 +520,15 @@ extension MailView {
                                 }
                             }
                         }
-                        .padding(6)
+                        .padding(.vertical, 2)
                     }
-                    .frame(minWidth: 220, idealWidth: 250, maxWidth: 300)
-                    .accessibilityIdentifier("mail-letters")
                 }
             }
         }
+        .frame(minWidth: 250, idealWidth: 300, maxWidth: 312)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("mail-letters")
         .onChange(of: model.mailMailboxID) { _ in
             selectedIDs = []
             selectionAnchor = nil
@@ -520,14 +593,16 @@ extension MailView {
         let picked = selectedIDs.contains(letter.id)
         return letterRow(letter, linked: linked, linkedIdentifier: "mail-linked-\(letter.id)")
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 picked
                     ? Color.accentColor.opacity(0.22)
-                    : (opened ? Color.accentColor.opacity(0.14) : Color.clear),
-                in: RoundedRectangle(cornerRadius: 6)
+                    : (opened ? Color.accentColor.opacity(0.14) : Color.clear)
             )
+            .overlay(alignment: .bottom) {
+                Divider().opacity(0.6)
+            }
             .contentShape(Rectangle())
             .onTapGesture {
                 let flags = NSEvent.modifierFlags
@@ -648,69 +723,87 @@ extension MailView {
         linkedIdentifier: String? = nil
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 if leadingDot {
                     Circle()
                         .fill(unread ? Color(nsColor: .systemBlue) : Color.clear)
                         .frame(width: 6, height: 6)
                 }
+                Text(sender)
+                    .font(.system(size: 12, weight: unread ? .semibold : .regular))
+                    .foregroundStyle(unread ? Color(nsColor: .labelColor) : .secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(mailListDate(received))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            HStack(spacing: 5) {
                 Text(subject)
-                    .font(unread ? .body.weight(.semibold) : .body)
+                    .font(.system(size: 12.5, weight: unread ? .bold : .medium))
                     .foregroundStyle(Color(nsColor: .labelColor))
                     .lineLimit(1)
                 if flagged {
                     Image(systemName: "flag.fill")
+                        .font(.system(size: 10))
                         .foregroundStyle(flagColor(flagIndex))
                         .accessibilityLabel("Помечено")
                 }
                 if linked {
                     Image(systemName: "link")
+                        .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                         .help("Связано с задачей")
                         .accessibilityLabel("Связано с задачей")
                         .accessibilityIdentifier(linkedIdentifier ?? "mail-linked")
                 }
                 if let count {
-                    Spacer(minLength: 2)
                     Text("\(count)")
-                        .font(.caption.monospacedDigit())
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
+                        .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .background(Color.secondary.opacity(0.14), in: Capsule())
                         .accessibilityLabel("Писем в переписке: \(count)")
                 }
             }
-            Text(sender)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
             if let snippet {
                 if let snippetIdentifier {
                     Text(snippet)
-                        .font(.caption)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .accessibilityIdentifier(snippetIdentifier)
                 } else {
                     Text(snippet)
-                        .font(.caption)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
-            Text(received.formatted(date: .abbreviated, time: .shortened))
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    func mailListDate(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) {
+            return date.formatted(date: .omitted, time: .shortened)
+        }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: Date())
+        if sameYear {
+            return date.formatted(.dateTime.day().month(.abbreviated))
+        }
+        return date.formatted(.dateTime.day().month(.abbreviated).year())
     }
 
     func letterRow(_ letter: DeskLetter, linked: Bool = false, linkedIdentifier: String? = nil) -> some View {
-        HStack(alignment: .top, spacing: 6) {
+        HStack(alignment: .top, spacing: 7) {
             Circle()
                 .fill(letter.read ? Color.clear : Color(nsColor: .systemBlue))
                 .frame(width: 6, height: 6)
-                .padding(.top, 5)
+                .padding(.top, 6)
             letterSummary(
                 subject: letter.subject.isEmpty ? "Без темы" : letter.subject,
                 sender: letter.sender,
@@ -723,8 +816,8 @@ extension MailView {
                 linked: linked,
                 linkedIdentifier: linkedIdentifier
             )
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
             letterContextMenu(letter, withReplies: true)
         }

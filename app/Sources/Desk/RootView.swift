@@ -193,6 +193,23 @@ struct RootView: View {
                     ))
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("section-count")
+                } else if section == .triage {
+                    let count = model.triageCount
+                    Text(verbatim: count == 0
+                        ? deskLocalized("Всё разобрано")
+                        : String(format: deskLocalized("%d в очереди"), count))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("section-count")
+                } else if section == .mail {
+                    let unread = model.mailStatus.unread
+                    let text = unread == 0
+                        ? deskLocalized("Нет непрочитанных")
+                        : (unread == 1
+                            ? deskLocalized("1 непрочитанное")
+                            : String(format: deskLocalized("%d непрочитанных"), unread))
+                    Text(verbatim: text)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("section-count")
                 } else if section != .analytics && section != .setup {
                     Text(WindowCounts.phrase(count))
                         .foregroundStyle(.secondary)
