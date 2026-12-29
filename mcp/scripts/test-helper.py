@@ -27,6 +27,8 @@ EXPECTED_TOOLS = [
     "avedo_get_person",
     "avedo_create_task",
     "avedo_update_task",
+    "avedo_move_task",
+    "avedo_delete_task",
 ]
 
 STATELESS_META = {
@@ -174,7 +176,7 @@ def assert_tool_list(msg):
     assert names == EXPECTED_TOOLS, names
     for index, tool in enumerate(tools):
         annotations = tool.get("annotations") or {}
-        expected_read_only = index < len(EXPECTED_TOOLS) - 2
+        expected_read_only = index < len(EXPECTED_TOOLS) - 4
         assert annotations.get("readOnlyHint") is expected_read_only, tool
         assert tool.get("inputSchema", {}).get("type") == "object", tool
     return tools
@@ -319,6 +321,48 @@ def main():
             result = msg["result"]
             assert result.get("isError") is True, result
             assert "выключено" in result["content"][0]["text"], result
+
+            # Перенос и удаление проксируются в локальный API как есть.
+            server.responder = None
+            msg = proc.request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 8,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "avedo_move_task",
+                        "arguments": {"id": "T-1", "column": "done"},
+                    },
+                },
+                8,
+            )
+            result = msg["result"]
+            assert not result.get("isError", False), result
+            payload = json.loads(result["content"][0]["text"])
+            assert payload == {
+                "tool": "avedo_move_task",
+                "arguments": {"id": "T-1", "column": "done"},
+            }, payload
+
+            msg = proc.request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 9,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "avedo_delete_task",
+                        "arguments": {"id": "T-1"},
+                    },
+                },
+                9,
+            )
+            result = msg["result"]
+            assert not result.get("isError", False), result
+            payload = json.loads(result["content"][0]["text"])
+            assert payload == {
+                "tool": "avedo_delete_task",
+                "arguments": {"id": "T-1"},
+            }, payload
 
             # 3. Проверяем, что токен и аргументы дошли до локального API.
             assert server.requests, "локальный API не вызывался"

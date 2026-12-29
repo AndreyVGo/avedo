@@ -61,6 +61,12 @@ extension DeskModel {
             case "avedo_update_task":
                 try requireMCPTaskWrites()
                 value = try mcpUpdateTask(args)
+            case "avedo_move_task":
+                try requireMCPTaskWrites()
+                value = try mcpMoveTask(args)
+            case "avedo_delete_task":
+                try requireMCPTaskWrites()
+                value = try mcpDeleteTask(args)
             default:
                 return .failure(
                     MCPWireErrorCode.unknownTool,
@@ -417,6 +423,91 @@ extension DeskModel {
             throw MCPToolFailure(MCPWireErrorCode.notFound, deskLocalized("Задача не найдена."))
         }
         return mcpTaskPayload(updated)
+    }
+
+    /// Перенос задачи: колонка, квадрант и/или родитель. Не меняет название,
+    /// описание и UI-состояние; одна запись в Store и один шаг отмены.
+    private func mcpMoveTask(_ args: MCPArgumentReader) throws -> Any {
+        try args.rejectUnknownKeys(["id", "column", "quadrant", "parent_id"])
+        if args.isNull("id") {
+            throw MCPArgumentError(deskLocalized("Поле «id» обязательно."))
+        }
+        let id = try args.requiredString("id")
+        guard card(id) != nil else {
+            throw MCPToolFailure(MCPWireErrorCode.notFound, deskLocalized("Задача не найдена."))
+        }
+        guard args.isPresent("column") || args.isPresent("quadrant") || args.isPresent("parent_id") else {
+            throw MCPArgumentError(deskLocalized("Укажите хотя бы одно поле: column, quadrant или parent_id."))
+        }
+        let newColumn = try mcpStrictString(args, "column").map(mcpTaskColumn)
+        var newQuadrant: Int?
+        if args.isPresent("quadrant") {
+            if args.isNull("quadrant") {
+                throw MCPArgumentError(deskLocalized("Поле «quadrant» должно быть целым числом."))
+            }
+            if let rawQuadrant = try args.int("quadrant") {
+                newQuadrant = try mcpTaskQuadrant(rawQuadrant)
+            }
+        }
+        var parentProvided = false
+        var newParent: String?
+        if args.isPresent("parent_id") {
+            parentProvided = true
+            if args.isNull("parent_id") {
+                newParent = nil
+            } else {
+                guard let rawParent = try args.string("parent_id") else {
+                    throw MCPArgumentError(deskLocalized("Поле «parent_id» должно быть строкой или null."))
+                }
+                let parent = rawParent.trimmingCharacters(in: .whitespacesAndNewlines)
+                if parent.isEmpty {
+                    newParent = nil
+                } else {
+                    guard card(parent) != nil else {
+                        throw MCPToolFailure(MCPWireErrorCode.notFound, deskLocalized("Родитель не найден."))
+                    }
+                    guard isValidTreeParent(of: id, to: parent) else {
+                        throw MCPArgumentError(
+                            deskLocalized("Нельзя сделать задачу родителем самой себя или её подзадачи.")
+                        )
+                    }
+                    newParent = parent
+                }
+            }
+        }
+        let day = localDay()
+        updateCard(id) { card in
+            if let newColumn { card.place(in: newColumn, closedOn: day) }
+            if let newQuadrant { card.quadrant = newQuadrant }
+            if parentProvided { card.parentID = newParent }
+        }
+        guard let updated = card(id) else {
+            throw MCPToolFailure(MCPWireErrorCode.notFound, deskLocalized("Задача не найдена."))
+        }
+        return mcpTaskPayload(updated)
+    }
+
+    /// Удаление задачи для MCP: дети становятся корнями, одна запись и один
+    /// шаг отмены. Раздел, выбранная карточка, выделение, `query`,
+    /// `channelText`, окно задачи и `expanded` не меняются.
+    private func mcpDeleteTask(_ args: MCPArgumentReader) throws -> Any {
+        try args.rejectUnknownKeys(["id"])
+        if args.isNull("id") {
+            throw MCPArgumentError(deskLocalized("Поле «id» обязательно."))
+        }
+        let id = try args.requiredString("id")
+        guard let existing = card(id) else {
+            throw MCPToolFailure(MCPWireErrorCode.notFound, deskLocalized("Задача не найдена."))
+        }
+        let payload = mcpTaskPayload(existing)
+        var next = cards
+        next.removeAll { $0.id == id }
+        for index in next.indices where next[index].parentID == id {
+            next[index].parentID = nil
+        }
+        cards = next
+        persist()
+        return payload
     }
 
     // MARK: - Проекты

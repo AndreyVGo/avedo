@@ -249,7 +249,7 @@ struct MCPToolTests {
 
     @Test func unknownToolAndRestoreAreStructuredErrors() throws {
         let model = makeMCPModel()
-        let unknown = mcpCall(model, "avedo_delete_task", ["id": "T-1"])
+        let unknown = mcpCall(model, "avedo_run_command", ["id": "T-1"])
         #expect(unknown.code == "unknown_tool")
 
         model.beginStoreRestore()

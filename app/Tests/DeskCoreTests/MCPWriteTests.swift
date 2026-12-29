@@ -349,4 +349,250 @@ struct MCPWriteTests {
         model.undo()
         #expect(model.card("T-1")?.title == "Родитель")
     }
+
+    @Test func moveChangesColumnQuadrantAndParentInOneSaveAndOneUndoStep() throws {
+        let (model, store) = writeModel()
+        model.mcpAllowTaskWrites = true
+        let savesBefore = store.fullSaves
+
+        let response = writeCall(model, "avedo_move_task", [
+            "id": "T-2",
+            "column": "done",
+            "quadrant": 3,
+            "parent_id": NSNull(),
+        ])
+        #expect(response.ok, "\(response.code ?? "") \(response.message ?? "")")
+        let result = try #require(response.result)
+        #expect(result["id"] as? String == "T-2")
+        #expect(result["title"] as? String == "Потомок")
+        #expect(result["description"] as? String == "")
+        #expect(result["column"] as? String == "done")
+        #expect(result["quadrant"] as? Int == 3)
+        #expect(result["parent_id"] is NSNull)
+        #expect(result["closed"] as? String != nil)
+        #expect(store.fullSaves == savesBefore + 1)
+        #expect(model.undoStack.count == 1)
+
+        model.undo()
+        let restored = try #require(model.card("T-2"))
+        #expect(restored.title == "Потомок")
+        #expect(restored.column == .work)
+        #expect(restored.quadrant == 2)
+        #expect(restored.parentID == "T-1")
+        #expect(restored.closed == nil)
+        #expect(!model.canUndo)
+    }
+
+    @Test func moveColumnDoneClosesAndLeavingDoneReopens() throws {
+        let (model, _) = writeModel()
+        model.mcpAllowTaskWrites = true
+
+        let closed = writeCall(model, "avedo_move_task", ["id": "T-1", "column": "done"])
+        #expect(closed.ok)
+        let closedDay = try #require(closed.result?["closed"] as? String)
+        #expect(!closedDay.isEmpty)
+        #expect(closed.result?["column"] as? String == "done")
+
+        let reopened = writeCall(model, "avedo_move_task", ["id": "T-1", "column": "wait"])
+        #expect(reopened.ok)
+        #expect(reopened.result?["column"] as? String == "wait")
+        #expect(reopened.result?["closed"] is NSNull)
+        #expect(reopened.result?["title"] as? String == "Родитель")
+    }
+
+    @Test func moveParentAcceptsNullEmptyAndValidParent() throws {
+        let (model, _) = writeModel()
+        model.mcpAllowTaskWrites = true
+
+        let cleared = writeCall(model, "avedo_move_task", ["id": "T-2", "parent_id": NSNull()])
+        #expect(cleared.ok)
+        #expect(cleared.result?["parent_id"] is NSNull)
+
+        let assigned = writeCall(model, "avedo_move_task", ["id": "T-2", "parent_id": "T-3"])
+        #expect(assigned.ok)
+        #expect(assigned.result?["parent_id"] as? String == "T-3")
+
+        let empty = writeCall(model, "avedo_move_task", ["id": "T-2", "parent_id": ""])
+        #expect(empty.ok)
+        #expect(empty.result?["parent_id"] is NSNull)
+    }
+
+    @Test func moveRejectsMissingFieldsCyclesAndInvalidArguments() throws {
+        let (model, store) = writeModel()
+        model.mcpAllowTaskWrites = true
+        let cardsBefore = model.cards
+        let savesBefore = store.fullSaves
+
+        let cases: [([String: Any], String)] = [
+            (["id": "T-2"], "invalid_arguments"),
+            ([:], "invalid_arguments"),
+            (["id": NSNull(), "column": "done"], "invalid_arguments"),
+            (["id": "T-2", "column": "bogus"], "invalid_arguments"),
+            (["id": "T-2", "column": NSNull()], "invalid_arguments"),
+            (["id": "T-2", "quadrant": 5], "invalid_arguments"),
+            (["id": "T-2", "quadrant": 0], "invalid_arguments"),
+            (["id": "T-2", "quadrant": NSNull()], "invalid_arguments"),
+            (["id": "T-2", "parent_id": 3], "invalid_arguments"),
+            (["id": "T-2", "extra": true], "invalid_arguments"),
+            (["id": "T-1", "parent_id": "T-1"], "invalid_arguments"),
+            (["id": "T-1", "parent_id": "T-2"], "invalid_arguments"),
+            (["id": "T-1", "parent_id": "T-404"], "not_found"),
+            (["id": "T-404", "column": "done"], "not_found"),
+        ]
+        for (arguments, code) in cases {
+            let response = writeCall(model, "avedo_move_task", arguments)
+            #expect(response.code == code, "\(arguments) -> \(response.code ?? "ok")")
+        }
+
+        #expect(model.cards == cardsBefore)
+        #expect(store.fullSaves == savesBefore)
+        #expect(!model.canUndo)
+    }
+
+    @Test func moveDoesNotChangeSectionSelectionQueryChannelTaskWindowOrExpanded() throws {
+        let (model, _) = writeModel()
+        model.mcpAllowTaskWrites = true
+        let place = model.place
+        let expanded = model.expanded
+        let selection = model.screenSelection
+        let windowID = model.taskWindowID
+        let windowToken = model.taskWindowToken
+
+        let moved = writeCall(model, "avedo_move_task", [
+            "id": "T-1",
+            "column": "wait",
+            "quadrant": 4,
+            "parent_id": "T-3",
+        ])
+        #expect(moved.ok, "\(moved.code ?? "") \(moved.message ?? "")")
+        #expect(moved.result?["column"] as? String == "wait")
+        #expect(moved.result?["quadrant"] as? Int == 4)
+        #expect(moved.result?["parent_id"] as? String == "T-3")
+        #expect(moved.result?["title"] as? String == "Родитель")
+
+        #expect(model.place == place)
+        #expect(model.expanded == expanded)
+        #expect(model.screenSelection == selection)
+        #expect(model.query == "фильтр")
+        #expect(model.channelText?.id == "M-1")
+        #expect(model.taskWindowID == windowID)
+        #expect(model.taskWindowToken == windowToken)
+    }
+
+    @Test func deletePromotesChildrenReturnsPayloadPersistsAndUndoes() throws {
+        let (model, store) = writeModel()
+        model.mcpAllowTaskWrites = true
+        let savesBefore = store.fullSaves
+
+        let response = writeCall(model, "avedo_delete_task", ["id": "T-1"])
+        #expect(response.ok, "\(response.code ?? "") \(response.message ?? "")")
+        let result = try #require(response.result)
+        #expect(result["id"] as? String == "T-1")
+        #expect(result["title"] as? String == "Родитель")
+        #expect(result["description"] as? String == "")
+        #expect(result["column"] as? String == "new")
+        #expect(result["quadrant"] as? Int == 1)
+        #expect(result["parent_id"] is NSNull)
+        #expect(result["links"] is [String: Any])
+
+        #expect(model.card("T-1") == nil)
+        #expect(model.card("T-2")?.parentID == nil)
+        #expect(model.card("T-3") != nil)
+        #expect(store.fullSaves == savesBefore + 1)
+        #expect(store.snapshot.cards.contains { $0.id == "T-1" } == false)
+        #expect(store.snapshot.cards.first { $0.id == "T-2" }?.parentID == nil)
+        #expect(model.undoStack.count == 1)
+
+        model.undo()
+        #expect(model.card("T-1") != nil)
+        #expect(model.card("T-1")?.title == "Родитель")
+        #expect(model.card("T-2")?.parentID == "T-1")
+        #expect(!model.canUndo)
+    }
+
+    @Test func deletePersistsAndReloadsStore() throws {
+        let (model, store) = writeModel()
+        model.mcpAllowTaskWrites = true
+
+        let response = writeCall(model, "avedo_delete_task", ["id": "T-1"])
+        #expect(response.ok)
+
+        let reopened = DeskModel.opening(store: store)
+        #expect(reopened.card("T-1") == nil)
+        #expect(reopened.card("T-2")?.parentID == nil)
+        #expect(reopened.card("T-3") != nil)
+    }
+
+    @Test func deleteDoesNotChangeSectionSelectionQueryChannelTaskWindowOrExpanded() throws {
+        let (model, _) = writeModel()
+        model.mcpAllowTaskWrites = true
+        let place = model.place
+        let expanded = model.expanded
+        let selection = model.screenSelection
+        let windowID = model.taskWindowID
+        let windowToken = model.taskWindowToken
+
+        let response = writeCall(model, "avedo_delete_task", ["id": "T-1"])
+        #expect(response.ok, "\(response.code ?? "") \(response.message ?? "")")
+        #expect(model.card("T-1") == nil)
+        #expect(model.place == place)
+        #expect(model.place.cardID == "T-1")
+        #expect(model.expanded == expanded)
+        #expect(model.screenSelection == selection)
+        #expect(model.query == "фильтр")
+        #expect(model.channelText?.id == "M-1")
+        #expect(model.taskWindowID == windowID)
+        #expect(model.taskWindowToken == windowToken)
+    }
+
+    @Test func deleteRejectsInvalidArgumentsAndMissingTask() throws {
+        let (model, store) = writeModel()
+        model.mcpAllowTaskWrites = true
+        let cardsBefore = model.cards
+        let savesBefore = store.fullSaves
+
+        let cases: [([String: Any], String)] = [
+            ([:], "invalid_arguments"),
+            (["id": NSNull()], "invalid_arguments"),
+            (["id": 3], "invalid_arguments"),
+            (["id": "   "], "invalid_arguments"),
+            (["id": "T-1", "extra": true], "invalid_arguments"),
+            (["id": "T-404"], "not_found"),
+        ]
+        for (arguments, code) in cases {
+            let response = writeCall(model, "avedo_delete_task", arguments)
+            #expect(response.code == code, "\(arguments) -> \(response.code ?? "ok")")
+        }
+
+        #expect(model.cards == cardsBefore)
+        #expect(store.fullSaves == savesBefore)
+        #expect(!model.canUndo)
+    }
+
+    @Test func moveAndDeleteRespectWriteToggleAndStoreRestore() throws {
+        let (model, store) = writeModel()
+        let cardsBefore = model.cards
+        let savesBefore = store.fullSaves
+
+        let moveDisabled = writeCall(model, "avedo_move_task", ["id": "T-2", "column": "done"])
+        #expect(moveDisabled.code == "write_disabled")
+        #expect(moveDisabled.message?.contains("Разрешить изменение задач") == true)
+        let deleteDisabled = writeCall(model, "avedo_delete_task", ["id": "T-1"])
+        #expect(deleteDisabled.code == "write_disabled")
+        #expect(model.cards == cardsBefore)
+        #expect(store.fullSaves == savesBefore)
+        #expect(!model.canUndo)
+
+        model.mcpAllowTaskWrites = true
+        model.beginStoreRestore()
+        let moveRestore = writeCall(model, "avedo_move_task", ["id": "T-2", "column": "done"])
+        #expect(moveRestore.code == "unavailable")
+        let deleteRestore = writeCall(model, "avedo_delete_task", ["id": "T-1"])
+        #expect(deleteRestore.code == "unavailable")
+        model.finishStoreRestore()
+
+        #expect(model.cards == cardsBefore)
+        #expect(store.fullSaves == savesBefore)
+        #expect(!model.canUndo)
+    }
 }

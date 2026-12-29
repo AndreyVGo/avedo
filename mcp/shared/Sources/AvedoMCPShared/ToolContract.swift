@@ -41,6 +41,8 @@ public enum AvedoMCPTools {
     public static let getPersonToolName = "avedo_get_person"
     public static let createTaskToolName = "avedo_create_task"
     public static let updateTaskToolName = "avedo_update_task"
+    public static let moveTaskToolName = "avedo_move_task"
+    public static let deleteTaskToolName = "avedo_delete_task"
 
     /// Фиксированный порядок инструментов в `tools/list`.
     public static let catalog: [MCPToolDefinition] = [
@@ -376,6 +378,65 @@ public enum AvedoMCPTools {
                 "parent_id": {
                   "type": ["string", "null"],
                   "description": "New parent task id; null or an empty string removes the parent, omission leaves it unchanged."
+                }
+              },
+              "required": ["id"],
+              "additionalProperties": false
+            }
+            """#,
+            readOnly: false
+        ),
+        MCPToolDefinition(
+            name: moveTaskToolName,
+            description: "Move an Avedo task to another column, quadrant or parent without changing its title or description. Requires task write access in Avedo settings. Returns the task in the same format as avedo_get_task.",
+            inputSchemaJSON: #"""
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Task id."
+                },
+                "column": {
+                  "type": "string",
+                  "enum": ["new", "back", "work", "wait", "done"],
+                  "description": "New task column; done closes the task and any other column reopens it."
+                },
+                "quadrant": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4,
+                  "description": "New quadrant from 1 to 4."
+                },
+                "parent_id": {
+                  "type": ["string", "null"],
+                  "description": "New parent task id; null or an empty string removes the parent."
+                }
+              },
+              "required": ["id"],
+              "additionalProperties": false,
+              "anyOf": [
+                {"required": ["column"]},
+                {"required": ["quadrant"]},
+                {"required": ["parent_id"]}
+              ],
+              "minProperties": 2
+            }
+            """#,
+            readOnly: false
+        ),
+        MCPToolDefinition(
+            name: deleteTaskToolName,
+            description: "Delete an Avedo task; its subtasks become root tasks. Single undo step. Requires task write access in Avedo settings. Returns the deleted task in the same format as avedo_get_task.",
+            inputSchemaJSON: #"""
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Task id."
                 }
               },
               "required": ["id"],

@@ -143,6 +143,8 @@ struct ToolContractTests {
             "avedo_get_person",
             "avedo_create_task",
             "avedo_update_task",
+            "avedo_move_task",
+            "avedo_delete_task",
         ])
         #expect(Set(names).count == names.count)
         for definition in AvedoMCPTools.catalog {
@@ -163,11 +165,16 @@ struct ToolContractTests {
                 continue
             }
             #expect(additional == false)
-            #expect(definition.readOnly == !names.suffix(2).contains(definition.name))
+            #expect(definition.readOnly == !names.suffix(4).contains(definition.name))
         }
+        #expect(names.count == 13)
         #expect(AvedoMCPTools.definition(named: "avedo_create_task")?.readOnly == false)
         #expect(AvedoMCPTools.definition(named: "avedo_update_task")?.readOnly == false)
+        #expect(AvedoMCPTools.definition(named: "avedo_move_task")?.readOnly == false)
+        #expect(AvedoMCPTools.definition(named: "avedo_delete_task")?.readOnly == false)
         #expect(AvedoMCPTools.definition(named: "avedo_get_task")?.readOnly == true)
+        #expect(AvedoMCPTools.moveTaskToolName == "avedo_move_task")
+        #expect(AvedoMCPTools.deleteTaskToolName == "avedo_delete_task")
     }
 
     @Test func writeToolSchemasDescribeRequiredFieldsAndBounds() throws {
@@ -201,6 +208,30 @@ struct ToolContractTests {
         let parent = try #require(updateProps["parent_id"] as? [String: Any])
         #expect(parent["type"] as? [String] == ["string", "null"])
         #expect(!updateProps.keys.contains("delete"))
+
+        let move = try #require(AvedoMCPTools.definition(named: "avedo_move_task"))
+        let delete = try #require(AvedoMCPTools.definition(named: "avedo_delete_task"))
+        let moveSchema = try schemaObject(move)
+        let deleteSchema = try schemaObject(delete)
+        #expect(try #require(moveSchema["required"] as? [String]) == ["id"])
+        #expect(try #require(deleteSchema["required"] as? [String]) == ["id"])
+        let moveProps = try #require(moveSchema["properties"] as? [String: Any])
+        #expect(Set(moveProps.keys) == ["id", "column", "quadrant", "parent_id"])
+        let moveColumn = try #require(moveProps["column"] as? [String: Any])
+        #expect(moveColumn["enum"] as? [String] == ["new", "back", "work", "wait", "done"])
+        let moveQuadrant = try #require(moveProps["quadrant"] as? [String: Any])
+        #expect(moveQuadrant["minimum"] as? Int == 1)
+        #expect(moveQuadrant["maximum"] as? Int == 4)
+        let moveParent = try #require(moveProps["parent_id"] as? [String: Any])
+        #expect(moveParent["type"] as? [String] == ["string", "null"])
+        let anyOf = try #require(moveSchema["anyOf"] as? [[String: Any]])
+        #expect(anyOf.count == 3)
+        #expect(moveSchema["minProperties"] as? Int == 2)
+        #expect(moveSchema["additionalProperties"] as? Bool == false)
+        let deleteProps = try #require(deleteSchema["properties"] as? [String: Any])
+        #expect(Set(deleteProps.keys) == ["id"])
+        #expect(deleteSchema["additionalProperties"] as? Bool == false)
+        #expect(!deleteSchema.keys.contains("anyOf"))
     }
 
     private func schemaObject(_ definition: MCPToolDefinition) throws -> [String: Any] {
