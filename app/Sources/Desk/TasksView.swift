@@ -307,7 +307,7 @@ private struct BoardColumn: View {
                     }
                 )
             }
-            VStack(spacing: 8) {
+            LazyVStack(spacing: 8) {
                 if cards.isEmpty {
                     Text(!model.hasQuery ? "Пусто" : "Нет задач по этому запросу")
                         .font(.system(size: 12))
@@ -492,9 +492,13 @@ private struct QuadrantWell: View {
     var quadrant: Int
     @DeskState private var isAdding = false
     @DeskState private var newTitle = ""
+    @State private var visibleLimit = 30
+
+    private static let pageSize = 30
 
     var body: some View {
         let cards = model.matrixCards(in: quadrant)
+        let shown = Array(cards.prefix(visibleLimit))
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
                 Text(verbatim: model.quadrantTitle(quadrant))
@@ -538,7 +542,7 @@ private struct QuadrantWell: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 18)
                 }
-                ForEach(cards) { card in
+                ForEach(shown) { card in
                     CardButton(
                         model: model,
                         card: card,
@@ -547,12 +551,25 @@ private struct QuadrantWell: View {
                         choose: { ScreenClick.choose(card.id, kind: .card, model: model) }
                     )
                 }
+                if cards.count > shown.count {
+                    Button {
+                        visibleLimit += Self.pageSize
+                    } label: {
+                        Text(verbatim: String(format: deskLocalized("Показать ещё %d"), cards.count - shown.count))
+                            .font(.system(size: 12))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("matrix-more-\(quadrant)")
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
             Spacer(minLength: 0)
         }
         .padding(8)
         .frame(maxWidth: .infinity, minHeight: 220, alignment: .topLeading)
+        .onChange(of: model.query) { _ in visibleLimit = Self.pageSize }
         .background(
             Color.primary.opacity(0.035),
             in: RoundedRectangle(cornerRadius: 11, style: .continuous)

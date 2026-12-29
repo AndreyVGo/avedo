@@ -97,6 +97,7 @@ extension DeskModel {
             planEvents = []
             return
         }
+        DeskPerf.mark("today.calendar.begin")
         let offsets = tasks.isEmpty ? Array(0 ... 14) : [0]
         let days = offsets.map { offset in
             calendar.date(byAdding: .day, value: offset, to: today).map { calendar.startOfDay(for: $0) } ?? today
@@ -104,10 +105,12 @@ extension DeskModel {
         calendarStore.load(days: days, requestsAccess: false, force: false) { [weak self] result in
             guard let self, self.dayPlanToken == token else { return }
             guard case .days(let pictures) = result else {
+                DeskPerf.mark("today.calendar.end error")
                 self.planDay = tasks.isEmpty ? nil : today
                 self.planEvents = []
                 return
             }
+            DeskPerf.mark("today.calendar.end days=\(pictures.count)")
             self.rememberCalendarDays(pictures)
             let todayEvents = pictures[today]?.events ?? []
             if !tasks.isEmpty || !todayEvents.isEmpty {
@@ -279,11 +282,13 @@ extension DeskModel {
         let day = calendar.startOfDay(for: calendarDay)
         let days = CalendarWeek.days(containing: day, calendar: calendar)
         calendarChecking = true
+        DeskPerf.mark("calendar.load.begin")
         calendarStore.load(days: days, requestsAccess: requestsAccess, force: force) { [weak self] result in
             guard let self, self.calendarToken == token else { return }
             self.calendarChecking = false
             if case .calendarSection = origin, self.place.section != .calendar { return }
             self.applyCalendarLoad(result, day: day)
+            DeskPerf.mark("calendar.load.end")
         }
     }
 

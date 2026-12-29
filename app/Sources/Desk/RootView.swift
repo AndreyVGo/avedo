@@ -238,6 +238,7 @@ struct RootView: View {
             }
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .onAppear { DeskPerf.mark("section.detail \(model.place.section.rawValue)") }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -317,30 +318,42 @@ struct RootView: View {
                 .padding(DeskSpacing.page)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+            .onAppear { DeskPerf.mark("section.appear today") }
         case .tasks:
             TasksView(model: model)
                 .padding(.top, 4)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .onAppear { DeskPerf.mark("section.appear tasks") }
         case .triage:
             TriageView(model: model)
+                .onAppear { DeskPerf.mark("section.appear triage") }
         case .analytics:
             AnalyticsReportsView(model: model)
+                .onAppear { DeskPerf.mark("section.appear analytics") }
         case .contracts:
             ContractsView(model: model)
+                .onAppear { DeskPerf.mark("section.appear contracts") }
         case .companies:
             CompaniesView(model: model)
+                .onAppear { DeskPerf.mark("section.appear companies") }
         case .people:
             PeopleView(model: model)
+                .onAppear { DeskPerf.mark("section.appear people") }
         case .setup:
             SetupView(model: model, updates: updates, category: $settingsCategory)
+                .onAppear { DeskPerf.mark("section.appear setup") }
         case .calendar:
             CalendarView(model: model)
+                .onAppear { DeskPerf.mark("section.appear calendar") }
         case .mail:
             MailView(model: model)
+                .onAppear { DeskPerf.mark("section.appear mail") }
         case .notes:
             NotesView(model: model)
+                .onAppear { DeskPerf.mark("section.appear notes") }
         case .artifacts:
             ArtifactsSpaceView(model: model)
+                .onAppear { DeskPerf.mark("section.appear artifacts") }
         }
     }
 }

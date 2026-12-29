@@ -73,7 +73,8 @@ struct DrawerView: View {
                         symbol: "checklist",
                         color: Color(nsColor: .systemGreen),
                         entries: plan.tasks,
-                        opens: true
+                        opens: true,
+                        limit: 5
                     )
                 }
                 if !plan.meetings.isEmpty {
@@ -96,9 +97,12 @@ struct DrawerView: View {
         symbol: String,
         color: Color,
         entries: [DayPlanEntry],
-        opens: Bool
+        opens: Bool,
+        limit: Int? = nil
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let shown = limit.map { Array(entries.prefix(max($0, 0))) } ?? entries
+        let hidden = entries.count - shown.count
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
                     .font(.caption.weight(.semibold))
@@ -112,9 +116,20 @@ struct DrawerView: View {
                     .padding(.vertical, 1)
                     .background(color.opacity(0.15), in: Capsule())
                 Spacer(minLength: 0)
+                if hidden > 0 {
+                    Button {
+                        model.show(section: .tasks)
+                    } label: {
+                        Text(verbatim: String(format: deskLocalized("Ещё %d"), hidden))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("day-plan-more")
+                }
             }
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
                     if index > 0 {
                         Divider()
                             .padding(.leading, 14)

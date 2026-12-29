@@ -1,6 +1,6 @@
 import Foundation
 
-public struct DeskNoteFolder: Equatable, Identifiable, Sendable, Hashable {
+public struct DeskNoteFolder: Codable, Equatable, Identifiable, Sendable, Hashable {
     public var id: String
     public var account: String
     public var name: String
@@ -14,7 +14,7 @@ public struct DeskNoteFolder: Equatable, Identifiable, Sendable, Hashable {
     }
 }
 
-public struct DeskNoteSummary: Equatable, Identifiable, Sendable {
+public struct DeskNoteSummary: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var folderID: String
     public var account: String

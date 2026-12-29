@@ -35,10 +35,12 @@ extension DeskModel {
         guard !artifactsMapLoaded else { return }
         artifactsMapLoaded = true
         guard let file = artifactsMapFile else { return }
+        DeskPerf.mark("artifacts.load.begin")
         let loaded = ArtifactsMap.load(from: file)
         if artifactsMap.entries.isEmpty {
             artifactsMap = loaded
         }
+        DeskPerf.mark("artifacts.load.end entries=\(loaded.entries.count)")
     }
 
     @discardableResult

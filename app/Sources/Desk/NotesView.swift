@@ -85,7 +85,12 @@ struct NotesView: View {
         Group {
             switch model.notesLink {
             case .notConnected:
-                disconnected
+                if model.notesLoading {
+                    DeskPlaceholder(title: "Читаю заметки…")
+                        .accessibilityIdentifier("notes-loading")
+                } else {
+                    disconnected
+                }
             case .connected(let picture):
                 connected(picture)
             }

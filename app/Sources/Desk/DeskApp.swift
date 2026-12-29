@@ -1,6 +1,7 @@
 import AppKit
 import DeskCore
 import DeskData
+import QuartzCore
 import SwiftUI
 import UserNotifications
 
@@ -131,6 +132,7 @@ struct DeskApp: App {
         if !hasNavigationArgument && !arguments.contains("--render-dir") {
             model.startOnToday()
         }
+        DeskPerf.mark("model.ready")
         return model
     }
 
@@ -167,7 +169,15 @@ struct DeskApp: App {
         Window("Avedo", id: "main") {
             RootView(model: model, updates: updates)
                 .frame(minWidth: 1100, minHeight: 680)
+                .overlay(alignment: .topLeading) {
+                    if DeskPerf.enabled {
+                        FirstFrameProbe()
+                            .frame(width: 1, height: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .onAppear {
+                    DeskPerf.mark("window.appear")
                     appDelegate.model = model
                     searchPanel.attach(model: model)
                     SearchRequestBridge.shared.attach { query in
@@ -262,4 +272,38 @@ struct DeskApp: App {
         }
         .defaultSize(width: 640, height: 560)
     }
+}
+
+/// Отмечает первый реально отрисованный кадр окна (а не onAppear представления).
+private struct FirstFrameProbe: NSViewRepresentable {
+    final class ProbeView: NSView {
+        private var fired = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, !fired else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.needsDisplay = true
+            }
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard !fired else {
+                super.draw(dirtyRect)
+                return
+            }
+            fired = true
+            let size = window?.frame.size ?? .zero
+            DeskPerf.mark("frame.presented \(Int(size.width))x\(Int(size.height))")
+            super.draw(dirtyRect)
+        }
+    }
+
+    func makeNSView(context: Context) -> ProbeView {
+        ProbeView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
+    func updateNSView(_ nsView: ProbeView, context: Context) {}
 }

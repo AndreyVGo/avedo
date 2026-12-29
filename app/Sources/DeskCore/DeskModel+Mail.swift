@@ -6,6 +6,7 @@ private let deskJunkNames: Set<String> = ["junk", "спам", "нежелате�
 extension DeskModel {
     public func loadMail(force: Bool = false) {
         guard place.section == .mail else { return }
+        if !force, mailChecking { return }
         startMailLoad(force: force, origin: .mailSection)
     }
 
@@ -92,6 +93,61 @@ extension DeskModel {
         }
     }
 
+    private struct MailCacheFile: Codable {
+        var picture: MailPicture
+        var loadedAt: Double
+    }
+
+    private enum MailCachePolicy {
+        static let maxAge: TimeInterval = 7 * 24 * 3600
+    }
+
+    private var mailCacheURL: URL? {
+        if let mailCacheFileURL { return mailCacheFileURL }
+        guard let store, (store as? any StoreDirectoryProviding) != nil else { return nil }
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return base
+            .appendingPathComponent("Avedo", isDirectory: true)
+            .appendingPathComponent("mail-cache.json")
+    }
+
+    private func readMailCache(for mailboxID: String?) -> MailCacheFile? {
+        guard let url = mailCacheURL,
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(MailCacheFile.self, from: data) else { return nil }
+        let age = mailCacheNow().timeIntervalSince1970 - file.loadedAt
+        guard age >= 0, age <= MailCachePolicy.maxAge else { return nil }
+        if let mailboxID, file.picture.mailboxID != mailboxID { return nil }
+        return file
+    }
+
+    private func writeMailCache(_ picture: MailPicture, at date: Date) {
+        guard let url = mailCacheURL,
+              let data = try? JSONEncoder().encode(MailCacheFile(
+                  picture: picture,
+                  loadedAt: date.timeIntervalSince1970
+              )) else { return }
+        DeskCacheFile.write(data, to: url)
+    }
+
+    private func removeMailCache() {
+        guard let url = mailCacheURL else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Показывает снимок с диска, не заполняя известные id и не обновляя TTL.
+    private func applyCachedMail(_ picture: MailPicture, loadedAt: Date) {
+        mailLink = .connected(picture)
+        mailMailboxID = picture.mailboxID
+        mailNote = nil
+        mailIssue = picture.mailboxes.isEmpty ? .noAccounts : nil
+        mailLastLoaded = loadedAt
+        mailChecking = false
+        mailHydratedFromCache = true
+    }
+
     private func removeCachedMailPicture(mailboxID: String?) {
         let key = MailPictureCacheKey(mailboxID: mailboxID)
         mailPictureCache.removeValue(forKey: key)
@@ -160,6 +216,7 @@ extension DeskModel {
             return
         }
         loadMailIndexIfNeeded()
+        DeskPerf.mark("mail.load.begin")
         let mailboxID = mailMailboxID
         if !force, let cached = cachedMailPicture(for: mailboxID) {
             mailLoadToken += 1
@@ -171,6 +228,17 @@ extension DeskModel {
             completion?(cached)
             return
         }
+        if !force, let disk = readMailCache(for: mailboxID) {
+            let loadedAt = Date(timeIntervalSince1970: disk.loadedAt)
+            mailLoadToken += 1
+            applyCachedMail(disk.picture, loadedAt: loadedAt)
+            DeskPerf.mark("mail.cache.hydrated letters=\(disk.picture.letters.count)")
+            let age = mailCacheNow().timeIntervalSince(loadedAt)
+            if age >= 0, age < mailCacheTTL {
+                completion?(disk.picture)
+                return
+            }
+        }
         mailLoadToken += 1
         let token = mailLoadToken
         mailChecking = true
@@ -179,6 +247,7 @@ extension DeskModel {
             self.mailChecking = false
             if case .mailSection = origin, self.place.section != .mail { return }
             self.applyMailLoad(result, requestedMailboxID: mailboxID)
+            DeskPerf.mark("mail.load.end letters=\(result.picture?.letters.count ?? -1)")
             completion?(result.picture)
         }
     }
@@ -199,6 +268,8 @@ extension DeskModel {
             knownMailIDs = ids
             knownMailboxID = picture.mailboxID
             storeMailPicture(picture, requestedMailboxID: requestedMailboxID)
+            writeMailCache(picture, at: mailCacheNow())
+            mailHydratedFromCache = false
             mailLink = .connected(picture)
             mailMailboxID = picture.mailboxID
             mailNote = nil
@@ -209,6 +280,16 @@ extension DeskModel {
             }
         case .failure(let issue):
             mailIssue = issue
+            if issue.needsAutomationSettings, mailHydratedFromCache {
+                mailLink = .notConnected
+                mailLastLoaded = nil
+                mailHydratedFromCache = false
+                removeMailCache()
+                letterBody = nil
+                selectedLetterID = nil
+                outgoing = nil
+                return
+            }
             guard case .connected = mailLink else {
                 mailLink = .notConnected
                 letterBody = nil

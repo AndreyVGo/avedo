@@ -1,6 +1,6 @@
 import Foundation
 
-public struct DeskMailbox: Equatable, Identifiable, Sendable {
+public struct DeskMailbox: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var account: String
     public var name: String
@@ -16,7 +16,7 @@ public struct DeskMailbox: Equatable, Identifiable, Sendable {
     }
 }
 
-public struct DeskLetter: Equatable, Identifiable, Sendable {
+public struct DeskLetter: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var mailboxID: String
     public var messageID: String
@@ -179,7 +179,7 @@ public struct DeskSignature: Equatable, Identifiable, Sendable {
     }
 }
 
-public struct DeskSender: Equatable, Hashable, Sendable {
+public struct DeskSender: Codable, Equatable, Hashable, Sendable {
     public var account: String
     public var address: String
 
@@ -193,7 +193,7 @@ public struct DeskSender: Equatable, Hashable, Sendable {
     }
 }
 
-public struct MailPicture: Equatable, Sendable {
+public struct MailPicture: Codable, Equatable, Sendable {
     public var mailboxes: [DeskMailbox]
     public var letters: [DeskLetter]
     public var mailboxID: String?

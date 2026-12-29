@@ -31,22 +31,52 @@ private enum StoreDataStatus: Equatable {
     }
 }
 
+private struct TodayWidthPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 660
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 struct TodayView: View {
     @ObservedObject var model: DeskModel
     @DeskState private var showsAllDecisions = false
+    @DeskState private var showsAllPriority = false
+    @State private var hasWideLayout = true
 
     private static let rightColumnWidth: CGFloat = 280
     private static let columnSpacing: CGFloat = 20
+    private static let priorityLimit = 8
 
     var body: some View {
+        let priority = model.showProject ? model.todayPriorityCards() : []
+        let decisions = model.showManage ? model.todayOpenDecisions(in: .manage) : []
+        let meetings = self.meetings
+        let letters = model.todayUnreadLetters(limit: 3)
+        let unreadTotal = letters.isEmpty ? 0 : model.todayUnreadLetters(limit: .max).count
         VStack(alignment: .leading, spacing: Self.columnSpacing) {
             if model.showManage || model.showProject {
-                dashboard
+                dashboard(
+                    priority: priority,
+                    decisions: decisions,
+                    meetings: meetings,
+                    letters: letters,
+                    unreadTotal: unreadTotal
+                )
             } else {
                 hiddenQueuesPlaceholder
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: TodayWidthPreferenceKey.self, value: proxy.size.width)
+            }
+        )
+        .onPreferenceChange(TodayWidthPreferenceKey.self) { width in
+            let wide = width >= 360 + Self.columnSpacing + Self.rightColumnWidth
+            if wide != hasWideLayout { hasWideLayout = wide }
+        }
         .onAppear {
             model.loadDayPlan()
         }
@@ -64,45 +94,39 @@ struct TodayView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var priorityCards: [WorkCard] { model.todayPriorityCards() }
-    private var openDecisions: [Decision] { model.todayOpenDecisions(in: .manage) }
-
     private var meetings: [DayPlanEntry] {
         model.todayMeetingEntries()
     }
 
-    private var unreadLetters: [DeskLetter] { model.todayUnreadLetters(limit: 3) }
-    private var unreadTotal: Int { model.todayUnreadLetters(limit: .max).count }
-
-    private var hasMainColumn: Bool {
-        (model.showProject && !priorityCards.isEmpty) || (model.showManage && !openDecisions.isEmpty)
-    }
-
-    private var hasRightColumn: Bool {
-        !meetings.isEmpty || !unreadLetters.isEmpty
-    }
-
-    @ViewBuilder
-    private var dashboard: some View {
-        if !hasMainColumn && !hasRightColumn {
-            DeskPlaceholder(title: "Пока пусто.")
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else if !hasRightColumn {
-            mainColumn
-        } else if !hasMainColumn {
-            rightColumn
-                .frame(maxWidth: Self.rightColumnWidth, alignment: .topLeading)
-        } else {
-            ViewThatFits(in: .horizontal) {
+    private func dashboard(
+        priority: [WorkCard],
+        decisions: [Decision],
+        meetings: [DayPlanEntry],
+        letters: [DeskLetter],
+        unreadTotal: Int
+    ) -> some View {
+        let hasMain = (model.showProject && !priority.isEmpty) || (model.showManage && !decisions.isEmpty)
+        let hasRight = !meetings.isEmpty || !letters.isEmpty
+        return Group {
+            if !hasMain && !hasRight {
+                DeskPlaceholder(title: "Пока пусто.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if !hasRight {
+                mainColumn(priority: priority, decisions: decisions)
+            } else if !hasMain {
+                rightColumn(meetings: meetings, letters: letters, unreadTotal: unreadTotal)
+                    .frame(width: Self.rightColumnWidth, alignment: .topLeading)
+            } else if hasWideLayout {
                 HStack(alignment: .top, spacing: Self.columnSpacing) {
-                    mainColumn
+                    mainColumn(priority: priority, decisions: decisions)
                         .frame(minWidth: 360, idealWidth: 420, maxWidth: .infinity, alignment: .topLeading)
-                    rightColumn
+                    rightColumn(meetings: meetings, letters: letters, unreadTotal: unreadTotal)
                         .frame(width: Self.rightColumnWidth, alignment: .topLeading)
                 }
+            } else {
                 VStack(alignment: .leading, spacing: Self.columnSpacing) {
-                    mainColumn
-                    rightColumn
+                    mainColumn(priority: priority, decisions: decisions)
+                    rightColumn(meetings: meetings, letters: letters, unreadTotal: unreadTotal)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             }
@@ -110,36 +134,53 @@ struct TodayView: View {
     }
 
     @ViewBuilder
-    private var mainColumn: some View {
+    private func mainColumn(priority: [WorkCard], decisions: [Decision]) -> some View {
         VStack(alignment: .leading, spacing: Self.columnSpacing) {
-            if model.showProject && !priorityCards.isEmpty {
-                priorityPanel
+            if model.showProject && !priority.isEmpty {
+                priorityPanel(priority)
             }
-            if model.showManage && !openDecisions.isEmpty {
-                decisionsPanel
+            if model.showManage && !decisions.isEmpty {
+                decisionsPanel(decisions)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     @ViewBuilder
-    private var rightColumn: some View {
+    private func rightColumn(meetings: [DayPlanEntry], letters: [DeskLetter], unreadTotal: Int) -> some View {
         VStack(alignment: .leading, spacing: Self.columnSpacing) {
             if !meetings.isEmpty {
-                meetingsPanel
+                meetingsPanel(meetings)
             }
-            if !unreadLetters.isEmpty {
-                mailPanel
+            if !letters.isEmpty {
+                mailPanel(letters, unreadTotal: unreadTotal)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    private var priorityPanel: some View {
-        let cards = priorityCards
-        return todayPanel(title: "Главное на сегодня", count: cards.count) {
+    private func priorityPanel(_ cards: [WorkCard]) -> some View {
+        let shown = showsAllPriority ? cards : Array(cards.prefix(Self.priorityLimit))
+        let hidden = cards.count - shown.count
+        return todayPanel(
+            title: "Главное на сегодня",
+            count: cards.count,
+            trailing: {
+                if hidden > 0 {
+                    Button {
+                        showsAllPriority = true
+                    } label: {
+                        Text(verbatim: String(format: deskLocalized("Ещё %d"), hidden))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("today-priority-more")
+                }
+            }
+        ) {
             VStack(spacing: 0) {
-                ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, card in
                     if index > 0 { Divider() }
                     priorityRow(card)
                 }
@@ -147,8 +188,7 @@ struct TodayView: View {
         }
     }
 
-    private var decisionsPanel: some View {
-        let all = openDecisions
+    private func decisionsPanel(_ all: [Decision]) -> some View {
         let shown = showsAllDecisions ? all : Array(all.prefix(2))
         let hidden = all.count - shown.count
         return todayPanel(
@@ -179,9 +219,8 @@ struct TodayView: View {
         }
     }
 
-    private var meetingsPanel: some View {
-        let items = meetings
-        return todayPanel(title: "Встречи", count: items.count) {
+    private func meetingsPanel(_ items: [DayPlanEntry]) -> some View {
+        todayPanel(title: "Встречи", count: items.count) {
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
                     if index > 0 { Divider() }
@@ -191,9 +230,8 @@ struct TodayView: View {
         }
     }
 
-    private var mailPanel: some View {
-        let letters = unreadLetters
-        return todayPanel(title: "Почта", count: unreadTotal) {
+    private func mailPanel(_ letters: [DeskLetter], unreadTotal: Int) -> some View {
+        todayPanel(title: "Почта", count: unreadTotal) {
             VStack(spacing: 0) {
                 ForEach(Array(letters.enumerated()), id: \.element.id) { index, letter in
                     if index > 0 { Divider() }

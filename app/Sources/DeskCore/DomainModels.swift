@@ -695,17 +695,19 @@ public struct ScreenSelection: Equatable, Sendable {
     public var kind: ScreenKind?
     public var ids: [String]
     public var anchorID: String?
+    private let idSet: Set<String>
 
     public init(kind: ScreenKind? = nil, ids: [String] = [], anchorID: String? = nil) {
         self.kind = kind
         self.ids = ids
         self.anchorID = anchorID
+        self.idSet = Set(ids)
     }
 
     public var isEmpty: Bool { ids.isEmpty }
 
     public func contains(_ id: String) -> Bool {
-        ids.contains(id)
+        idSet.contains(id)
     }
 }
 

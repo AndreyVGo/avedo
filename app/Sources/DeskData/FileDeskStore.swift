@@ -441,10 +441,35 @@ public final class FileDeskStore: DeskStoring, StoreDirectoryProviding {
 
     private func readCards() throws -> [WorkCard] {
         let files = try markdownFiles(in: tasksURL, label: "tasks")
+        // Чтение файлов параллельно, разбор и проверка — последовательно,
+        // чтобы порядок карточек и первая ошибка по имени файла были прежними.
+        var raw = [Data?](repeating: nil, count: files.count)
+        var failed = [Bool](repeating: false, count: files.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: files.count) { index in
+            do {
+                let data = try Data(contentsOf: files[index])
+                lock.lock()
+                raw[index] = data
+                lock.unlock()
+            } catch {
+                lock.lock()
+                failed[index] = true
+                lock.unlock()
+            }
+        }
         var ranked: [(order: Int, card: WorkCard)] = []
+        ranked.reserveCapacity(files.count)
         var seen: Set<String> = []
-        for url in files {
-            let text = try readText(url)
+        for (index, url) in files.enumerated() {
+            fileReads += 1
+            guard !failed[index], let data = raw[index] else {
+                throw DeskDataError("не прочитан \(url.lastPathComponent)")
+            }
+            writtenBytes[url.path] = data
+            guard let text = String(data: data, encoding: .utf8) else {
+                throw DeskDataError("не прочитан \(url.lastPathComponent)")
+            }
             let parsed = try DeskMarkdown.parse(text, file: url.lastPathComponent)
             let card = try card(from: parsed, file: url.lastPathComponent)
             let stem = url.deletingPathExtension().lastPathComponent

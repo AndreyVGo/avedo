@@ -156,6 +156,20 @@ public enum AnalyticsEngine {
         return issues
     }
 
+    /// Число строк без сборки строк таблицы и сортировки: нужно для подписи
+    /// отчёта в списке, где важна только мощность выборки.
+    public static func rowCount(
+        report: AnalyticsReport,
+        facts: AnalyticsFacts,
+        taskFields: [TaskFieldDefinition] = [],
+        calendar: Calendar = .current,
+        now: Date = Date()
+    ) -> Int {
+        guard let records = facts.records(for: report.source) else { return 0 }
+        let fields = AnalyticsCatalog.fieldMap(for: report.source, taskFields: taskFields)
+        return filter(records, by: report.filter, fields: fields, calendar: calendar, now: now).count
+    }
+
     /// Вычисление отчёта по фактам стола. Неизвестный источник даёт пустую
     /// таблицу с состоянием, а не падение.
     public static func evaluate(

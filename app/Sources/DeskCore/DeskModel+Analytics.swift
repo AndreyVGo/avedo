@@ -626,7 +626,13 @@ extension DeskModel {
            entry.day == day {
             return entry.rows
         }
-        let rows = analyticsTable(for: report, calendar: calendar, now: now).totalRows
+        let rows = AnalyticsEngine.rowCount(
+            report: report,
+            facts: analyticsFacts,
+            taskFields: taskFields,
+            calendar: calendar,
+            now: now
+        )
         analyticsRowCountBuilds += 1
         analyticsRowCountCache[report.id] = AnalyticsRowCountCacheEntry(
             version: version,

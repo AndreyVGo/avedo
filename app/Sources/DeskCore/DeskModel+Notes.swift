@@ -37,6 +37,16 @@ private final class NotesIndexWriter {
     }
 }
 
+private struct NotesCacheFile: Codable {
+    var folders: [DeskNoteFolder]
+    var notes: [DeskNoteSummary]
+    var loadedAt: Double
+}
+
+private enum NotesCachePolicy {
+    static let maxAge: TimeInterval = 7 * 24 * 3600
+}
+
 extension DeskModel {
     public var notesPicture: NotesPicture? {
         if case .connected(let picture) = notesLink { return picture }
@@ -59,6 +69,59 @@ extension DeskModel {
 
     private var notesIndexPersisting: Bool {
         notesStore != nil || notesIndexFileURL != nil
+    }
+
+    private var notesCacheURL: URL? {
+        if let notesCacheFileURL { return notesCacheFileURL }
+        guard let store, (store as? any StoreDirectoryProviding) != nil else { return nil }
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return base
+            .appendingPathComponent("Avedo", isDirectory: true)
+            .appendingPathComponent("notes-cache.json")
+    }
+
+    private func readNotesCache() -> NotesCacheFile? {
+        guard let url = notesCacheURL,
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(NotesCacheFile.self, from: data) else { return nil }
+        let age = Date().timeIntervalSince1970 - file.loadedAt
+        guard age >= 0, age <= NotesCachePolicy.maxAge else { return nil }
+        return file
+    }
+
+    private func writeNotesCache(_ picture: NotesPicture, at date: Date) {
+        guard let url = notesCacheURL,
+              let data = try? JSONEncoder().encode(NotesCacheFile(
+                  folders: picture.folders,
+                  notes: picture.notes,
+                  loadedAt: date.timeIntervalSince1970
+              )) else { return }
+        DeskCacheFile.write(data, to: url)
+    }
+
+    private func removeNotesCache() {
+        guard let url = notesCacheURL else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Единая точка присваивания списка заметок: сортировка и запись снимка.
+    private func setNotesPicture(
+        _ picture: NotesPicture,
+        loadedAt: Date? = nil,
+        persistCache: Bool = true
+    ) {
+        var sorted = picture
+        sorted.notes.sort { lhs, rhs in
+            if lhs.modified != rhs.modified { return lhs.modified > rhs.modified }
+            return lhs.id < rhs.id
+        }
+        notesLink = .connected(sorted)
+        if let loadedAt { notesLoadedAt = loadedAt }
+        if persistCache {
+            writeNotesCache(sorted, at: loadedAt ?? notesLoadedAt ?? Date())
+        }
     }
 
     func loadNotesIndexIfNeeded() {
@@ -139,24 +202,29 @@ extension DeskModel {
         notesLoadToken += 1
         let token = notesLoadToken
         notesLoading = true
+        if !force, case .notConnected = notesLink, let cached = readNotesCache() {
+            setNotesPicture(
+                NotesPicture(folders: cached.folders, notes: cached.notes, foldersLoaded: true),
+                loadedAt: Date(timeIntervalSince1970: cached.loadedAt),
+                persistCache: false
+            )
+            DeskPerf.mark("notes.cache.hydrated notes=\(cached.notes.count)")
+        }
+        DeskPerf.mark("notes.load.begin")
         notesStore.load { [weak self] picture in
             guard let self, self.notesLoadToken == token else { return }
             self.notesLoading = false
             guard self.place.section == .notes else { return }
+            DeskPerf.mark("notes.load.end notes=\(picture?.notes.count ?? -1)")
             if let picture {
-                var sorted = picture
-                sorted.notes.sort { lhs, rhs in
-                    if lhs.modified != rhs.modified { return lhs.modified > rhs.modified }
-                    return lhs.id < rhs.id
-                }
-                self.notesLink = .connected(sorted)
-                self.notesLoadedAt = Date()
+                self.setNotesPicture(picture, loadedAt: Date())
                 self.notesNoteNotice = nil
                 self.startNotesIndexing()
             } else {
                 self.notesLink = .notConnected
                 self.notesLoadedAt = nil
                 self.notesNoteNotice = "Не удалось прочитать заметки. Разрешите Avedo доступ к «Заметкам» в Автоматизации."
+                self.removeNotesCache()
             }
         }
     }
@@ -812,7 +880,7 @@ extension DeskModel {
     private func removeNoteFromState(_ id: String) {
         if case .connected(var picture) = notesLink {
             picture.notes.removeAll { $0.id == id }
-            notesLink = .connected(picture)
+            setNotesPicture(picture)
         }
         if notesIndexEntries.removeValue(forKey: id) != nil {
             saveNotesIndex()
@@ -837,7 +905,7 @@ extension DeskModel {
             if $0.name != $1.name { return $0.name < $1.name }
             return $0.id < $1.id
         }
-        notesLink = .connected(picture)
+        setNotesPicture(picture)
     }
 
     private func mergeNoteSummary(_ summary: DeskNoteSummary) {
@@ -851,7 +919,7 @@ extension DeskModel {
             if lhs.modified != rhs.modified { return lhs.modified > rhs.modified }
             return lhs.id < rhs.id
         }
-        notesLink = .connected(picture)
+        setNotesPicture(picture)
     }
 
     func recordNoteBody(_ note: DeskNoteBody, persist: Bool = true) {
@@ -1625,7 +1693,7 @@ extension DeskModel {
             if $0.name != $1.name { return $0.name < $1.name }
             return $0.id < $1.id
         }
-        notesLink = .connected(picture)
+        setNotesPicture(picture)
     }
 
     private func notes(

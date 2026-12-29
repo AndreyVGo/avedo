@@ -19,8 +19,10 @@ extension DeskModel {
         memory: (any MemoryStoring)? = nil,
         channel: (any ChannelStoring)? = nil
     ) -> DeskModel {
+        DeskPerf.mark("store.load.begin")
         do {
             let loaded = try store.load()
+            DeskPerf.mark("store.load.end cards=\(loaded.cards.count) people=\(loaded.people.count) contracts=\(loaded.contracts.count)")
             let model = DeskModel(snapshot: loaded, store: store, memory: memory, channel: channel)
             model.apply(arguments: arguments)
             return model

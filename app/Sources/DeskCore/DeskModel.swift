@@ -334,6 +334,8 @@ public final class DeskModel: ObservableObject {
     var knownMailboxID: String?
     public var mailSendDelay: TimeInterval = 3
     public var mailIndexFileURL: URL?
+    public var mailCacheFileURL: URL?
+    var mailHydratedFromCache = false
     var sendTask: Task<Void, Never>?
     var mailIndexTask: Task<Void, Never>?
     var mailIndexPauses = 0
@@ -545,6 +547,7 @@ public final class DeskModel: ObservableObject {
     }
     public var notesIndexFileURL: URL?
     public var notesFoldersFileURL: URL?
+    public var notesCacheFileURL: URL?
     var notesLoadToken = 0
     var notesReadToken = 0
     var notesIndexLoaded = false
@@ -767,6 +770,7 @@ public final class DeskModel: ObservableObject {
 
     public func show(section: Section) {
         guard isSectionVisible(section) else { return }
+        DeskPerf.mark("section.begin \(section.rawValue)")
         place.section = section
         resetScreenSelection()
         persistPlace()
