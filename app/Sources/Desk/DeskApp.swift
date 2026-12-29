@@ -27,6 +27,7 @@ final class DeskAppDelegate: NSObject, NSApplicationDelegate {
     weak var model: DeskModel?
     let spotlightRouter = SpotlightDeepLinkRouter()
     let spotlightIndexer = SpotlightIndexer(index: CoreSpotlightIndex())
+    let mcpController = AvedoMCPController()
 
     override init() {
         super.init()
@@ -67,6 +68,7 @@ final class DeskAppDelegate: NSObject, NSApplicationDelegate {
     /// установщик Sparkle: он ждёт завершения процесса, а выход до готовности
     /// обновления ничего не устанавливает и не перезапускает приложение.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        mcpController.stop()
         guard let model, model.mailIndexNeedsFlush else { return .terminateNow }
         if model.mailIndexRunning {
             model.stopMailIndexing()
@@ -166,6 +168,7 @@ struct DeskApp: App {
                     appDelegate.spotlightRouter.attach(model: model)
                     if !CommandLine.arguments.contains("--render-dir") {
                         appDelegate.spotlightIndexer.attach(model: model)
+                        appDelegate.mcpController.attach(model: model)
                     }
                     DeskRender.writeIfRequested()
                     updates.start()

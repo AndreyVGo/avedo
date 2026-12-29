@@ -121,6 +121,10 @@ public final class DeskModel: ObservableObject {
     @Published public var spotlightEnabled: Bool { didSet { persistPlace() } }
     @Published public internal(set) var spotlightIndexStatus: SpotlightIndexStatus = .off
     public func setSpotlightIndexStatus(_ status: SpotlightIndexStatus) { spotlightIndexStatus = status }
+    /// Тумблер локального MCP-сервера. Самим сокетом управляет `AvedoMCPController`.
+    @Published public var mcpEnabled: Bool { didSet { persistPlace() } }
+    @Published public internal(set) var mcpStatus: MCPServerStatus = .off
+    public func setMCPStatus(_ status: MCPServerStatus) { mcpStatus = status }
     @Published public var taskFields: [TaskFieldDefinition] {
         didSet {
             analyticsSourceTokens.taskFields &+= 1
@@ -597,6 +601,7 @@ public final class DeskModel: ObservableObject {
         self.showClosed = snapshot.settings.showClosed
         self.hiddenSections = snapshot.settings.hiddenSections
         self.spotlightEnabled = snapshot.settings.spotlightEnabled
+        self.mcpEnabled = snapshot.settings.mcpEnabled
         self.taskFields = snapshot.settings.taskFields
         self.legacyTreeMigrated = snapshot.settings.legacyTreeMigrated
         self.cards = snapshot.cards

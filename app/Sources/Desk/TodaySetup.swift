@@ -466,7 +466,43 @@ struct SetupView: View {
             remindersSettingsSection
             notesSettingsSection
             spotlightSettingsSection
+            mcpSettingsSection
             dataSettingsSection
+        }
+    }
+
+    // MARK: - MCP
+
+    /// Локальный MCP-сервер: тумблер, статус и готовый JSON для клиента.
+    /// На macOS 13–14 современный helper недоступен, поэтому блок выключен.
+    private var mcpSettingsSection: some View {
+        settingsSection("MCP") {
+            if #available(macOS 15.0, *) {
+                Toggle("MCP-сервер", isOn: $model.mcpEnabled)
+                    .toggleStyle(.switch)
+                    .accessibilityIdentifier("mcp-enabled")
+                Text(verbatim: model.mcpStatus.title)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("mcp-status")
+                Button("Скопировать конфигурацию") {
+                    let helper = MCPConfiguration.helperPath(bundleURL: Bundle.main.bundleURL)
+                    let json = MCPConfiguration.clientJSON(helperPath: helper)
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(json, forType: .string)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("mcp-copy-config")
+            } else {
+                Toggle("MCP-сервер", isOn: .constant(false))
+                    .toggleStyle(.switch)
+                    .disabled(true)
+                    .accessibilityIdentifier("mcp-enabled")
+                Text("Требуется macOS 15 или новее.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("mcp-status")
+            }
         }
     }
 

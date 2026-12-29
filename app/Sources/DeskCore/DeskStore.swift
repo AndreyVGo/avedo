@@ -90,6 +90,9 @@ public struct DeskSettings: Equatable, Sendable {
     /// Avedo показывает задачи, заметки и письма в системном Spotlight.
     /// По умолчанию выключено; при выключении домен удаляется.
     public var spotlightEnabled: Bool
+    /// Локальный MCP-сервер Avedo. По умолчанию выключен; сокет создаётся
+    /// только при включённом тумблере.
+    public var mcpEnabled: Bool
 
     public init(
         showManage: Bool,
@@ -107,7 +110,8 @@ public struct DeskSettings: Equatable, Sendable {
         hiddenSections: Set<Section> = [],
         taskFields: [TaskFieldDefinition] = [],
         legacyTreeMigrated: Bool = false,
-        spotlightEnabled: Bool = false
+        spotlightEnabled: Bool = false,
+        mcpEnabled: Bool = false
     ) {
         self.showManage = showManage
         self.showProject = showProject
@@ -125,6 +129,7 @@ public struct DeskSettings: Equatable, Sendable {
         self.taskFields = taskFields
         self.legacyTreeMigrated = legacyTreeMigrated
         self.spotlightEnabled = spotlightEnabled
+        self.mcpEnabled = mcpEnabled
     }
 }
 
