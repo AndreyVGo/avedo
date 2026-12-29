@@ -11,7 +11,7 @@ extension DeskSnapshot {
                 showManage: true,
                 showProject: true,
                 showClosed: false,
-                place: Place(section: .today, taskLayout: .board, cardID: "T-203"),
+                place: Place(section: .today, taskLayout: .matrix, cardID: "T-203"),
                 expanded: ["desk", "PRJ-80", "PRJ-877", "PRJ-876"],
                 mailAccountOrder: ["iCloud", "Example"],
                 mailMailboxOrder: [MailIdentity.mailbox(account: "iCloud", name: "INBOX")],

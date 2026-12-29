@@ -7,7 +7,6 @@ struct RootView: View {
     @ObservedObject var model: DeskModel
     @ObservedObject var updates: AvedoUpdater
     @Environment(\.openWindow) private var openWindow
-    @DeskState private var newTaskName = ""
     @DeskState private var sidebarCollapsed = false
     @DeskState private var drawerUserChoice: Bool?
     @DeskState private var showIntro = false
@@ -163,130 +162,6 @@ struct RootView: View {
         .accessibilityIdentifier("search-open")
     }
 
-    private var taskLayoutControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Picker("Вид задач", selection: layout) {
-                    ForEach(TaskLayout.allCases) { layout in
-                        Text(layout.title)
-                            .tag(layout)
-                            .accessibilityIdentifier("layout-\(layout.rawValue)")
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 280)
-                .accessibilityLabel("Вид задач")
-                Button {
-                    model.showClosed.toggle()
-                } label: {
-                    Label(model.showClosed ? "Скрыть закрытые" : "Показать закрытые", systemImage: model.showClosed ? "eye.slash" : "eye")
-                }
-                .buttonStyle(.bordered)
-                .help(model.showClosed ? "Скрыть колонку «Закрыты»" : "Показать колонку «Закрыты»")
-                .accessibilityIdentifier("toggle-closed")
-                if !showsInlineBulkBar {
-                    columnMenu
-                    quadrantMenu
-                }
-            }
-            if model.place.taskLayout == .tree {
-                treeControls
-            }
-        }
-    }
-
-    private var columnMenu: some View {
-        Menu("Колонка") {
-            if model.screenSelection.kind == .card, !model.screenSelection.isEmpty {
-                ForEach(WorkColumn.allCases) { column in
-                    Button(column.title) {
-                        model.moveSelection(to: column)
-                    }
-                }
-            } else {
-                Button("Нет выбранных задач") {}
-                    .disabled(true)
-            }
-        }
-        .fixedSize()
-        .accessibilityIdentifier("menu-column")
-        .help(hasCardSelection ? "Перенести выбранные задачи в колонку" : "Сначала выберите карточку на экране")
-    }
-
-    private var hasCardSelection: Bool {
-        model.screenSelection.kind == .card && !model.screenSelection.isEmpty
-    }
-
-    /// Строка набора видна только в «Задачах», поэтому только там верхние меню набора скрываются.
-    private var showsInlineBulkBar: Bool {
-        model.place.section == .tasks
-            && model.screenSelection.kind == .card
-            && model.screenSelection.ids.count > 1
-    }
-
-    private var quadrantMenu: some View {
-        Menu("Квадрант") {
-            if model.screenSelection.kind == .card, !model.screenSelection.isEmpty {
-                ForEach(model.quadrants) { quadrant in
-                    Button(quadrant.title) {
-                        model.setSelectionQuadrant(quadrant.id)
-                    }
-                }
-            } else {
-                Button("Нет выбранных задач") {}
-                    .disabled(true)
-            }
-        }
-        .fixedSize()
-        .accessibilityIdentifier("menu-quadrant")
-        .help(hasCardSelection ? "Перевести выбранные задачи в другой квадрант" : "Сначала выберите карточку на экране")
-    }
-
-    private var treeControls: some View {
-        HStack(spacing: 8) {
-            TextField("Название задачи", text: $newTaskName)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 180)
-                .accessibilityIdentifier("tree-new-name")
-            Button("Новая задача") {
-                if model.createTask(named: newTaskName) != nil {
-                    newTaskName = ""
-                }
-            }
-            .buttonStyle(.bordered)
-            .disabled(newTaskName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityIdentifier("tree-create")
-            if !showsInlineBulkBar {
-                Menu("Родитель") {
-                    if model.screenSelection.kind == .card, model.screenSelection.ids.count == 1 {
-                        Button("Корень") {
-                            model.moveSelection(toParent: nil)
-                        }
-                        ForEach(model.parentChoices()) { destination in
-                            Button(destination.title) {
-                                model.moveSelection(toParent: destination.id)
-                            }
-                        }
-                    } else {
-                        Button("Выберите одну задачу") {}
-                            .disabled(true)
-                    }
-                }
-                .fixedSize()
-                .accessibilityIdentifier("menu-parent")
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var layout: Binding<TaskLayout> {
-        Binding(
-            get: { model.place.taskLayout },
-            set: { model.show(layout: $0) }
-        )
-    }
-
     private var sectionBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             if model.place.section != .setup {
@@ -311,7 +186,14 @@ struct RootView: View {
                     Text(verbatim: DeskDateText.longDateTitle())
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("section-date")
-                } else if section != .analytics {
+                } else if section == .tasks {
+                    Text(verbatim: String(
+                        format: deskLocalized("%d открытых"),
+                        model.cards.filter { $0.column != .done }.count
+                    ))
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("section-count")
+                } else if section != .analytics && section != .setup {
                     Text(WindowCounts.phrase(count))
                         .foregroundStyle(.secondary)
                 }
@@ -346,13 +228,9 @@ struct RootView: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         case .tasks:
-            VStack(alignment: .leading, spacing: DeskSpacing.section) {
-                taskLayoutControls
-                    .padding(.horizontal, DeskSpacing.page)
-                TasksView(model: model)
-            }
-            .padding(.top, 4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            TasksView(model: model)
+                .padding(.top, 4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .triage:
             TriageView(model: model)
         case .analytics:

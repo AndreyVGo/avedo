@@ -58,15 +58,15 @@ public enum Section: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum TaskLayout: String, CaseIterable, Identifiable, Sendable {
+    case matrix
     case tree
     case board
-    case matrix
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .tree: deskLocalized("Дерево задач")
+        case .tree: deskLocalized("Дерево")
         case .board: deskLocalized("Доска")
         case .matrix: deskLocalized("Матрица")
         }

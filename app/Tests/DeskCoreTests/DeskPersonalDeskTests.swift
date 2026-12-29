@@ -33,7 +33,7 @@ struct DeskPersonalDeskTests {
     @Test func sectionTitlesAreUniversal() {
         #expect(Section.analytics.title == "Статистика")
         #expect(Section.setup.title == "Настройки")
-        #expect(TaskLayout.tree.title == "Дерево задач")
+        #expect(TaskLayout.tree.title == "Дерево")
         #expect(!Section.today.canHide)
         #expect(!Section.setup.canHide)
         #expect(Section.tasks.canHide)

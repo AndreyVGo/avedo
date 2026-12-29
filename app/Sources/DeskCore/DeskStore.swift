@@ -576,7 +576,7 @@ public struct DeskSnapshot: Equatable, Sendable {
             showManage: true,
             showProject: true,
             showClosed: false,
-            place: Place(section: .today, taskLayout: .board, cardID: nil),
+            place: Place(section: .today, taskLayout: .matrix, cardID: nil),
             expanded: []
         ),
         people: []
