@@ -68,8 +68,7 @@ struct TodayView: View {
     private var openDecisions: [Decision] { model.todayOpenDecisions(in: .manage) }
 
     private var meetings: [DayPlanEntry] {
-        let plan = model.dayPlan()
-        return plan.isToday ? plan.meetings : []
+        model.todayMeetingEntries()
     }
 
     private var unreadLetters: [DeskLetter] { model.todayUnreadLetters(limit: 3) }

@@ -380,6 +380,35 @@ struct CalendarTests {
         #expect(status.lastLoaded != nil)
     }
 
+    @Test func activationRecheckConnectsAfterPermissionIsGrantedWithoutPrompting() {
+        let model = model()
+        let gate = FakeCalendar()
+        gate.access = .denied
+        model.showCalendar(day: day())
+        model.use(gate)
+        model.show(section: .calendar)
+        #expect(model.calendarIssue == .denied)
+
+        gate.access = .full
+        gate.calendars = [DeskCalendar(id: "home", title: "Дом")]
+        gate.events = [event(title: "План", hour: 10)]
+        model.notifyCalendarAppBecameActive()
+        #expect(gate.requests.last?.access == false)
+        #expect(gate.requests.last?.force == false)
+        #expect(model.calendarStatus.connected)
+        #expect(model.calendarIssue == nil)
+    }
+
+    @Test func activationDoesNotReadCalendarInUnrelatedIdleSection() {
+        let model = model()
+        let gate = FakeCalendar()
+        gate.access = .full
+        model.use(gate)
+        model.show(section: .today)
+        model.notifyCalendarAppBecameActive()
+        #expect(gate.requests.isEmpty)
+    }
+
     @Test func recheckCalendarWorksOutsideTheCalendarSection() {
         let model = model()
         let gate = FakeCalendar()

@@ -9,6 +9,7 @@ final class EventKitCalendarStore: CalendarStoring {
     }
 
     private var eventStore: EKEventStore?
+    private var lastAuthorization: EKAuthorizationStatus?
     private var requesting = false
     private var accessWaiters: [@MainActor (Bool) -> Void] = []
     private var cache = CalendarDayCache(ttl: 60)
@@ -36,6 +37,13 @@ final class EventKitCalendarStore: CalendarStoring {
             return
         }
         let status = EKEventStore.authorizationStatus(for: .event)
+        if let lastAuthorization, lastAuthorization != status {
+            // Разрешение изменили в системных настройках или в диалоге: старый
+            // EKEventStore мог запомнить прежний статус, поэтому берём свежий.
+            resetStore()
+            invalidateCache()
+        }
+        lastAuthorization = status
         if Self.hasEventAccess(status) {
             loadFull(days: normalized, force: force, update: update)
             return
@@ -81,6 +89,13 @@ final class EventKitCalendarStore: CalendarStoring {
         let finish: @MainActor (Bool) -> Void = { [weak self] granted in
             guard let self else { return }
             self.requesting = false
+            if granted {
+                // Свежий экземпляр после выдачи доступа: старый создан до
+                // системного диалога и может не видеть новые права.
+                self.resetStore()
+                self.invalidateCache()
+                self.lastAuthorization = nil
+            }
             completion(granted)
             let waiters = self.accessWaiters
             self.accessWaiters = []
@@ -215,6 +230,16 @@ final class EventKitCalendarStore: CalendarStoring {
             }
         }
         return created
+    }
+
+    /// Забывает текущий EKEventStore и его наблюдателя, чтобы следующий
+    /// `store()` создал новый экземпляр с актуальным разрешением EventKit.
+    private func resetStore() {
+        if let changeObserver {
+            NotificationCenter.default.removeObserver(changeObserver)
+            self.changeObserver = nil
+        }
+        eventStore = nil
     }
 
     private enum ReadOutcome {

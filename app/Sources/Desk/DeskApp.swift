@@ -140,6 +140,7 @@ struct DeskApp: App {
             Task { @MainActor in
                 model?.notifyRemindersAppBecameActive()
                 model?.notifyContactsAppBecameActive()
+                model?.notifyCalendarAppBecameActive()
                 model?.notifyEmbeddingBackgroundActivation()
             }
         }

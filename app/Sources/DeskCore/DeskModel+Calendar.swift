@@ -175,6 +175,40 @@ extension DeskModel {
         recheckCalendar()
     }
 
+    /// Возврат в приложение: если календарь открыт, настройки видны или ранее
+    /// была ошибка доступа, перечитываем статус без нового системного запроса.
+    /// Если владелец уже выдал разрешение в системных настройках, календарь
+    /// подключается сам; если нет — причина обновляется без лишнего диалога.
+    public func notifyCalendarAppBecameActive() {
+        guard calendarStore != nil, !calendarChecking else { return }
+        let relevant = place.section == .calendar || place.section == .setup || calendarIssue != nil
+        guard relevant else { return }
+        let origin: CalendarLoadOrigin = place.section == .calendar ? .calendarSection : .status
+        startCalendarLoad(force: false, requestsAccess: false, origin: origin)
+    }
+
+    /// Встречи на сегодня из уже загруженного календаря (для сводки «Сегодня»):
+    /// не запускает новое чтение и не запрашивает доступ.
+    public func todayMeetingEntries(now: Date = Date(), calendar: Calendar = .current) -> [DayPlanEntry] {
+        let today = calendar.startOfDay(for: now)
+        let events: [DeskEvent]
+        if let day = calendarDays[today] {
+            events = day.events
+        } else if case .connected(let day) = calendarLink, calendar.isDate(day.day, inSameDayAs: today) {
+            events = day.events
+        } else {
+            events = []
+        }
+        return events.sorted { $0.starts < $1.starts }.map { event in
+            DayPlanEntry(
+                id: event.id,
+                kind: .meeting,
+                title: event.title.isEmpty ? deskLocalized("Встреча") : event.title,
+                detail: DeskDateText.dayPlanWhen(event)
+            )
+        }
+    }
+
     /// Сводка для настроек: подключение, календари, события дня, время последней загрузки.
     public var calendarStatus: CalendarStatus {
         var status = CalendarStatus(

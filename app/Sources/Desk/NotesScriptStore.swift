@@ -194,8 +194,15 @@ final class NotesScriptStore: NotesStoring {
         if consentGranted { return true }
         let target = NSAppleEventDescriptor(bundleIdentifier: "com.apple.Notes")
         let status = AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, ask)
-        let ok = status == noErr
+        let ok = Self.consentAllows(status)
         consentGranted = ok
         return ok
+    }
+
+    /// `procNotFound` значит лишь, что «Заметки» ещё не запущены: запуск
+    /// сделает сам AppleScript, и тогда macOS покажет обычный запрос
+    /// автоматизации. Это не отказ пользователя.
+    nonisolated static func consentAllows(_ status: OSStatus) -> Bool {
+        status == noErr || status == procNotFound
     }
 }
