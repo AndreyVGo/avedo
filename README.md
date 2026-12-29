@@ -4,11 +4,11 @@ English | [Русский](README.ru.md)
 
 A native macOS app that brings your work into one window: daily tasks and plans, projects with participants, companies and contacts, notes, mail, calendar, reminders, semantic search, customizable analytics (reports, charts, and dashboards), Finder artifacts, and a local MCP API for agents. The app is local: data lives in files on this Mac, with no proprietary cloud or external database.
 
-Current version — **0.6.0** (macOS 13 Ventura or later, Apple Silicon). See [CHANGELOG.md](CHANGELOG.md) for the history and [Releases](https://github.com/AndreyVGo/avedo/releases) for the ready-made installer.
+Current version — **0.6.1** (macOS 13 Ventura or later, Apple Silicon). See [CHANGELOG.md](CHANGELOG.md) for the history and [Releases](https://github.com/AndreyVGo/avedo/releases) for the ready-made installer.
 
 ## Features
 
-- **Today** — a daily overview: upcoming items, mail, and events on one screen.
+- **Today** — a daily overview: upcoming items, mail, and events on one screen; Avedo opens here on launch while mail is prefetched in the background, so the first screen appears immediately.
 - **Tasks** — matrix, tree, and board views in that order show the same list of task cards: the tree is built from each task's parent (`parent:`), subtasks are created in the tree, and deleting a task leaves its subtasks at the root. Cards show the project, assignee, description, links to mail, notes, and artifacts, and a quadrant badge; search works across all three views, closed tasks can be revealed from the filter menu, and change history with undo is supported.
 - **Triage** — new tasks arriving from the "Avedo" list in Reminders wait in a queue of open tasks with search and cards showing the project, assignee, links, status, and quadrant. The status circle closes or reopens a task; the `⋯` menu and context menu offer a Status submenu and "Leave unlinked", which keeps the task at the root without a parent and removes it from the queue. Closed tasks do not appear in the queue; an empty queue shows just a short message.
 - **Projects** — a hierarchy of projects (contracts), amendments, appendices, epics, and work items; projects and their nodes have an artifacts section. A project has participants with roles; a contact's company is added automatically, deletion can be undone, and the projects list shows a "Participants" column.
@@ -41,7 +41,7 @@ The window uses only system styling: SwiftUI and AppKit components, with the mac
 
 ### Ready-made image
 
-Download `Avedo-0.6.0-macOS-arm64.dmg` from Releases, open it, and drag `Avedo.app` onto the Applications shortcut.
+Download `Avedo-0.6.1-macOS-arm64.dmg` from Releases, open it, and drag `Avedo.app` onto the Applications shortcut.
 On first launch, because the signature is not a Developer ID, macOS will ask for confirmation: right-click `Avedo.app` in Applications → Open.
 Apple Silicon only (M1 and later), arm64.
 
@@ -115,7 +115,7 @@ A release is built by one script:
 AVEDO_SIGN_IDENTITY="Avedo Local Signer" AVEDO_RELEASE=1 app/scripts/release-avedo.sh
 ```
 
-The script builds the bundle with a permanent signature and places `Avedo-0.6.0-macOS-arm64.zip` (`ditto -c -k --sequesterRsrc --keepParent`), `Avedo-0.6.0-macOS-arm64.dmg`, `SHA256SUMS`, and an EdDSA-signed `appcast.xml` in `../avedo-release`. Release notes come from `app/Support/ReleaseNotes/<version>.md` with `### English` and `### Русский` sections. The ZIP, DMG, and `appcast.xml` are uploaded to a GitHub Release tagged `v0.6.0` (the feed looks for `appcast.xml` in the latest release).
+The script builds the bundle with a permanent signature and places `Avedo-0.6.1-macOS-arm64.zip` (`ditto -c -k --sequesterRsrc --keepParent`), `Avedo-0.6.1-macOS-arm64.dmg`, `SHA256SUMS`, and an EdDSA-signed `appcast.xml` in `../avedo-release`. Release notes come from `app/Support/ReleaseNotes/<version>.md` with `### English` and `### Русский` sections. The ZIP, DMG, and `appcast.xml` are uploaded to a GitHub Release tagged `v0.6.1` (the feed looks for `appcast.xml` in the latest release).
 
 Release variables: `AVEDO_SPARKLE_KEY_FILE` — the EdDSA key file, `AVEDO_RELEASE_NOTES` — the notes file, `AVEDO_RELEASE_DIR` — the release directory, `AVEDO_SIGN_KEYCHAIN` — the certificate keychain, `AVEDO_ARCH` — the architecture in file names.
 
