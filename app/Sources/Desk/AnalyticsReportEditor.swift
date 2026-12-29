@@ -21,8 +21,8 @@ struct AnalyticsReportEditor: View {
         model.analyticsFieldMap(for: draft.source)
     }
 
-    private var rowCount: Int {
-        model.analyticsTable(for: draft.report(fields: fieldMap)).totalRows
+    private var previewTable: AnalyticsTable {
+        model.analyticsTable(for: draft.report(fields: fieldMap))
     }
 
     private var trimmedTitle: String {
@@ -61,14 +61,16 @@ struct AnalyticsReportEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let table = previewTable
+        return VStack(alignment: .leading, spacing: 0) {
             TextField("Название", text: $draft.title)
                 .textFieldStyle(.roundedBorder)
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
                 .padding(.bottom, 12)
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
+                    previewBlock(table)
                     dataBlock
                     conditionsBlock
                     columnsBlock
@@ -79,7 +81,7 @@ struct AnalyticsReportEditor: View {
             }
             Divider()
             HStack(spacing: 8) {
-                Text(String(format: deskLocalized("Строк: %d"), rowCount))
+                Text(String(format: deskLocalized("Строк: %d"), table.totalRows))
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("analytics-editor-rows")
@@ -97,12 +99,32 @@ struct AnalyticsReportEditor: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .frame(width: 520, height: 600)
+        .frame(width: 540, height: 640)
         .accessibilityIdentifier("analytics-editor")
         .onChange(of: draft) { _ in schedule() }
         .onDisappear {
             _ = flush()
             autosave.clearUndo()
+        }
+    }
+
+    // MARK: - Превью
+
+    private func previewBlock(_ table: AnalyticsTable) -> some View {
+        PanelBox(title: "Превью") {
+            if let empty = AnalyticsTableState.emptyTitle(for: table) {
+                Text(LocalizedStringKey(empty))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 80)
+            } else {
+                AnalyticsDataTableView(
+                    table: table,
+                    compact: true,
+                    maxHeight: 150,
+                    identifier: "analytics-editor-preview"
+                )
+            }
         }
     }
 
@@ -338,70 +360,95 @@ struct AnalyticsReportEditor: View {
 
     private var columnsBlock: some View {
         PanelBox(title: "Колонки", count: draft.columns.isEmpty ? nil : draft.columns.count) {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(fields) { field in
-                    columnRow(field)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(draft.columns.enumerated()), id: \.offset) { index, fieldID in
+                    columnRow(fieldID, index: index)
                 }
-                ForEach(unknownColumns, id: \.self) { fieldID in
-                    HStack(spacing: 6) {
-                        Text("Нет поля.")
-                        Text(fieldID)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Button {
-                            draft.columns.removeAll { $0 == fieldID }
-                        } label: {
-                            Image(systemName: "minus.circle")
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Удалить")
-                    }
+                if !availableColumns.isEmpty {
+                    addColumnPicker
                 }
             }
         }
     }
 
-    private var unknownColumns: [String] {
-        draft.columns.filter { fieldMap[$0] == nil }
+    private var availableColumns: [AnalyticsFieldDescriptor] {
+        fields.filter { !draft.columns.contains($0.id) }
     }
 
-    private func columnRow(_ field: AnalyticsFieldDescriptor) -> some View {
-        let selected = draft.columns.contains(field.id)
+    private var addColumnPicker: some View {
+        Picker("Колонка", selection: addColumnBinding) {
+            Text(LocalizedStringKey("＋ Колонка")).tag("")
+            ForEach(availableColumns) { field in
+                Text(field.title).tag(field.id)
+            }
+        }
+        .labelsHidden()
+        .accessibilityLabel("Колонка")
+        .accessibilityIdentifier("analytics-editor-add-column")
+    }
+
+    private var addColumnBinding: Binding<String> {
+        Binding(
+            get: { "" },
+            set: { fieldID in
+                guard !fieldID.isEmpty, !draft.columns.contains(fieldID) else { return }
+                draft.columns.append(fieldID)
+            }
+        )
+    }
+
+    private func columnRow(_ fieldID: String, index: Int) -> some View {
+        let descriptor = fieldMap[fieldID]
         return HStack(spacing: 6) {
-            Toggle(field.title, isOn: Binding(
-                get: { draft.columns.contains(field.id) },
-                set: { on in
-                    if on {
-                        if !draft.columns.contains(field.id) { draft.columns.append(field.id) }
-                    } else {
-                        draft.columns.removeAll { $0 == field.id }
-                    }
-                }
-            ))
-            .toggleStyle(.checkbox)
-            Spacer(minLength: 4)
-            if selected {
-                Button {
-                    moveColumn(field.id, by: -1)
-                } label: {
-                    Image(systemName: "arrow.up")
-                }
-                .buttonStyle(.borderless)
-                .disabled(draft.columns.first == field.id)
-                .accessibilityLabel("Выше")
-                Button {
-                    moveColumn(field.id, by: 1)
-                } label: {
-                    Image(systemName: "arrow.down")
-                }
-                .buttonStyle(.borderless)
-                .disabled(draft.columns.last == field.id)
-                .accessibilityLabel("Ниже")
+            if let descriptor {
+                Text(descriptor.title)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else {
+                Text("Нет поля.")
+                    .foregroundStyle(.secondary)
+                Text(fieldID)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
+            Spacer(minLength: 4)
+            Button {
+                moveColumn(fieldID, by: -1)
+            } label: {
+                Image(systemName: "arrow.up")
+                    .frame(width: 18, height: 18)
+            }
+            .buttonStyle(.borderless)
+            .disabled(index == 0)
+            .help("Выше")
+            .accessibilityLabel("Выше")
+            .accessibilityIdentifier("analytics-editor-column-up-\(fieldID)")
+            Button {
+                moveColumn(fieldID, by: 1)
+            } label: {
+                Image(systemName: "arrow.down")
+                    .frame(width: 18, height: 18)
+            }
+            .buttonStyle(.borderless)
+            .disabled(index == draft.columns.count - 1)
+            .help("Ниже")
+            .accessibilityLabel("Ниже")
+            .accessibilityIdentifier("analytics-editor-column-down-\(fieldID)")
+            Button {
+                draft.columns.removeAll { $0 == fieldID }
+            } label: {
+                Image(systemName: "minus.circle")
+                    .frame(width: 18, height: 18)
+            }
+            .buttonStyle(.borderless)
+            .help("Убрать")
+            .accessibilityLabel("Убрать")
+            .accessibilityIdentifier("analytics-editor-column-remove-\(fieldID)")
         }
-        .accessibilityIdentifier("analytics-editor-column-\(field.id)")
+        .frame(minHeight: 26)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("analytics-editor-column-\(fieldID)")
     }
 
     private func moveColumn(_ id: String, by offset: Int) {

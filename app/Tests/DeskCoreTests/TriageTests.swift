@@ -51,6 +51,23 @@ struct TriageTests {
         #expect(model.triageMakeSubtask("missing", of: "P-1") == false)
     }
 
+    @Test func closedTaskIsNotInTriageQueue() throws {
+        let closed = WorkCard(id: "T-1", title: "Закрытая из напоминаний", column: .done, quadrant: 4, needsTriage: true)
+        let open = WorkCard(id: "T-2", title: "Открытая из напоминаний", column: .new, quadrant: 4, needsTriage: true)
+        let (model, _) = makeModel(cards: [closed, open])
+        #expect(model.triageCards().map(\.id) == ["T-2"])
+        #expect(model.triageCount == 1)
+    }
+
+    @Test func leaveUnlinkedClearsMarkWithoutParent() throws {
+        let triaged = WorkCard(id: "T-1", title: "Из напоминаний", column: .new, quadrant: 4, needsTriage: true)
+        let (model, _) = makeModel(cards: [triaged])
+        #expect(model.triageMoveToRoot("T-1"))
+        #expect(model.card("T-1")?.parentID == nil)
+        #expect(model.card("T-1")?.needsTriage == false)
+        #expect(model.triageCount == 0)
+    }
+
     @Test func moveToRootClearsMarkAndRemovesFromList() throws {
         let parent = WorkCard(id: "P-1", title: "Родитель", column: .work, quadrant: 2)
         let triaged = WorkCard(

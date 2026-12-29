@@ -273,7 +273,7 @@ private struct BoardColumn: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
                 Circle()
-                    .fill(taskColumnColor(column))
+                    .fill(TaskStyle.columnColor(column))
                     .frame(width: 7, height: 7)
                 Text(verbatim: column.title)
                     .font(.system(size: 12, weight: .semibold))
@@ -426,25 +426,25 @@ struct CardFace: View {
             }
             HStack(spacing: 6) {
                 if let branch = card.branches.first {
-                    metaChip(icon: "folder", text: branch.name)
+                    TaskMetaChip(icon: "folder", text: branch.name)
                 }
                 if let who = card.who?.trimmingCharacters(in: .whitespacesAndNewlines), !who.isEmpty {
-                    whoBadge(who)
+                    TaskWhoBadge(name: who)
                 }
                 if !card.letters.isEmpty {
-                    countIcon("envelope", card.letters.count)
+                    TaskCountIcon(symbol: "envelope", count: card.letters.count)
                 }
                 if !card.notes.isEmpty {
-                    countIcon("note.text", card.notes.count)
+                    TaskCountIcon(symbol: "note.text", count: card.notes.count)
                 }
                 if !card.artifacts.isEmpty {
-                    countIcon("paperclip", card.artifacts.count)
+                    TaskCountIcon(symbol: "paperclip", count: card.artifacts.count)
                 }
                 if card.comments > 0 {
-                    countIcon("bubble.left", card.comments)
+                    TaskCountIcon(symbol: "bubble.left", count: card.comments)
                 }
                 Spacer(minLength: 4)
-                quadrantBadge
+                TaskQuadrantBadge(quadrant: card.quadrant)
             }
             .padding(.leading, 23)
         }
@@ -462,56 +462,6 @@ struct CardFace: View {
                 )
         )
         .shadow(color: Color.black.opacity(0.04), radius: 1, x: 0, y: 1)
-    }
-
-    private var quadrantBadge: some View {
-        let pair = quadrantColors(card.quadrant)
-        return Text("Q\(card.quadrant)")
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(pair.foreground)
-            .padding(.horizontal, 5)
-            .frame(height: 18)
-            .background(pair.background, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-    }
-
-    private func metaChip(icon: String, text: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 10))
-            Text(verbatim: text)
-                .lineLimit(1)
-        }
-        .foregroundStyle(.secondary)
-        .font(.system(size: 10.5))
-        .padding(.horizontal, 6)
-        .frame(height: 19)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .frame(maxWidth: 135, alignment: .leading)
-    }
-
-    private func countIcon(_ symbol: String, _ count: Int) -> some View {
-        HStack(spacing: 2) {
-            Image(systemName: symbol)
-                .font(.system(size: 10))
-            Text("\(count)")
-                .font(.system(size: 10.5))
-        }
-        .foregroundStyle(.tertiary)
-    }
-
-    private func whoBadge(_ who: String) -> some View {
-        Text(verbatim: initials(who))
-            .font(.system(size: 9.5, weight: .bold))
-            .foregroundStyle(Color.accentColor)
-            .frame(width: 17, height: 17)
-            .background(Color.accentColor.opacity(0.13), in: Circle())
-            .help(who)
-    }
-
-    private func initials(_ text: String) -> String {
-        let parts = text.split(whereSeparator: { $0 == " " || $0 == "." }).filter { !$0.isEmpty }
-        let letters = parts.prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
-        return letters.isEmpty ? String(text.prefix(1)).uppercased() : letters
     }
 }
 
@@ -849,16 +799,16 @@ private struct TreeLine: View {
                     .lineLimit(1)
                     .help(row.card.title)
                 if !row.card.letters.isEmpty {
-                    countIcon("envelope", row.card.letters.count)
+                    TaskCountIcon(symbol: "envelope", count: row.card.letters.count)
                 }
                 if !row.card.notes.isEmpty {
-                    countIcon("note.text", row.card.notes.count)
+                    TaskCountIcon(symbol: "note.text", count: row.card.notes.count)
                 }
                 if !row.card.artifacts.isEmpty {
-                    countIcon("paperclip", row.card.artifacts.count)
+                    TaskCountIcon(symbol: "paperclip", count: row.card.artifacts.count)
                 }
                 if row.card.comments > 0 {
-                    countIcon("bubble.left", row.card.comments)
+                    TaskCountIcon(symbol: "bubble.left", count: row.card.comments)
                 }
             }
             .padding(.leading, CGFloat(row.depth) * 21)
@@ -878,7 +828,7 @@ private struct TreeLine: View {
 
             HStack(spacing: 5) {
                 Circle()
-                    .fill(taskColumnColor(row.card.column))
+                    .fill(TaskStyle.columnColor(row.card.column))
                     .frame(width: 6, height: 6)
                 Text(verbatim: row.card.column.title)
                     .font(.system(size: 11.5))
@@ -914,39 +864,6 @@ private struct TreeLine: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tree-\(row.id)")
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func countIcon(_ symbol: String, _ count: Int) -> some View {
-        HStack(spacing: 2) {
-            Image(systemName: symbol)
-                .font(.system(size: 10))
-            Text("\(count)")
-                .font(.system(size: 10.5))
-        }
-        .foregroundStyle(.tertiary)
-    }
-}
-
-private func taskColumnColor(_ column: WorkColumn) -> Color {
-    switch column {
-    case .new: Color(nsColor: .secondaryLabelColor)
-    case .back: Color(nsColor: .systemOrange)
-    case .work: Color(nsColor: .systemGreen)
-    case .wait: Color(nsColor: .systemBlue)
-    case .done: Color(nsColor: .tertiaryLabelColor)
-    }
-}
-
-private func quadrantColors(_ quadrant: Int) -> (foreground: Color, background: Color) {
-    switch quadrant {
-    case 1:
-        (Color(nsColor: .systemOrange), Color(nsColor: .systemOrange).opacity(0.12))
-    case 2:
-        (Color(nsColor: .systemPurple), Color(nsColor: .systemPurple).opacity(0.12))
-    case 3:
-        (Color(nsColor: .systemTeal), Color(nsColor: .systemTeal).opacity(0.11))
-    default:
-        (Color(nsColor: .secondaryLabelColor), Color.primary.opacity(0.05))
     }
 }
 

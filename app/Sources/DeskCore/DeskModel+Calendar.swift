@@ -21,6 +21,35 @@ public enum DeskDateText {
         if event.allDay { return "весь день" }
         return "\(event.starts.formatted(time))–\(event.ends.formatted(time))"
     }
+
+    /// Заголовок выбранного дня: «29 декабря 2026» (без «г.» в русской локали).
+    public static func calendarDayTitle(_ date: Date, locale: Locale = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        if locale.identifier.lowercased().hasPrefix("ru") {
+            formatter.dateFormat = "d MMMM yyyy"
+        } else {
+            formatter.setLocalizedDateFormatFromTemplate("dMMMMy")
+        }
+        return formatter.string(from: date)
+    }
+
+    /// День недели выбранного дня: «вторник».
+    public static func calendarWeekday(_ date: Date, locale: Locale = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.dateFormat = "EEEE"
+        return formatter.string(from: date)
+    }
+
+    /// Короткое имя дня недели для недельной полосы: «вт» / «Tue».
+    public static func calendarShortWeekday(_ date: Date, locale: Locale = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.dateFormat = "EE"
+        let text = formatter.string(from: date)
+        return locale.identifier.lowercased().hasPrefix("ru") ? text.lowercased() : text
+    }
 }
 
 extension DeskModel {
@@ -246,9 +275,11 @@ extension DeskModel {
         }
         calendarToken += 1
         let token = calendarToken
-        let day = Calendar.current.startOfDay(for: calendarDay)
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: calendarDay)
+        let days = CalendarWeek.days(containing: day, calendar: calendar)
         calendarChecking = true
-        calendarStore.load(days: [day], requestsAccess: requestsAccess, force: force) { [weak self] result in
+        calendarStore.load(days: days, requestsAccess: requestsAccess, force: force) { [weak self] result in
             guard let self, self.calendarToken == token else { return }
             self.calendarChecking = false
             if case .calendarSection = origin, self.place.section != .calendar { return }

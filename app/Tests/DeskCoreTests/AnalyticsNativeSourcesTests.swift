@@ -440,9 +440,10 @@ struct AnalyticsNativeSourcesTests {
         model.place.section = .calendar
         model.showCalendar(day: start)
 
-        // День прочитал сам раздел «Календарь».
+        // Неделю прочитал сам раздел «Календарь».
         #expect(fake.loads == 1)
-        #expect(model.calendarDays.count == 1)
+        #expect(model.calendarDays.count == 7)
+        #expect(model.calendarDays.keys.contains { Calendar.current.isDate($0, inSameDayAs: start) })
 
         // Статистика берёт уже прочитанный день и не добавляет чтений.
         #expect(model.analyticsFacts.calendarEvents.count == 1)

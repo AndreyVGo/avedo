@@ -6,10 +6,19 @@ struct CompaniesView: View {
     @DeskState private var filter: CompanyKind?
     @DeskState private var editor: CompanyEditor?
     @DeskState private var page: Company?
+    @DeskState private var query = ""
     @DeskState private var visibleLimit = DeskPaging.listPageSize
 
+    private enum Columns {
+        static let kind: CGFloat = 104
+        static let contacts: CGFloat = 208
+        static let people: CGFloat = 56
+        static let projects: CGFloat = 64
+        static let menu: CGFloat = 24
+    }
+
     var body: some View {
-        let page = model.companyPage(kind: filter, offset: 0, limit: visibleLimit)
+        let page = model.companyPage(query: query, kind: filter, offset: 0, limit: visibleLimit)
         let counts = model.companyCounts()
         return DirectoryScaffold(
             items: page.items,
@@ -29,6 +38,9 @@ struct CompaniesView: View {
         .onChange(of: filter) { _ in
             visibleLimit = DeskPaging.listPageSize
         }
+        .onChange(of: query) { _ in
+            visibleLimit = DeskPaging.listPageSize
+        }
         .sheet(item: $editor) { draft in
             CompanyForm(model: model, company: draft.company)
         }
@@ -45,70 +57,114 @@ struct CompaniesView: View {
         page = company
     }
 
-    private var controls: some View {
-        HStack(spacing: 12) {
-            Picker("Тип", selection: $filter) {
-                Text("Все").tag(CompanyKind?.none)
-                ForEach(CompanyKind.allCases) { kind in
-                    Text(kind.pluralTitle).tag(Optional(kind))
-                }
+    private var searchField: some View {
+        DirectorySearchField(
+            text: $query,
+            prompt: "Поиск компании, контакта, проекта",
+            identifier: "companies-search",
+            accessibilityLabel: "Поиск компаний"
+        )
+    }
+
+    private var kindFilter: some View {
+        Picker("Тип", selection: $filter) {
+            Text(verbatim: "\(deskLocalized("Все")) \(model.companies.count)")
+                .tag(CompanyKind?.none)
+            ForEach(CompanyKind.allCases) { kind in
+                Text(verbatim: "\(kind.pluralTitle) \(kindCount(kind))")
+                    .tag(Optional(kind))
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 420)
-            .accessibilityLabel("Тип компании")
-            .accessibilityIdentifier("companies-filter")
-            Spacer(minLength: 8)
-            Button("+ Компания") {
-                editor = CompanyEditor(company: nil)
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("company-add")
         }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: 460)
+        .accessibilityLabel("Тип компании")
+        .accessibilityIdentifier("companies-filter")
+    }
+
+    private var addButton: some View {
+        Button("+ Компания") {
+            editor = CompanyEditor(company: nil)
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("company-add")
+    }
+
+    private var controls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                searchField
+                kindFilter
+                Spacer(minLength: 8)
+                addButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    searchField
+                    Spacer(minLength: 8)
+                    addButton
+                }
+                kindFilter
+            }
+        }
+    }
+
+    private func kindCount(_ kind: CompanyKind) -> Int {
+        model.companies.filter { $0.kind == kind }.count
     }
 
     private var headerRow: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 12) {
-                Color.clear.frame(width: 28, height: 1)
-                DirectoryHeaderCell("Компания")
-            }
-            DirectoryHeaderCell("Контакты", width: 170)
-            DirectoryHeaderCell("Контактов", width: 60, alignment: .trailing)
-            DirectoryHeaderCell("Проектов", width: 60, alignment: .trailing)
-            DirectoryHeaderCell("", width: 24, alignment: .center)
+            DirectoryHeaderCell("Компания")
+            DirectoryHeaderCell("Тип", width: Columns.kind)
+            DirectoryHeaderCell("Контакты", width: Columns.contacts)
+            DirectoryHeaderCell("Люди", width: Columns.people, alignment: .trailing)
+            DirectoryHeaderCell("Проекты", width: Columns.projects, alignment: .trailing)
+            DirectoryHeaderCell("", width: Columns.menu, alignment: .center)
         }
         .font(.caption)
         .foregroundStyle(.secondary)
     }
 
+    @ViewBuilder
     private var emptyState: some View {
-        DirectoryEmptyState(
-            title: filter == nil ? "Компаний пока нет" : "Здесь пусто",
-            systemImage: "building.2",
-            description: filter == nil
-                ? "Нажмите «+ Компания», чтобы добавить."
-                : "Нет компаний этого типа."
-        )
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            DeskPlaceholder(
+                title: "Ничего не найдено",
+                systemImage: "magnifyingglass",
+                actionTitle: "Очистить поиск",
+                action: { query = "" }
+            )
+        } else if filter != nil {
+            DeskPlaceholder(
+                title: "Здесь пусто",
+                systemImage: "building.2",
+                actionTitle: "Показать все компании",
+                action: { filter = nil }
+            )
+        } else {
+            DeskPlaceholder(title: "Компаний пока нет", systemImage: "building.2")
+        }
     }
 
     private func row(_ company: Company, peopleCount: Int, contractCount: Int) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            DeskAvatar(imageName: company.avatar, name: company.name, isCompany: true, size: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(company.name)
-                    .lineLimit(1)
-                HStack(spacing: 6) {
-                    Text(company.kind.title)
+            HStack(spacing: 8) {
+                DeskAvatar(imageName: company.avatar, name: company.name, isCompany: true, size: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(company.name)
+                        .lineLimit(1)
                     if let note = company.note, !note.isEmpty {
-                        Text("· \(note)")
+                        Text(note)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            DirectoryTag(title: company.kind.title)
+                .frame(width: Columns.kind, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 if let email = company.email {
                     Text(email)
@@ -119,21 +175,19 @@ struct CompaniesView: View {
                     Text(phone)
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 if company.email == nil && company.phone == nil {
                     Text("—")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
                 }
             }
-            .frame(width: 170, alignment: .leading)
-            Text("\(peopleCount)")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 60, alignment: .trailing)
-            Text("\(contractCount)")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 64, alignment: .trailing)
+            .frame(width: Columns.contacts, alignment: .leading)
+            DirectoryCountText(count: peopleCount)
+                .frame(width: Columns.people, alignment: .trailing)
+            DirectoryCountText(count: contractCount)
+                .frame(width: Columns.projects, alignment: .trailing)
+                .help(projectsHelp(company))
             EllipsisMenu(label: "Действия с \(company.name)", identifier: "company-menu-\(company.id)") {
                 Button("Карточка компании") {
                     page = company
@@ -146,13 +200,20 @@ struct CompaniesView: View {
                     model.deleteCompany(company.id)
                 }
             }
+            .frame(width: Columns.menu, alignment: .center)
         }
-        .padding(.vertical, 6)
+        .font(.callout)
+        .padding(.vertical, 8)
         .contentShape(Rectangle())
         .onTapGesture { page = company }
         .help("Открыть карточку компании")
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("company-\(company.id)")
+    }
+
+    private func projectsHelp(_ company: Company) -> String {
+        let titles = model.contracts(ofCompany: company.id).map(\.title)
+        return titles.isEmpty ? deskLocalized("Проектов нет") : titles.joined(separator: ", ")
     }
 }
 
@@ -412,16 +473,19 @@ private struct CompanyPage: View {
         let contracts = model.contracts(ofCompany: company.id)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
-                DeskAvatar(imageName: avatarName, name: company.name, isCompany: true, size: 44)
-                Text(company.name)
-                    .font(.title2.bold())
-                Text(company.kind.title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.quaternary, in: Capsule())
-                Spacer(minLength: 8)
+                DeskAvatar(imageName: avatarName, name: name, isCompany: true, size: 44)
+                DirectoryTitleField(
+                    text: $name,
+                    placeholder: "Название компании",
+                    identifier: "company-page-title"
+                )
+                DeskAutosaveFeedback(
+                    state: autosave.state,
+                    canUndo: autosave.canUndo,
+                    identifier: "company-page",
+                    onUndo: { undo() }
+                )
+                DirectoryTag(title: kind.title)
                 Button(avatarName == nil ? "Логотип…" : "Заменить логотип…") {
                     uploadAvatar()
                 }
@@ -434,12 +498,6 @@ private struct CompanyPage: View {
                     }
                     .buttonStyle(.bordered)
                 }
-                DeskAutosaveFeedback(
-                    state: autosave.state,
-                    canUndo: autosave.canUndo,
-                    identifier: "company-page",
-                    onUndo: { undo() }
-                )
                 Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("company-page-close")
@@ -462,7 +520,7 @@ private struct CompanyPage: View {
             .formStyle(.grouped)
             .frame(minHeight: 240)
             Divider()
-            VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
                 PanelBox(title: "Люди компании", count: people.count) {
                     if people.isEmpty {
                         Text("Людей компании пока нет.")
@@ -489,6 +547,7 @@ private struct CompanyPage: View {
                         .padding(.vertical, 2)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
                 PanelBox(title: "Проекты", count: contracts.count) {
                     if contracts.isEmpty {
                         Text("Проектов с этой компанией пока нет.")
@@ -510,10 +569,11 @@ private struct CompanyPage: View {
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
         .padding(16)
-        .frame(minWidth: 560, minHeight: 560, alignment: .topLeading)
+        .frame(minWidth: 760, minHeight: 600, alignment: .topLeading)
         .accessibilityIdentifier("company-page-\(company.id)")
         .onChange(of: draftKey) { _ in schedule() }
         .onDisappear {

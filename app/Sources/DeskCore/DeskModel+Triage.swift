@@ -3,10 +3,10 @@ import Foundation
 extension DeskModel {
     // MARK: - Раздел «Разобрать»
 
-    /// Задачи с пометкой «Разобрать» в порядке карточек. Закрытая задача
-    /// с пометкой тоже видна: иначе её было бы не разобрать.
+    /// Открытые задачи с пометкой «Разобрать» в порядке карточек.
+    /// Закрытые задачи разбирать не нужно — они остаются закрытыми и не занимают очередь.
     public func triageCards() -> [WorkCard] {
-        cards.filter(\.needsTriage)
+        cards.filter { $0.needsTriage && $0.column != .done }
     }
 
     public var triageCount: Int {

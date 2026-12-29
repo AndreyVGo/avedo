@@ -5,16 +5,23 @@ import SwiftUI
 struct AnalyticsChartCard: View {
     @ObservedObject var model: DeskModel
     var chart: AnalyticsChart
+    var large: Bool = false
     var onEdit: () -> Void
     var onDelete: () -> Void
 
     var body: some View {
         let result = model.analyticsChartResult(for: chart)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Text(chart.title.isEmpty ? chart.kind.title : chart.title)
-                    .font(.callout.weight(.semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
+                if !chart.title.isEmpty {
+                    Text(chart.kind.title)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 4)
                 EllipsisMenu(
                     label: "Действия с диаграммой",
@@ -26,11 +33,14 @@ struct AnalyticsChartCard: View {
                 }
             }
             AnalyticsChartContentView(result: result)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(
+                    maxWidth: .infinity,
+                    minHeight: large ? 140 : 104,
+                    alignment: .topLeading
+                )
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .frame(maxWidth: .infinity, minHeight: large ? 196 : 140, alignment: .topLeading)
+        .analyticsCard()
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("analytics-chart-\(chart.id)")

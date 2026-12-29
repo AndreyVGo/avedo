@@ -54,6 +54,26 @@ public struct CalendarDay: Equatable, Sendable {
     }
 }
 
+/// Недельная полоса раздела «Календарь»: семь дней с понедельника по воскресенье.
+public enum CalendarWeek {
+    /// Дни недели, в которую входит `date`, начиная с понедельника.
+    public static func days(containing date: Date, calendar: Calendar = .current) -> [Date] {
+        var calendar = calendar
+        calendar.firstWeekday = 2
+        let start = calendar.startOfDay(for: date)
+        let weekday = calendar.component(.weekday, from: start)
+        let offset = (weekday + 5) % 7
+        let monday = calendar.date(byAdding: .day, value: -offset, to: start) ?? start
+        return (0 ..< 7).compactMap { calendar.date(byAdding: .day, value: $0, to: monday) }
+    }
+
+    /// Суббота или воскресенье по принятому в календаре счёту дней недели.
+    public static func isWeekend(_ date: Date, calendar: Calendar = .current) -> Bool {
+        let weekday = calendar.component(.weekday, from: date)
+        return weekday == 1 || weekday == 7
+    }
+}
+
 public enum CalendarLink: Equatable, Sendable {
     case notConnected
     case connected(CalendarDay)

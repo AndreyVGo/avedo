@@ -451,6 +451,28 @@ public struct TaskFieldDefinition: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// Комментарий в ленте задачи. Хранится в файле задачи отдельным полем
+/// `commentEntries`, чтобы старые файлы с одним счётчиком `comments` читались
+/// без изменений.
+public struct TaskComment: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var author: String
+    public var text: String
+    /// Момент создания, секунды Unix.
+    public var createdAt: Double
+
+    public init(id: String, author: String, text: String, createdAt: Double) {
+        self.id = id
+        self.author = author
+        self.text = text
+        self.createdAt = createdAt
+    }
+
+    public var date: Date {
+        Date(timeIntervalSince1970: createdAt)
+    }
+}
+
 public struct WorkCard: Equatable, Identifiable, Sendable {
     public var id: String
     public var title: String
@@ -472,6 +494,8 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
     public var closed: String?
     /// Значения пользовательских полей: id поля → значение. Определения полей общие и лежат в `DeskSettings.taskFields`.
     public var customFields: [String: String]
+    /// Лента комментариев задачи. `nil`-совместимое дополнение к счётчику `comments`.
+    public var commentEntries: [TaskComment]
 
     public init(
         id: String,
@@ -489,7 +513,8 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
         notes: [TaskNoteLink] = [],
         artifacts: [ArtifactLink] = [],
         closed: String? = nil,
-        customFields: [String: String] = [:]
+        customFields: [String: String] = [:],
+        commentEntries: [TaskComment] = []
     ) {
         self.id = id
         self.title = title
@@ -507,6 +532,7 @@ public struct WorkCard: Equatable, Identifiable, Sendable {
         self.artifacts = artifacts
         self.closed = closed
         self.customFields = customFields
+        self.commentEntries = commentEntries
     }
 
     public mutating func place(in column: WorkColumn, closedOn day: String) {

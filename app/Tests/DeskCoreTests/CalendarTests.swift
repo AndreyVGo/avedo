@@ -22,7 +22,7 @@ private final class FakeCalendar: CalendarStoring {
     private(set) var reads = 0
     private(set) var writes = 0
     private(set) var screens: [CalendarScreenRequest] = []
-    private(set) var requests: [(access: Bool, force: Bool)] = []
+    private(set) var requests: [(days: [Date], access: Bool, force: Bool)] = []
 
     func load(
         days: [Date],
@@ -30,7 +30,9 @@ private final class FakeCalendar: CalendarStoring {
         force: Bool,
         update: @escaping @MainActor (CalendarLoadResult) -> Void
     ) {
-        requests.append((requestsAccess, force))
+        let calendar = Calendar.current
+        let normalized = Array(Set(days.map { calendar.startOfDay(for: $0) })).sorted()
+        requests.append((normalized, requestsAccess, force))
         switch access {
         case .denied:
             update(.failure(.denied))
@@ -45,9 +47,8 @@ private final class FakeCalendar: CalendarStoring {
             break
         }
         reads += 1
-        let calendar = Calendar.current
         var result: [Date: CalendarDay] = [:]
-        for day in Set(days.map { calendar.startOfDay(for: $0) }) {
+        for day in normalized {
             let bounds = Self.bounds(day)
             let visible = events.filter { $0.starts < bounds.end && $0.ends > bounds.start }
             result[day] = CalendarDay(day: bounds.start, calendars: calendars, events: visible)
@@ -583,10 +584,10 @@ struct CalendarTests {
         model.showCalendar(day: target)
         model.show(section: .calendar)
         #expect(gate.requests.count == 1)
-        #expect(gate.requests[0].days == [target])
+        #expect(gate.requests[0].days == CalendarWeek.days(containing: target))
         model.showCalendar(day: other)
         #expect(gate.requests.count == 2)
-        #expect(gate.requests[1].days == [other])
+        #expect(gate.requests[1].days == CalendarWeek.days(containing: other))
         gate.events = [event(title: "Другой день", hour: 10, on: other)]
         gate.release(1)
         guard case .connected(let picture) = model.calendarLink else {
@@ -626,6 +627,65 @@ struct CalendarTests {
             return
         }
         #expect(picture.events.map(\.title) == ["Новое"])
+    }
+
+    @Test func weekDaysStartOnMondayAndCoverSevenDays() {
+        let calendar = Calendar.current
+        let tuesday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 12)) ?? Date()
+        let days = CalendarWeek.days(containing: tuesday, calendar: calendar)
+        #expect(days.count == 7)
+        #expect(days.map { calendar.component(.weekday, from: $0) } == [2, 3, 4, 5, 6, 7, 1])
+        let monday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 28)) ?? tuesday
+        let sunday = calendar.date(from: DateComponents(year: 2027, month: 1, day: 3)) ?? tuesday
+        #expect(calendar.isDate(days[0], inSameDayAs: monday))
+        #expect(calendar.isDate(days[6], inSameDayAs: sunday))
+        #expect(!CalendarWeek.isWeekend(days[0]))
+        #expect(!CalendarWeek.isWeekend(days[4]))
+        #expect(CalendarWeek.isWeekend(days[5]))
+        #expect(CalendarWeek.isWeekend(days[6]))
+    }
+
+    @Test func calendarLoadReadsWholeWeekAndKeepsDaysForDots() {
+        let model = model()
+        let gate = FakeCalendar()
+        gate.access = .full
+        gate.calendars = [DeskCalendar(id: "home", title: "Дом")]
+        let target = day()
+        let week = CalendarWeek.days(containing: target)
+        let wednesday = Calendar.current.date(byAdding: .day, value: 2, to: week[0]) ?? week[0]
+        gate.events = [event(title: "Другой день", hour: 12, on: wednesday, identifier: "item-2")]
+        model.showCalendar(day: target)
+        model.use(gate)
+        model.show(section: .calendar)
+        #expect(gate.requests.count == 1)
+        #expect(gate.requests[0].days == week)
+        #expect(gate.requests[0].access == true)
+        #expect(model.calendarDays[wednesday]?.events.map(\.title) == ["Другой день"])
+        guard case .connected(let picture) = model.calendarLink else {
+            Issue.record("календарь не открылся")
+            return
+        }
+        #expect(Calendar.current.isDate(picture.day, inSameDayAs: target))
+        #expect(picture.events.isEmpty)
+    }
+
+    @Test func weekLoadDoesNotReadOutsideCalendarSection() {
+        let model = model()
+        let gate = FakeCalendar()
+        gate.access = .denied
+        model.showCalendar(day: day())
+        model.use(gate)
+        model.show(section: .today)
+        #expect(gate.requests.isEmpty)
+        model.show(section: .calendar)
+        #expect(gate.requests.count == 1)
+        #expect(gate.requests[0].access == true)
+        #expect(gate.requests[0].days.count == 7)
+        #expect(gate.reads == 0)
+        model.show(section: .today)
+        model.showCalendar(day: day())
+        #expect(gate.requests.count == 1)
+        #expect(gate.reads == 0)
     }
 
     @Test func dayCacheKeepsPictureWithinTTLAndExpiresAfterIt() {

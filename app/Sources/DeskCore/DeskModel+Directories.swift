@@ -32,6 +32,7 @@ extension DeskModel {
         alphabetical: Bool = false
     ) -> DirectoryPage<Company> {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let contractsByCompany = self.contractsByCompany()
         var filtered = companies.filter { company in
             guard kind == nil || company.kind == kind else { return false }
             guard !needle.isEmpty else { return true }
@@ -39,6 +40,14 @@ extension DeskModel {
                 || company.kind.title.localizedCaseInsensitiveContains(needle)
                 || (company.email?.localizedCaseInsensitiveContains(needle) ?? false)
                 || (company.phone?.localizedCaseInsensitiveContains(needle) ?? false)
+                || (company.note?.localizedCaseInsensitiveContains(needle) ?? false)
+                || people.contains { person in
+                    person.companyID == company.id
+                        && person.name.localizedCaseInsensitiveContains(needle)
+                }
+                || (contractsByCompany[company.id]?.contains { node in
+                    node.title.localizedCaseInsensitiveContains(needle)
+                } ?? false)
         }
         if alphabetical {
             filtered.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -61,6 +70,9 @@ extension DeskModel {
             return person.name.localizedCaseInsensitiveContains(needle)
                 || person.kind.title.localizedCaseInsensitiveContains(needle)
                 || (company?.name.localizedCaseInsensitiveContains(needle) ?? false)
+                || (person.email?.localizedCaseInsensitiveContains(needle) ?? false)
+                || (person.phone?.localizedCaseInsensitiveContains(needle) ?? false)
+                || (person.note?.localizedCaseInsensitiveContains(needle) ?? false)
                 || noCompany
         }
         return pageSlice(filtered, offset: offset, limit: limit)
@@ -74,12 +86,31 @@ extension DeskModel {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered = contracts.filter { node in
             guard !needle.isEmpty else { return true }
-            if node.title.localizedCaseInsensitiveContains(needle) { return true }
-            return node.participants.contains { participant in
-                projectParticipantName(participant)?.localizedCaseInsensitiveContains(needle) ?? false
-            }
+            return contractMatches(node, needle: needle)
         }
         return pageSlice(filtered, offset: offset, limit: limit)
+    }
+
+    /// Совпадение проекта с поиском: название, участники, документы, эпики и артефакты.
+    private func contractMatches(_ node: ContractNode, needle: String) -> Bool {
+        if node.title.localizedCaseInsensitiveContains(needle) { return true }
+        if node.participants.contains(where: {
+            projectParticipantName($0)?.localizedCaseInsensitiveContains(needle) ?? false
+        }) { return true }
+        if node.artifacts.contains(where: { $0.title.localizedCaseInsensitiveContains(needle) }) {
+            return true
+        }
+        return node.children.contains { contractMatches($0, needle: needle) }
+    }
+
+    /// Число артефактов проекта: собственные и всех вложенных документов и эпиков.
+    public func contractArtifactCount(_ id: String) -> Int {
+        guard let node = contractCard(id) else { return 0 }
+        return countArtifacts(node)
+    }
+
+    private func countArtifacts(_ node: ContractNode) -> Int {
+        node.artifacts.count + node.children.reduce(0) { $0 + countArtifacts($1) }
     }
 
     public func hasCompany(named name: String) -> Bool {

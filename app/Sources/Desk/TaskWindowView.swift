@@ -16,8 +16,12 @@ struct TaskWindowHost: View {
 struct TaskWindowView: View {
     @ObservedObject var model: DeskModel
     var cardID: String
-    @DeskState private var customName = ""
+
+    @DeskState private var titleDraft = ""
     @DeskState private var descriptionDraft = ""
+    @DeskState private var fieldDrafts: [String: String] = [:]
+    @DeskState private var commentDraft = ""
+    @DeskState private var customName = ""
     @DeskState private var showsLetterPicker = false
     @DeskState private var letterQuery = ""
     @DeskState private var letterQueryDraft = ""
@@ -26,43 +30,42 @@ struct TaskWindowView: View {
     @DeskState private var noteQueryDraft = ""
     @DeskState private var showsAddField = false
     @DeskState private var pendingFieldDeletion: TaskFieldDefinition?
-    @DeskState private var fieldDrafts: [String: String] = [:]
+    @StateObject private var autosave = DeskAutosave(delay: .milliseconds(500))
+    @FocusState private var titleFocused: Bool
+    @FocusState private var letterSearchFocused: Bool
+    @FocusState private var noteSearchFocused: Bool
 
     var body: some View {
         Group {
             if let card = model.card(cardID) {
-                NavigationStack {
-                    form(card)
-                }
+                window(card)
             } else {
                 DeskPlaceholder(title: "Задача не найдена", systemImage: "doc")
             }
         }
         .frame(minWidth: 560, minHeight: 460)
         .onAppear {
-            descriptionDraft = model.card(cardID)?.description ?? ""
-            loadFieldDrafts()
+            loadDraftsFromCard()
         }
         .onChange(of: cardID) { _ in
-            descriptionDraft = model.card(cardID)?.description ?? ""
-            loadFieldDrafts()
+            loadDraftsFromCard()
         }
         .onChange(of: model.taskFields) { _ in
             loadFieldDrafts()
         }
         .onChange(of: model.card(cardID)?.customFields ?? [:]) { newValue in
-            for field in model.taskFields {
-                let stored = newValue[field.id] ?? ""
-                let draft = fieldDrafts[field.id] ?? ""
-                if field.validationError(for: draft) == nil, draft != stored {
-                    fieldDrafts[field.id] = stored
-                }
-            }
+            syncFieldDrafts(from: newValue)
+        }
+        .onChange(of: model.card(cardID)?.title) { newValue in
+            guard let newValue, !titleFocused, newValue != titleDraft else { return }
+            titleDraft = newValue
+        }
+        .onChange(of: model.card(cardID)?.description) { newValue in
+            guard let newValue, newValue != descriptionDraft else { return }
+            descriptionDraft = newValue
         }
         .onDisappear {
-            if let current = model.card(cardID)?.description, current != descriptionDraft {
-                model.setDescription(cardID, descriptionDraft)
-            }
+            flushPendingChanges()
         }
         .sheet(isPresented: $showsAddField) {
             AddTaskFieldSheet(model: model, isPresented: $showsAddField)
@@ -93,20 +96,492 @@ struct TaskWindowView: View {
         }
     }
 
-    private func loadFieldDrafts() {
+    // MARK: - Черновики и автосохранение
+
+    private func loadDraftsFromCard() {
+        guard let card = model.card(cardID) else {
+            titleDraft = ""
+            descriptionDraft = ""
+            fieldDrafts = [:]
+            commentDraft = ""
+            customName = ""
+            return
+        }
+        titleDraft = card.title
+        descriptionDraft = card.description
+        loadFieldDrafts(reset: true)
+        commentDraft = ""
+        customName = ""
+    }
+
+    private func loadFieldDrafts(reset: Bool = false) {
         var next: [String: String] = [:]
         let values = model.card(cardID)?.customFields ?? [:]
         for field in model.taskFields {
-            next[field.id] = fieldDrafts[field.id] ?? values[field.id] ?? ""
+            if reset {
+                next[field.id] = values[field.id] ?? ""
+            } else {
+                next[field.id] = fieldDrafts[field.id] ?? values[field.id] ?? ""
+            }
         }
         fieldDrafts = next
+    }
+
+    private func syncFieldDrafts(from values: [String: String]) {
+        for field in model.taskFields {
+            let stored = values[field.id] ?? ""
+            let draft = fieldDrafts[field.id] ?? ""
+            if field.validationError(for: draft) == nil, draft != stored {
+                fieldDrafts[field.id] = stored
+            }
+        }
+    }
+
+    private var titleBinding: Binding<String> {
+        Binding(
+            get: { titleDraft },
+            set: {
+                titleDraft = $0
+                scheduleAutosave()
+            }
+        )
+    }
+
+    private var descriptionBinding: Binding<String> {
+        Binding(
+            get: { descriptionDraft },
+            set: {
+                descriptionDraft = $0
+                scheduleAutosave()
+            }
+        )
     }
 
     private func draftBinding(for field: TaskFieldDefinition) -> Binding<String> {
         Binding(
             get: { fieldDrafts[field.id] ?? model.card(cardID)?.customFields[field.id] ?? "" },
-            set: { fieldDrafts[field.id] = $0 }
+            set: {
+                fieldDrafts[field.id] = $0
+                scheduleAutosave()
+            }
         )
+    }
+
+    private var validationReason: String? {
+        let trimmed = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return deskLocalized("Название задачи не может быть пустым")
+        }
+        if trimmed.count > TaskLimits.titleMaxLength {
+            return deskLocalized("Название задачи длиннее 200 символов")
+        }
+        return nil
+    }
+
+    private var needsSave: Bool {
+        guard let card = model.card(cardID) else { return false }
+        let trimmed = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed != card.title { return true }
+        if descriptionDraft != card.description { return true }
+        for field in model.taskFields {
+            let stored = card.customFields[field.id] ?? ""
+            let draft = fieldDrafts[field.id] ?? stored
+            if draft != stored { return true }
+        }
+        return false
+    }
+
+    private func scheduleAutosave() {
+        autosave.schedule(
+            validation: { validationReason },
+            needsSave: { needsSave },
+            save: { performAutosave() }
+        )
+    }
+
+    private func performAutosave() -> DeskAutosaveOutcome {
+        guard let card = model.card(cardID) else { return .failed() }
+        let trimmed = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, trimmed != card.title {
+            guard model.setTitle(cardID, trimmed) else { return .failed() }
+        }
+        if descriptionDraft != card.description {
+            model.setDescription(cardID, descriptionDraft)
+        }
+        let current = model.card(cardID)
+        for field in model.taskFields {
+            let stored = current?.customFields[field.id] ?? ""
+            let draft = fieldDrafts[field.id] ?? stored
+            guard draft != stored, field.validationError(for: draft) == nil else { continue }
+            if !model.setTaskFieldValue(cardID, fieldID: field.id, value: draft) { return .failed() }
+        }
+        return .saved()
+    }
+
+    private func flushPendingChanges() {
+        autosave.cancel()
+        _ = autosave.flush(
+            validation: { nil },
+            needsSave: { needsSave },
+            save: { performAutosave() }
+        )
+        autosave.clearUndo()
+    }
+
+    private func commitTitle() {
+        guard let card = model.card(cardID) else { return }
+        let trimmed = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            titleDraft = card.title
+            scheduleAutosave()
+            return
+        }
+        if trimmed != titleDraft {
+            titleDraft = trimmed
+        }
+        if trimmed != card.title {
+            _ = model.setTitle(cardID, trimmed)
+        }
+        scheduleAutosave()
+    }
+
+    private var feedbackState: DeskAutosaveState {
+        autosave.state == .idle ? .saved : autosave.state
+    }
+
+    // MARK: - Окно
+
+    private func window(_ card: WorkCard) -> some View {
+        VStack(spacing: 0) {
+            header(card)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    TaskSection("Описание") {
+                        descriptionBlock
+                    }
+                    Divider()
+                    TaskSection("Поля") {
+                        fieldsBlock(card)
+                    }
+                    Divider()
+                    TaskSection("Связи") {
+                        linksBlock(card)
+                    }
+                    Divider()
+                    TaskSection("Комментарии") {
+                        commentsBlock(card)
+                    }
+                    Divider()
+                    TaskSection("Переписка") {
+                        correspondenceSection(card)
+                    }
+                    Divider()
+                    TaskSection("Заметки") {
+                        notesSection(card)
+                    }
+                    Divider()
+                    TaskSection("Артефакты") {
+                        artifactsSection(card)
+                    }
+                }
+                .padding(.horizontal, 28)
+                .padding(.bottom, 34)
+                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .navigationTitle(card.title)
+    }
+
+    private func header(_ card: WorkCard) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TextField("", text: titleBinding)
+                .textFieldStyle(.plain)
+                .font(.system(size: 22, weight: .semibold))
+                .lineLimit(1)
+                .focused($titleFocused)
+                .onSubmit {
+                    commitTitle()
+                    titleFocused = false
+                }
+                .onChange(of: titleFocused) { focused in
+                    if !focused { commitTitle() }
+                }
+                .accessibilityLabel("Название задачи")
+                .accessibilityIdentifier("task-window-title")
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(
+                    titleFocused ? Color(nsColor: .textBackgroundColor) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(titleFocused ? Color.accentColor : Color.clear, lineWidth: 1)
+                }
+
+            HStack(spacing: 8) {
+                statusMenu(card)
+                quadrantMenu(card)
+                Spacer(minLength: 8)
+                DeskAutosaveFeedback(
+                    state: feedbackState,
+                    canUndo: false,
+                    identifier: "task-window",
+                    onUndo: {},
+                    showsUndo: false
+                )
+                .frame(minWidth: 84, alignment: .trailing)
+                Button(card.column == .done ? "Вернуть в работу" : "Закрыть задачу") {
+                    model.move(cardID, to: card.column == .done ? .work : .done)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+                .help(card.column == .done ? "Вернуть задачу в колонку «В работе»" : "Перенести задачу в «Закрыты»")
+                .accessibilityIdentifier("task-close")
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 18)
+        .padding(.bottom, 14)
+        .frame(maxWidth: 860, alignment: .leading)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func statusMenu(_ card: WorkCard) -> some View {
+        Menu {
+            ForEach(WorkColumn.allCases) { column in
+                Button {
+                    model.move(cardID, to: column)
+                } label: {
+                    Text(column.title)
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(TaskStyle.columnColor(card.column))
+                    .frame(width: 8, height: 8)
+                Text(card.column.title)
+                    .font(.system(size: 12.5, weight: .medium))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Сменить статус задачи")
+        .accessibilityLabel("Статус задачи")
+        .accessibilityIdentifier("task-status")
+    }
+
+    private func quadrantMenu(_ card: WorkCard) -> some View {
+        Menu {
+            ForEach(1 ... 4, id: \.self) { quadrant in
+                Button {
+                    model.setQuadrant(cardID, quadrant)
+                } label: {
+                    Text("Q\(quadrant)")
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                TaskQuadrantBadge(quadrant: card.quadrant)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Квадрант")
+        .accessibilityLabel("Квадрант")
+        .accessibilityIdentifier("task-quadrant")
+    }
+
+    // MARK: - Описание
+
+    private var descriptionBlock: some View {
+        TextEditor(text: descriptionBinding)
+            .font(.body)
+            .frame(minHeight: 110)
+            .accessibilityIdentifier("task-description")
+    }
+
+    // MARK: - Поля
+
+    private struct FieldSlot: Identifiable {
+        enum Kind {
+            case responsible
+            case field(TaskFieldDefinition)
+        }
+
+        let id: String
+        let kind: Kind
+        let wide: Bool
+    }
+
+    private func fieldSlots() -> [[FieldSlot]] {
+        var slots: [FieldSlot] = [FieldSlot(id: "responsible", kind: .responsible, wide: false)]
+        for field in model.taskFields {
+            let wide = field.kind == .longText || field.kind == .link
+            slots.append(FieldSlot(id: field.id, kind: .field(field), wide: wide))
+        }
+        var rows: [[FieldSlot]] = []
+        var current: [FieldSlot] = []
+        for slot in slots {
+            if slot.wide {
+                if !current.isEmpty {
+                    rows.append(current)
+                    current = []
+                }
+                rows.append([slot])
+            } else {
+                current.append(slot)
+                if current.count == 2 {
+                    rows.append(current)
+                    current = []
+                }
+            }
+        }
+        if !current.isEmpty { rows.append(current) }
+        return rows
+    }
+
+    private func fieldsBlock(_ card: WorkCard) -> some View {
+        VStack(alignment: .leading, spacing: 13) {
+            ForEach(Array(fieldSlots().enumerated()), id: \.offset) { _, row in
+                HStack(alignment: .top, spacing: 20) {
+                    ForEach(row) { slot in
+                        fieldSlotView(slot, card: card)
+                    }
+                    if row.count == 1, !row[0].wide {
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                    }
+                }
+            }
+            if model.taskFields.isEmpty {
+                Text("Своих полей пока нет.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                showsAddField = true
+            } label: {
+                Label("Добавить поле", systemImage: "plus")
+            }
+            .buttonStyle(.bordered)
+            .fixedSize()
+            .accessibilityIdentifier("task-add-field")
+        }
+    }
+
+    @ViewBuilder
+    private func fieldSlotView(_ slot: FieldSlot, card: WorkCard) -> some View {
+        switch slot.kind {
+        case .responsible:
+            responsibleField(card)
+        case .field(let field):
+            taskField(field, card: card)
+        }
+    }
+
+    private func responsibleField(_ card: WorkCard) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Ответственный")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+            Menu {
+                Button {
+                    model.setWho(cardID, nil)
+                } label: {
+                    Text("Не выбран")
+                }
+                ForEach(responsibleNames, id: \.self) { name in
+                    Button {
+                        model.setWho(cardID, name)
+                    } label: {
+                        Text(name)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if let who = card.who, !who.isEmpty {
+                        TaskWhoBadge(name: who)
+                        Text(who)
+                            .lineLimit(1)
+                    } else {
+                        Image(systemName: "person.crop.circle")
+                            .foregroundStyle(.secondary)
+                        Text("Не выбран")
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 30)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .accessibilityLabel("Ответственный")
+            .accessibilityIdentifier("task-who")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func taskField(_ field: TaskFieldDefinition, card: WorkCard) -> some View {
+        let stored = card.customFields[field.id] ?? ""
+        let draft = fieldDrafts[field.id] ?? stored
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Text(field.title)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(field.title)
+                Spacer(minLength: 4)
+                deleteFieldButton(field)
+            }
+            TaskFieldControl(
+                model: model,
+                cardID: cardID,
+                field: field,
+                value: stored,
+                draft: draftBinding(for: field)
+            )
+            if let error = field.validationError(for: draft) {
+                fieldErrorText(error, field: field)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func deleteFieldButton(_ field: TaskFieldDefinition) -> some View {
@@ -117,7 +592,7 @@ struct TaskWindowView: View {
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.borderless)
-        .frame(width: 24)
+        .frame(width: 20, height: 20)
         .help("Удалить поле «\(field.title)» из всех задач")
         .accessibilityLabel("Удалить поле «\(field.title)»")
         .accessibilityIdentifier("task-field-remove-\(field.id)")
@@ -131,178 +606,125 @@ struct TaskWindowView: View {
             .accessibilityIdentifier("task-field-error-\(field.id)")
     }
 
-    private func form(_ card: WorkCard) -> some View {
-        Form {
-            Section {
-                header(card)
-            }
-            Section("Поля") {
-                Picker("Ответственный", selection: responsibleChoice) {
-                    Text("Не выбран").tag("")
-                    ForEach(responsibleNames, id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .accessibilityIdentifier("task-who")
-            }
-            Section("Поля задачи") {
-                if !model.taskFields.isEmpty {
-                    ForEach(model.taskFields) { field in
-                        if field.kind == .longText {
-                            HStack(spacing: 8) {
-                                Text(field.title)
-                                    .font(.callout)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                    .help(field.title)
-                                Spacer(minLength: 8)
-                                deleteFieldButton(field)
-                            }
-                            TaskFieldControl(
-                                model: model,
-                                cardID: cardID,
-                                field: field,
-                                value: card.customFields[field.id] ?? "",
-                                draft: draftBinding(for: field)
-                            )
-                            if let error = field.validationError(for: fieldDrafts[field.id] ?? card.customFields[field.id] ?? "") {
-                                fieldErrorText(error, field: field)
-                            }
-                        } else {
-                            TaskFieldRow(
-                                model: model,
-                                cardID: cardID,
-                                field: field,
-                                value: card.customFields[field.id] ?? "",
-                                draft: draftBinding(for: field),
-                                onDelete: { pendingFieldDeletion = field }
-                            )
-                            if let error = field.validationError(for: fieldDrafts[field.id] ?? card.customFields[field.id] ?? "") {
-                                fieldErrorText(error, field: field)
-                                    .padding(.leading, 178)
-                            }
-                        }
-                    }
-                }
-                Button {
-                    showsAddField = true
-                } label: {
-                    Label("Добавить поле", systemImage: "plus")
-                }
-                .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize()
-                .accessibilityIdentifier("task-add-field")
-                Text("Поля общие для всех задач")
-                    .font(.caption)
+    // MARK: - Связи
+
+    private func linksBlock(_ card: WorkCard) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if card.branches.isEmpty {
+                Text("Связей пока нет.")
                     .foregroundStyle(.secondary)
             }
-            Section("Описание") {
-                TextEditor(text: $descriptionDraft)
-                    .font(.body)
-                    .frame(minHeight: 140)
-                    .accessibilityIdentifier("task-description")
-                    .task(id: descriptionDraft) {
-                        guard let current = model.card(cardID)?.description, current != descriptionDraft else { return }
-                        try? await Task.sleep(for: .milliseconds(500))
-                        guard !Task.isCancelled else { return }
-                        if let latest = model.card(cardID)?.description, latest != descriptionDraft {
-                            model.setDescription(cardID, descriptionDraft)
-                        }
-                    }
-            }
-            Section("Связи") {
-                linksList(card)
-                addLinkRows
-            }
-            Section("Переписка") {
-                correspondenceSection(card)
-            }
-            Section("Заметки") {
-                notesSection(card)
-            }
-            Section("Артефакты") {
-                artifactsSection(card)
+            ForEach(TaskBranchKind.allCases) { kind in
+                linkGroup(kind, card: card)
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle(card.title)
     }
 
-    private func header(_ card: WorkCard) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(card.title)
-                .font(.title2.weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("task-window-title")
-            HStack(spacing: 8) {
-                Picker("Статус", selection: Binding(
-                    get: { card.column },
-                    set: { model.move(cardID, to: $0) }
-                )) {
-                    ForEach(WorkColumn.allCases) { column in
-                        Text(column.title).tag(column)
-                    }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .frame(minWidth: 150)
-                .help("Сменить статус задачи")
-                .accessibilityLabel("Статус задачи")
-                .accessibilityIdentifier("task-status")
-                Text("Q\(card.quadrant)")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(.quaternary, in: Capsule())
+    private func linkGroup(_ kind: TaskBranchKind, card: WorkCard) -> some View {
+        let rows = indexedBranches(card.branches).filter { $0.branch.kind == kind }
+        return HStack(alignment: .top, spacing: 10) {
+            HStack(spacing: 7) {
+                Image(systemName: symbol(for: kind))
+                    .font(.system(size: 13))
+                    .foregroundStyle(symbolColor(for: kind))
+                    .frame(width: 16, height: 16)
+                Text(kind.label)
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
-                if card.comments > 0 {
-                    Label("\(card.comments)", systemImage: "bubble.right")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Button(card.column == .done ? "Вернуть в работу" : "Закрыть задачу") {
-                    model.move(cardID, to: card.column == .done ? .work : .done)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
-                .help(card.column == .done ? "Вернуть задачу в колонку «В работе»" : "Перенести задачу в «Закрыты»")
-                .accessibilityIdentifier("task-close")
             }
+            .frame(width: 112, alignment: .leading)
+            .padding(.top, 5)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(rows) { row in
+                    HStack(spacing: 8) {
+                        Text(row.branch.name)
+                            .lineLimit(1)
+                            .help(row.branch.name)
+                            .accessibilityIdentifier("task-branch-\(row.index)")
+                        Spacer(minLength: 8)
+                        Button {
+                            model.removeBranch(cardID, at: row.index)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .help("Снять")
+                        .accessibilityLabel("Снять")
+                        .accessibilityIdentifier("task-branch-remove-\(row.index)")
+                    }
+                    .frame(minHeight: 24)
+                }
+                addLinkControl(kind)
+            }
+            .frame(maxWidth: 420, alignment: .leading)
         }
     }
 
     @ViewBuilder
-    private func linksList(_ card: WorkCard) -> some View {
-        if card.branches.isEmpty {
-            Text("Связей пока нет.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
-            ForEach(indexedBranches(card.branches)) { item in
-                HStack(spacing: 8) {
-                    Image(systemName: symbol(for: item.branch.kind))
-                        .foregroundStyle(symbolColor(for: item.branch.kind))
-                        .frame(width: 16, height: 16)
-                    if item.branch.kind != .custom {
-                        Text(item.branch.kind.label)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+    private func addLinkControl(_ kind: TaskBranchKind) -> some View {
+        switch kind {
+        case .customer, .contract, .project:
+            SearchableOptionField(
+                options: options(for: kind),
+                placeholder: String(format: deskLocalized("Поиск: %@"), deskLocalized(kind.label)),
+                identifier: linkIdentifier(kind),
+                onSelect: { name in
+                    switch kind {
+                    case .customer: model.setCustomer(cardID, name)
+                    case .contract: model.addBranch(cardID, kind: .contract, name: name)
+                    case .project: model.addBranch(cardID, kind: .project, name: name)
+                    case .custom: break
                     }
-                    Text(item.branch.name)
-                        .lineLimit(1)
-                        .help(item.branch.name)
-                        .accessibilityIdentifier("task-branch-\(item.index)")
-                    Spacer(minLength: 8)
-                    Button("Снять") {
-                        model.removeBranch(cardID, at: item.index)
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("task-branch-remove-\(item.index)")
                 }
+            )
+            .help(options(for: kind).isEmpty ? emptyHelp(kind.label) : String(format: deskLocalized("Найдите и добавьте связь «%@» из справочника"), deskLocalized(kind.label)))
+        case .custom:
+            HStack(spacing: 8) {
+                TextField("Название", text: $customName)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("task-branch-name")
+                Button("Указать") {
+                    model.addBranch(cardID, kind: .custom, name: customName)
+                    if !customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        customName = ""
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .help(customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "Впишите название связи"
+                    : "Добавить связь к задаче")
+                .accessibilityIdentifier("task-branch-add")
             }
+        }
+    }
+
+    private func options(for kind: TaskBranchKind) -> [String] {
+        switch kind {
+        case .customer: customerOptions
+        case .contract: model.branchOptions(for: .contract)
+        case .project: model.branchOptions(for: .project)
+        case .custom: []
+        }
+    }
+
+    private func linkIdentifier(_ kind: TaskBranchKind) -> String {
+        switch kind {
+        case .customer: "task-link-customer"
+        case .contract: "task-link-contract"
+        case .project: "task-link-project"
+        case .custom: "task-branch-name"
+        }
+    }
+
+    private func emptyHelp(_ title: String) -> String {
+        switch title {
+        case "Заказчик": return "Справочник компаний пуст — добавьте компанию типа «Заказчик»"
+        case "Договор": return "Договоров пока нет — добавьте во вкладке «Договоры»"
+        case "Проект": return "В дереве нет проектов"
+        default: return "Список пуст"
         }
     }
 
@@ -313,76 +735,6 @@ struct TaskWindowView: View {
             let occurrence = seen[key, default: 0]
             seen[key] = occurrence + 1
             return TaskBranchRow(index: index, branch: branch, id: "\(key)#\(occurrence)")
-        }
-    }
-
-    private var addLinkRows: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Добавить связь")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            addLinkRow("Заказчик", symbol: "building.2", options: customerOptions, identifier: "task-link-customer") { name in
-                model.setCustomer(cardID, name)
-            }
-            addLinkRow("Договор", symbol: "doc.text", options: model.branchOptions(for: .contract), identifier: "task-link-contract") { name in
-                model.addBranch(cardID, kind: .contract, name: name)
-            }
-            addLinkRow("Проект", symbol: "folder", options: model.branchOptions(for: .project), identifier: "task-link-project") { name in
-                model.addBranch(cardID, kind: .project, name: name)
-            }
-            HStack(spacing: 8) {
-                Image(systemName: "tag")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16, height: 16)
-                Text("Своя")
-                    .frame(width: 90, alignment: .leading)
-                TextField("Название", text: $customName)
-                    .accessibilityIdentifier("task-branch-name")
-                Button("Указать") {
-                    model.addBranch(cardID, kind: .custom, name: customName)
-                    if !customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        customName = ""
-                    }
-                }
-                .buttonStyle(.bordered)
-                .disabled(customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help(customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? "Впишите название связи"
-                    : "Добавить связь к задаче")
-                .accessibilityIdentifier("task-branch-add")
-            }
-        }
-    }
-
-    private func addLinkRow(
-        _ title: String,
-        symbol: String,
-        options: [String],
-        identifier: String,
-        add: @escaping (String) -> Void
-    ) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .foregroundStyle(.secondary)
-                .frame(width: 16, height: 16)
-            Text(LocalizedStringKey(title))
-                .frame(width: 90, alignment: .leading)
-            SearchableOptionField(
-                options: options,
-                placeholder: String(format: deskLocalized("Поиск: %@"), deskLocalized(title)),
-                identifier: identifier,
-                onSelect: add
-            )
-            .help(options.isEmpty ? emptyHelp(title) : String(format: deskLocalized("Найдите и добавьте связь «%@» из справочника"), deskLocalized(title)))
-        }
-    }
-
-    private func emptyHelp(_ title: String) -> String {
-        switch title {
-        case "Заказчик": return "Справочник компаний пуст — добавьте компанию типа «Заказчик»"
-        case "Договор": return "Договоров пока нет — добавьте во вкладке «Договоры»"
-        case "Проект": return "В дереве нет проектов"
-        default: return "Список пуст"
         }
     }
 
@@ -403,6 +755,75 @@ struct TaskWindowView: View {
         case .custom: .secondary
         }
     }
+
+    private var customerOptions: [String] {
+        model.customerOptions
+    }
+
+    private var responsibleNames: [String] {
+        var names = model.responsiblePersonNames
+        if let current = model.card(cardID)?.who, !current.isEmpty, !names.contains(current) {
+            names.append(current)
+        }
+        return names
+    }
+
+    // MARK: - Комментарии
+
+    private func commentsBlock(_ card: WorkCard) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !card.commentEntries.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(card.commentEntries) { comment in
+                        commentRow(comment)
+                    }
+                }
+            }
+            HStack(alignment: .top, spacing: 10) {
+                TaskWhoBadge(name: deskLocalized("Вы"))
+                VStack(alignment: .trailing, spacing: 8) {
+                    TextField("", text: $commentDraft, prompt: Text("Написать комментарий"), axis: .vertical)
+                        .lineLimit(2 ... 6)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("task-comment-input")
+                    Button("Отправить") {
+                        sendComment()
+                    }
+                    .buttonStyle(.bordered)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("task-comment-send")
+                }
+            }
+        }
+    }
+
+    private func commentRow(_ comment: TaskComment) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            TaskWhoBadge(name: comment.author)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(comment.author)
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Text(comment.date.formatted(DeskDateText.dateTime))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.tertiary)
+                }
+                Text(comment.text)
+                    .font(.body)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func sendComment() {
+        guard model.addTaskComment(cardID, text: commentDraft) else { return }
+        commentDraft = ""
+    }
+
+    // MARK: - Переписка
 
     @ViewBuilder
     private func correspondenceSection(_ card: WorkCard) -> some View {
@@ -438,61 +859,38 @@ struct TaskWindowView: View {
 
     private func letterRow(_ card: WorkCard, _ link: TaskLetterLink) -> some View {
         let entry = model.indexEntry(for: link)
-        return HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "envelope")
-                .foregroundStyle(.secondary)
-                .frame(width: 16, height: 16)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(link.line)
-                    .accessibilityIdentifier("task-letter-\(link.linkKey)")
-                if let entry {
-                    HStack(spacing: 6) {
-                        Text(entry.sender)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Text(Date(timeIntervalSince1970: entry.received).formatted(DeskDateText.dateTime))
-                            .lineLimit(1)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 8)
-            Button("Открыть в Почте") {
+        return entityRow(
+            icon: "envelope",
+            title: link.line,
+            titleIdentifier: "task-letter-\(link.linkKey)",
+            subtitle: entry.map { "\($0.sender) · \(Date(timeIntervalSince1970: $0.received).formatted(DeskDateText.dateTime))" },
+            openLabel: "Открыть в Почте",
+            openIdentifier: "task-letter-open-\(link.linkKey)",
+            open: {
                 model.openLetterFromTask(link)
                 bringMainWindowForward()
-            }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("task-letter-open-\(link.linkKey)")
-            Button("Снять") {
-                model.unbindLetter(card.id, key: link.linkKey)
-            }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("task-letter-remove-\(link.linkKey)")
-        }
+            },
+            removeLabel: "Снять",
+            removeIdentifier: "task-letter-remove-\(link.linkKey)",
+            remove: { model.unbindLetter(card.id, key: link.linkKey) }
+        )
     }
 
     @ViewBuilder
     private func legacyMailRows(_ card: WorkCard) -> some View {
         ForEach(card.mail) { item in
-            HStack {
-                Image(systemName: "envelope")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16, height: 16)
-                Text(item.line)
-                    .accessibilityIdentifier("task-mail-\(item.id)")
-                Spacer()
-                Button("Открыть") {
-                    model.openCorrespondence(card.id, item.id)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("task-mail-open-\(item.id)")
-                Button("Снять") {
-                    model.removeMail(card.id, item.id)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("task-mail-remove-\(item.id)")
-            }
+            entityRow(
+                icon: "envelope",
+                title: item.line,
+                titleIdentifier: "task-mail-\(item.id)",
+                subtitle: nil,
+                openLabel: "Открыть",
+                openIdentifier: "task-mail-open-\(item.id)",
+                open: { model.openCorrespondence(card.id, item.id) },
+                removeLabel: "Снять",
+                removeIdentifier: "task-mail-remove-\(item.id)",
+                remove: { model.removeMail(card.id, item.id) }
+            )
         }
     }
 
@@ -525,13 +923,15 @@ struct TaskWindowView: View {
         let shown = Array(matches.prefix(50))
         let linkedKeys = Set(card.letters.map(\.linkKey))
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Только проиндексированные письма")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("task-letter-picker-note")
-            TextField("Поиск по теме или отправителю", text: $letterQueryDraft)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("task-letter-picker-search")
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                TextField("Поиск по теме или отправителю", text: $letterQueryDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($letterSearchFocused)
+                    .accessibilityIdentifier("task-letter-picker-search")
+            }
             if shown.isEmpty {
                 Text(letterQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     ? "Локальный индекс писем пуст."
@@ -558,12 +958,17 @@ struct TaskWindowView: View {
             }
         }
         .padding(12)
-        .frame(width: 380)
+        .frame(width: 340)
         .task(id: letterQueryDraft) {
             if letterQueryDraft == letterQuery { return }
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled else { return }
             letterQuery = letterQueryDraft
+        }
+        .onAppear {
+            DispatchQueue.main.async {
+                letterSearchFocused = true
+            }
         }
     }
 
@@ -608,20 +1013,7 @@ struct TaskWindowView: View {
         .accessibilityIdentifier("task-letter-picker-item-\(link.linkKey)")
     }
 
-    private func artifactsSection(_ card: WorkCard) -> some View {
-        ArtifactsSectionView(
-            model: model,
-            links: model.artifactLinks(for: card),
-            notice: model.artifactsNotice,
-            showsTitle: false,
-            bind: { link in
-                model.bindArtifact(to: card.id, link: link)
-            },
-            unbind: { artifactID in
-                model.unbindArtifact(from: card.id, artifactID: artifactID)
-            }
-        )
-    }
+    // MARK: - Заметки
 
     @ViewBuilder
     private func notesSection(_ card: WorkCard) -> some View {
@@ -643,37 +1035,22 @@ struct TaskWindowView: View {
     }
 
     private func noteRow(_ card: WorkCard, _ link: TaskNoteLink) -> some View {
-        let folder = noteFolder(link)
-        return HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "note.text")
-                .foregroundStyle(.secondary)
-                .frame(width: 16, height: 16)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(noteTitle(link))
-                    .lineLimit(2)
-                    .accessibilityIdentifier("task-note-\(link.noteID)")
-                if !folder.isEmpty {
-                    Text(folder)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-            Button("Открыть в Заметках") {
+        let meta = noteMeta(link)
+        return entityRow(
+            icon: "note.text",
+            title: noteTitle(link),
+            titleIdentifier: "task-note-\(link.noteID)",
+            subtitle: meta.isEmpty ? nil : meta,
+            openLabel: "Открыть в Заметках",
+            openIdentifier: "task-note-open-\(link.noteID)",
+            open: {
                 model.openNoteFromTask(link)
                 bringMainWindowForward()
-            }
-            .buttonStyle(.bordered)
-            .help("Открыть заметку в разделе «Заметки»")
-            .accessibilityIdentifier("task-note-open-\(link.noteID)")
-            Button("Снять") {
-                model.unbindNote(card.id, noteID: link.noteID)
-            }
-            .buttonStyle(.bordered)
-            .help("Снять связь заметки с задачей")
-            .accessibilityIdentifier("task-note-remove-\(link.noteID)")
-        }
+            },
+            removeLabel: "Снять",
+            removeIdentifier: "task-note-remove-\(link.noteID)",
+            remove: { model.unbindNote(card.id, noteID: link.noteID) }
+        )
     }
 
     private func noteTitle(_ link: TaskNoteLink) -> String {
@@ -688,11 +1065,6 @@ struct TaskWindowView: View {
         }
         let title = link.title.trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty ? link.noteID : title
-    }
-
-    private func noteFolder(_ link: TaskNoteLink) -> String {
-        if let folder = model.notesIndexEntries[link.noteID]?.folderName, !folder.isEmpty { return folder }
-        return model.notesPicture?.notes.first(where: { $0.id == link.noteID })?.folderName ?? ""
     }
 
     private func noteMeta(_ link: TaskNoteLink) -> String {
@@ -730,13 +1102,15 @@ struct TaskWindowView: View {
         let shown = Array(matches.prefix(50))
         let linkedIDs = Set(card.notes.map(\.noteID))
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Только проиндексированные заметки")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("task-note-picker-note")
-            TextField("Поиск по названию или папке", text: $noteQueryDraft)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("task-note-picker-search")
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                TextField("Поиск по названию или папке", text: $noteQueryDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($noteSearchFocused)
+                    .accessibilityIdentifier("task-note-picker-search")
+            }
             let isQueryEmpty = noteQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if shown.isEmpty {
                 Text(isQueryEmpty
@@ -764,12 +1138,17 @@ struct TaskWindowView: View {
             }
         }
         .padding(12)
-        .frame(width: 380)
+        .frame(width: 340)
         .task(id: noteQueryDraft) {
             if noteQueryDraft == noteQuery { return }
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled else { return }
             noteQuery = noteQueryDraft
+        }
+        .onAppear {
+            DispatchQueue.main.async {
+                noteSearchFocused = true
+            }
         }
     }
 
@@ -808,25 +1187,79 @@ struct TaskWindowView: View {
         .accessibilityIdentifier("task-note-picker-item-\(link.noteID)")
     }
 
-    private var customerOptions: [String] {
-        model.customerOptions
-    }
+    // MARK: - Артефакты и общие строки
 
-    private var responsibleNames: [String] {
-        var names = model.responsiblePersonNames
-        if let current = model.card(cardID)?.who, !current.isEmpty, !names.contains(current) {
-            names.append(current)
-        }
-        return names
-    }
-
-    private var responsibleChoice: Binding<String> {
-        Binding(
-            get: { model.card(cardID)?.who ?? "" },
-            set: { value in
-                model.setWho(cardID, value.isEmpty ? nil : value)
+    private func artifactsSection(_ card: WorkCard) -> some View {
+        ArtifactsSectionView(
+            model: model,
+            links: model.artifactLinks(for: card),
+            notice: model.artifactsNotice,
+            showsTitle: false,
+            bind: { link in
+                model.bindArtifact(to: card.id, link: link)
+            },
+            unbind: { artifactID in
+                model.unbindArtifact(from: card.id, artifactID: artifactID)
             }
         )
+    }
+
+    private func entityRow(
+        icon: String,
+        title: String,
+        titleIdentifier: String,
+        subtitle: String?,
+        openLabel: String,
+        openIdentifier: String,
+        open: @escaping () -> Void,
+        removeLabel: String,
+        removeIdentifier: String,
+        remove: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: icon)
+                .foregroundStyle(.secondary)
+                .frame(width: 16, height: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityIdentifier(titleIdentifier)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 2) {
+                iconButton("arrow.up.forward.square", label: openLabel, help: openLabel, identifier: openIdentifier, action: open)
+                iconButton("minus.circle", label: removeLabel, help: removeLabel, identifier: removeIdentifier, action: remove)
+            }
+            .fixedSize()
+        }
+        .padding(.vertical, 5)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func iconButton(
+        _ symbol: String,
+        label: String,
+        help: String,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .frame(width: 20, height: 20)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .help(help)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -836,42 +1269,42 @@ private struct TaskBranchRow: Identifiable {
     let id: String
 }
 
-private struct TaskFieldRow: View {
-    @ObservedObject var model: DeskModel
-    var cardID: String
-    var field: TaskFieldDefinition
-    var value: String
-    @Binding var draft: String
-    var onDelete: () -> Void
+private struct TaskSection<Content: View>: View {
+    let title: String
+    let content: Content
+    @DeskState private var expanded = true
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text(field.title)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(width: 170, alignment: .leading)
-                .help(field.title)
-            TaskFieldControl(
-                model: model,
-                cardID: cardID,
-                field: field,
-                value: value,
-                draft: $draft
-            )
-            Button(role: .destructive) {
-                onDelete()
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    expanded.toggle()
+                }
             } label: {
-                Image(systemName: "trash")
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Text(LocalizedStringKey(title))
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded ? 0 : -90))
+                }
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
-            .frame(width: 24)
-            .help("Удалить поле «\(field.title)» из всех задач")
-            .accessibilityLabel("Удалить поле «\(field.title)»")
-            .accessibilityIdentifier("task-field-remove-\(field.id)")
+            .buttonStyle(.plain)
+            .padding(.top, 16)
+            .padding(.bottom, expanded ? 12 : 16)
+            if expanded {
+                content
+                    .padding(.bottom, 20)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -889,13 +1322,35 @@ private struct TaskFieldControl: View {
                 TextEditor(text: $draft)
                     .font(.body)
                     .frame(minHeight: 80)
-                    .labelsHidden()
                     .accessibilityIdentifier("task-field-\(field.id)")
-            case .text, .number, .date, .link, .email, .phone:
+            case .date:
+                DatePicker("", selection: dateBinding, displayedComponents: .date)
+                    .labelsHidden()
+                    .datePickerStyle(.compact)
+                    .accessibilityIdentifier("task-field-\(field.id)")
+            case .text, .number, .email, .phone:
                 TextField("", text: $draft, prompt: Text(placeholder))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("task-field-\(field.id)")
+            case .link:
+                HStack(spacing: 6) {
+                    TextField("", text: $draft, prompt: Text(placeholder))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("task-field-\(field.id)")
+                    Button {
+                        guard let url = linkURL(draft) else { return }
+                        NSWorkspace.shared.open(url)
+                    } label: {
+                        Image(systemName: "arrow.up.forward.square")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(linkURL(draft) == nil)
+                    .help("Открыть ссылку")
+                    .accessibilityLabel("Открыть ссылку")
+                    .accessibilityIdentifier("task-field-open-\(field.id)")
+                }
             case .choice:
                 Picker("", selection: Binding(
                     get: { value },
@@ -916,27 +1371,51 @@ private struct TaskFieldControl: View {
                 ))
                 .labelsHidden()
                 .toggleStyle(.checkbox)
+                .frame(height: 30, alignment: .leading)
                 .accessibilityIdentifier("task-field-\(field.id)")
             }
         }
-        .task(id: draft) {
-            guard isTextKind, field.validationError(for: draft) == nil else { return }
-            guard draft != (model.card(cardID)?.customFields[field.id] ?? "") else { return }
-            let target = draft
-            try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled else { return }
-            if (model.card(cardID)?.customFields[field.id] ?? "") == target { return }
-            model.setTaskFieldValue(cardID, fieldID: field.id, value: target)
-        }
     }
 
-    private var isTextKind: Bool {
-        switch field.kind {
-        case .text, .longText, .number, .date, .link, .email, .phone:
-            return true
-        case .choice, .checkbox:
-            return false
+    private var dateBinding: Binding<Date> {
+        Binding(
+            get: { parseDate(value) ?? Date() },
+            set: { newDate in
+                let text = formatDate(newDate)
+                if field.validationError(for: text) == nil {
+                    _ = model.setTaskFieldValue(cardID, fieldID: field.id, value: text)
+                }
+            }
+        )
+    }
+
+    private func parseDate(_ raw: String) -> Date? {
+        let parts = raw.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3,
+              let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else {
+            return nil
         }
+        var components = DateComponents()
+        components.year = year
+        components.month = month
+        components.day = day
+        return Calendar.current.date(from: components)
+    }
+
+    private func formatDate(_ date: Date) -> String {
+        let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", components.year ?? 0, components.month ?? 0, components.day ?? 0)
+    }
+
+    private func linkURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else {
+            return nil
+        }
+        return url
     }
 
     private var placeholder: String {

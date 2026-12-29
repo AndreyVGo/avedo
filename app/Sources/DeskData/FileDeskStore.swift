@@ -497,7 +497,7 @@ public final class FileDeskStore: DeskStoring, StoreDirectoryProviding {
     private func card(from parsed: DeskMarkdown.Document, file: String) throws -> WorkCard {
         try parsed.rejectUnknown(
             file: file,
-            allowed: ["id", "order", "column", "quadrant", "parent", "needsTriage", "who", "comments", "closed", "branches", "mail", "letters", "notes", "artifacts", "fieldDefinitions", "customFields"]
+            allowed: ["id", "order", "column", "quadrant", "parent", "needsTriage", "who", "comments", "commentEntries", "closed", "branches", "mail", "letters", "notes", "artifacts", "fieldDefinitions", "customFields"]
         )
         let id = try parsed.require("id", file: file)
         try validateID(id, file: file)
@@ -541,6 +541,7 @@ public final class FileDeskStore: DeskStoring, StoreDirectoryProviding {
         let notes = try notes(from: parsed, file: file)
         let artifacts = try artifacts(from: parsed, file: file)
         let customFields = try customFields(from: parsed, file: file)
+        let commentEntries = try commentsList(from: parsed, file: file)
         let description = parsed.note.trimmingCharacters(in: .whitespacesAndNewlines)
         return WorkCard(
             id: id,
@@ -550,7 +551,7 @@ public final class FileDeskStore: DeskStoring, StoreDirectoryProviding {
             parentID: parentID,
             needsTriage: needsTriage,
             who: who,
-            comments: comments,
+            comments: max(comments, commentEntries.count),
             description: description,
             branches: branches,
             mail: mail,
@@ -558,8 +559,24 @@ public final class FileDeskStore: DeskStoring, StoreDirectoryProviding {
             notes: notes,
             artifacts: artifacts,
             closed: closed,
-            customFields: customFields
+            customFields: customFields,
+            commentEntries: commentEntries
         )
+    }
+
+    private func commentsList(from parsed: DeskMarkdown.Document, file: String) throws -> [TaskComment] {
+        if parsed.lists["commentEntries"] != nil {
+            throw DeskDataError("\(file): commentEntries не список записей")
+        }
+        guard let raw = parsed.values["commentEntries"], !raw.isEmpty else { return [] }
+        guard let data = raw.data(using: .utf8),
+              let entries = try? JSONDecoder().decode([TaskComment].self, from: data) else {
+            throw DeskDataError("\(file): commentEntries не список записей")
+        }
+        return entries.filter { entry in
+            let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !entry.id.isEmpty && !text.isEmpty
+        }
     }
 
     private func customFields(from parsed: DeskMarkdown.Document, file: String) throws -> [String: String] {
@@ -912,6 +929,14 @@ public final class FileDeskStore: DeskStoring, StoreDirectoryProviding {
             if let data = try? encoder.encode(card.customFields),
                let json = String(data: data, encoding: .utf8) {
                 lines.append("customFields: \(DeskMarkdown.scalar(json))")
+            }
+        }
+        if !card.commentEntries.isEmpty {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            if let data = try? encoder.encode(card.commentEntries),
+               let json = String(data: data, encoding: .utf8) {
+                lines.append("commentEntries: \(DeskMarkdown.scalar(json))")
             }
         }
         lines.append("---")

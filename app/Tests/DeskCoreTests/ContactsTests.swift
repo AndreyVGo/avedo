@@ -201,6 +201,35 @@ struct ContactsTests {
         #expect(normalized.entries["a"] != nil)
     }
 
+    @Test func personContactsPresenceFollowsMapping() {
+        let url = mappingURL()
+        let model = DeskModel(snapshot: .empty, store: nil)
+        model.contactsMapFileURL = url
+        #expect(!model.isPersonInContacts("p1"))
+
+        var mapping = ContactsMapping()
+        mapping.entries["p1"] = ContactsMappingEntry(
+            personID: "p1",
+            contactIdentifier: "c1",
+            lastSyncedName: "Иван",
+            lastSyncedEmail: "",
+            lastSyncedPhone: "",
+            lastSyncedAt: 10
+        )
+        mapping.entries["p2"] = ContactsMappingEntry(
+            personID: "p2",
+            contactIdentifier: "",
+            lastSyncedName: "Без контакта",
+            lastSyncedEmail: "",
+            lastSyncedPhone: "",
+            lastSyncedAt: 10
+        )
+        mapping.save(to: url)
+        #expect(model.isPersonInContacts("p1"))
+        #expect(!model.isPersonInContacts("p2"))
+        #expect(!model.isPersonInContacts("нет-такого"))
+    }
+
     @Test func emptyAddressBookDoesNotRecreateMappedContacts() {
         let contacts = FakeContacts()
         contacts.contacts = []

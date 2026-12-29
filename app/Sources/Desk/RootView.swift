@@ -11,23 +11,63 @@ struct RootView: View {
     @DeskState private var drawerUserChoice: Bool?
     @DeskState private var showIntro = false
     @AppStorage("avedo.intro.seen") private var introSeen = false
+    @AppStorage("avedo.sidebar.width") private var sidebarWidth = 248.0
+    @AppStorage("avedo.drawer.width") private var drawerWidth = 360.0
+    @DeskState private var sidebarDragStart: Double?
+    @DeskState private var drawerDragStart: Double?
+    @DeskState private var settingsCategory: SetupView.SetupCategory = .general
 
     var body: some View {
         GeometryReader { geometry in
             let drawerHidden = model.place.section == .setup || (drawerUserChoice ?? (geometry.size.width < 1400))
+            let minSidebar: CGFloat = 190
+            let maxSidebar: CGFloat = 380
+            let minDrawer: CGFloat = 280
+            let maxDrawer: CGFloat = 520
+            let sidebarLimit = max(
+                minSidebar,
+                geometry.size.width - (drawerHidden ? 0 : min(max(CGFloat(drawerWidth), minDrawer), maxDrawer)) - 400
+            )
+            let sidebar = min(max(CGFloat(sidebarWidth), minSidebar), min(maxSidebar, sidebarLimit))
+            let drawerLimit = max(minDrawer, geometry.size.width - (sidebarCollapsed ? 0 : sidebar) - 400)
+            let drawer = min(max(CGFloat(drawerWidth), minDrawer), min(maxDrawer, drawerLimit))
             VStack(spacing: 0) {
                 panel(drawerHidden: drawerHidden)
                 Divider()
                 HStack(spacing: 0) {
                     if !sidebarCollapsed {
                         SidebarView(model: model)
-                        Divider()
+                            .frame(width: sidebar, alignment: .topLeading)
+                        PanelResizer(
+                            identifier: "sidebar-resize",
+                            onDrag: { translation in
+                                resizeSidebar(
+                                    translation: translation,
+                                    windowWidth: geometry.size.width,
+                                    drawerHidden: drawerHidden,
+                                    drawer: drawer
+                                )
+                            },
+                            onEnd: { sidebarDragStart = nil },
+                            onReset: { sidebarWidth = 248 }
+                        )
                     }
                     sectionBody
                     if !drawerHidden {
-                        Divider()
+                        PanelResizer(
+                            identifier: "drawer-resize",
+                            onDrag: { translation in
+                                resizeDrawer(
+                                    translation: translation,
+                                    windowWidth: geometry.size.width,
+                                    sidebar: sidebar
+                                )
+                            },
+                            onEnd: { drawerDragStart = nil },
+                            onReset: { drawerWidth = 360 }
+                        )
                         DrawerView(model: model)
-                            .frame(minWidth: 300, idealWidth: 360, maxWidth: 440)
+                            .frame(width: drawer)
                     }
                 }
             }
@@ -53,6 +93,10 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .avedoShowIntro)) { _ in
             showIntro = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .avedoOpenSettingsSections)) { _ in
+            settingsCategory = .sections
+            model.show(section: .setup)
         }
         .sheet(isPresented: $showIntro) {
             IntroView(model: model)
@@ -97,6 +141,31 @@ struct RootView: View {
 
     private func updateDockBadge(_ total: Int) {
         NSApp.dockTile.badgeLabel = total > 0 ? String(total) : nil
+    }
+
+    private func resizeSidebar(
+        translation: CGFloat,
+        windowWidth: CGFloat,
+        drawerHidden: Bool,
+        drawer: CGFloat
+    ) {
+        if sidebarDragStart == nil { sidebarDragStart = sidebarWidth }
+        let start = sidebarDragStart ?? sidebarWidth
+        let maxByWindow = max(190, windowWidth - (drawerHidden ? 0 : drawer) - 400)
+        let limit = min(380, maxByWindow)
+        sidebarWidth = Double(min(max(start + Double(translation), 190), Double(limit)))
+    }
+
+    private func resizeDrawer(
+        translation: CGFloat,
+        windowWidth: CGFloat,
+        sidebar: CGFloat
+    ) {
+        if drawerDragStart == nil { drawerDragStart = drawerWidth }
+        let start = drawerDragStart ?? drawerWidth
+        let maxByWindow = max(280, windowWidth - sidebar - 400)
+        let limit = min(520, maxByWindow)
+        drawerWidth = Double(min(max(start - Double(translation), 280), Double(limit)))
     }
 
     private func panel(drawerHidden: Bool) -> some View {
@@ -210,6 +279,10 @@ struct RootView: View {
                     Text(verbatim: text)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("section-count")
+                } else if section == .calendar {
+                    Text(verbatim: WindowCounts.eventsPhrase(count))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("section-count")
                 } else if section != .analytics && section != .setup {
                     Text(WindowCounts.phrase(count))
                         .foregroundStyle(.secondary)
@@ -259,7 +332,7 @@ struct RootView: View {
         case .people:
             PeopleView(model: model)
         case .setup:
-            SetupView(model: model, updates: updates)
+            SetupView(model: model, updates: updates, category: $settingsCategory)
         case .calendar:
             CalendarView(model: model)
         case .mail:

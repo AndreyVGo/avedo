@@ -37,6 +37,12 @@ extension DeskModel {
         mapping.save(to: contactsMapFile)
     }
 
+    /// Человек связан с контактом адресной книги «Контакты».
+    public func isPersonInContacts(_ personID: String) -> Bool {
+        guard let entry = loadContactsMapping().entries[personID] else { return false }
+        return !entry.contactIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// Исправляет старую ошибку синхронизации: компании, созданные из поля
     /// «Организация» контактов, получали тип «Вендор». Один раз переводим такие
     /// компании (по списку организаций из contacts-map.json) в «Другое».

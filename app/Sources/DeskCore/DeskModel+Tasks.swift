@@ -4,6 +4,7 @@ import Foundation
 public enum TaskLimits {
     public static let titleMaxLength = 200
     public static let descriptionMaxLength = 10000
+    public static let commentMaxLength = 4000
 }
 
 extension DeskModel {
@@ -148,6 +149,33 @@ extension DeskModel {
         cards.append(card)
         persist()
         return id
+    }
+
+    /// Добавляет комментарий в ленту задачи. Пустой и слишком длинный текст
+    /// отклоняется. Счётчик `comments` растёт вместе с лентой, а запись в Store
+    /// идёт одним шагом отмены.
+    @discardableResult
+    public func addTaskComment(
+        _ id: String,
+        text rawText: String,
+        author: String? = nil,
+        date: Date = Date()
+    ) -> Bool {
+        guard let text = trimmedNonEmpty(rawText),
+              text.count <= TaskLimits.commentMaxLength,
+              let current = card(id) else { return false }
+        let authorName = trimmedNonEmpty(author ?? "") ?? deskLocalized("Вы")
+        let comment = TaskComment(
+            id: nextID(prefix: "C", taken: Set(current.commentEntries.map(\.id))),
+            author: authorName,
+            text: text,
+            createdAt: date.timeIntervalSince1970
+        )
+        updateCard(id) { card in
+            card.commentEntries.append(comment)
+            card.comments = max(card.comments + 1, card.commentEntries.count)
+        }
+        return true
     }
 
     public func setDescription(_ id: String, _ text: String) {

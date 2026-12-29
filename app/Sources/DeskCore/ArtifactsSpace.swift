@@ -86,6 +86,23 @@ public enum ArtifactTypeFilter: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Фильтр доступности файла в списке артефактов.
+public enum ArtifactAvailabilityFilter: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case available
+    case missing
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .all: deskLocalized("Все")
+        case .available: deskLocalized("Доступны")
+        case .missing: deskLocalized("Пропали")
+        }
+    }
+}
+
 /// Производный снимок артефактов по компаниям, проектам и задачам.
 /// Ничего не хранит в данных: строится из компаний, дерева проектов,
 /// задач и локального реестра артефактов.
@@ -161,17 +178,27 @@ public struct ArtifactSpace: Equatable, Sendable {
     public var companiesCount: Int { entries.filter { entry in entry.contexts.contains { $0.companyID != nil } }.count }
     public var unownedProjectsCount: Int { entries.filter { entry in entry.contexts.contains { $0.projectID != nil && $0.companyID == nil } }.count }
     public var tasksCount: Int { entries.filter { entry in entry.contexts.contains { $0.taskID != nil } }.count }
+    public var missingCount: Int { entries.filter { !$0.isAvailable }.count }
 
-    /// Записи для выбранной области с учётом поиска и фильтра типа.
+    /// Записи для выбранной области с учётом поиска, фильтра типа и доступности.
     public func entries(
         for scope: ArtifactScope,
         query: String = "",
-        type: ArtifactTypeFilter = .all
+        type: ArtifactTypeFilter = .all,
+        availability: ArtifactAvailabilityFilter = .all
     ) -> [Entry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return entries.filter { entry in
             guard matches(entry: entry, scope: scope) else { return false }
             guard type.matches(kind: entry.kind, path: entry.path, title: entry.title) else { return false }
+            switch availability {
+            case .all:
+                break
+            case .available:
+                guard entry.isAvailable else { return false }
+            case .missing:
+                guard !entry.isAvailable else { return false }
+            }
             guard !trimmed.isEmpty else { return true }
             let haystack = [
                 entry.title,
@@ -188,6 +215,18 @@ public struct ArtifactSpace: Equatable, Sendable {
             }
             return haystack.joined(separator: " ").lowercased().contains(trimmed)
         }
+    }
+
+    /// Счётчики фильтра доступности в области с учётом поиска и типа.
+    /// Сам фильтр доступности в счётчики не входит.
+    public func availabilityCounts(
+        for scope: ArtifactScope,
+        query: String = "",
+        type: ArtifactTypeFilter = .all
+    ) -> (all: Int, available: Int, missing: Int) {
+        let base = entries(for: scope, query: query, type: type)
+        let missing = base.filter { !$0.isAvailable }.count
+        return (base.count, base.count - missing, missing)
     }
 
     /// Контексты записи внутри выбранной области — для подписи строки.

@@ -1,32 +1,30 @@
 import DeskCore
 import SwiftUI
 
-/// Список дашбордов и открытый дашборд. Дашборд — сетка виджетов,
-/// виджет ссылается на сохранённый отчёт или диаграмму.
+/// Рабочая область дашборда: канвас сетки виджетов, листы переименования
+/// и выбора источника виджета. Список дашбордов живёт слева в разделе.
 struct AnalyticsDashboardsView: View {
     @ObservedObject var model: DeskModel
+    var dashboard: AnalyticsDashboard
     @DeskState private var renaming: AnalyticsDashboard?
     @DeskState private var picker: AnalyticsWidgetPickerTarget?
 
     var body: some View {
-        Group {
-            if let dashboard = model.analyticsSelectedDashboard {
-                AnalyticsDashboardCanvas(
-                    model: model,
-                    dashboard: dashboard,
-                    onRequestWidgetPicker: { picker = $0 }
-                )
-                .id(dashboard.id)
-            } else {
-                list
+        AnalyticsDashboardCanvas(
+            model: model,
+            dashboard: dashboard,
+            onRequestWidgetPicker: { picker = $0 },
+            onRename: {
+                renaming = model.analyticsDashboard(dashboard.id) ?? dashboard
             }
-        }
+        )
+        .id(dashboard.id)
         // Листы живут на общем контейнере, а не внутри веток условия:
-        // SwiftUI не показывает лист, прикреплённый к сменяемой ветке
-        // (список ↔ канвас), а канвас вдобавок пересобирается при правке виджетов.
-        .sheet(item: $renaming) { dashboard in
-            AnalyticsDashboardEditor(model: model, dashboard: dashboard)
-                .id(dashboard.id)
+        // SwiftUI не показывает лист, прикреплённый к сменяемой ветке,
+        // а канвас вдобавок пересобирается при правке виджетов.
+        .sheet(item: $renaming) { item in
+            AnalyticsDashboardEditor(model: model, dashboard: item)
+                .id(item.id)
         }
         .sheet(item: $picker) { target in
             AnalyticsWidgetPicker(model: model, target: target) { source in
@@ -38,86 +36,17 @@ struct AnalyticsDashboardsView: View {
             }
         }
     }
-
-    private var list: some View {
-        DirectoryScaffold(
-            items: model.analyticsDashboards,
-            controls: { controls },
-            header: { headerRow },
-            row: { dashboard in
-                row(dashboard)
-            },
-            empty: {
-                DirectoryEmptyState(title: "Пока пусто.", systemImage: "square.grid.2x2")
-            }
-        )
-        .accessibilityIdentifier("analytics-dashboards")
-    }
-
-    private var controls: some View {
-        HStack(spacing: 12) {
-            Button("＋ Дашборд") {
-                model.createAnalyticsDashboard()
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("analytics-add-dashboard")
-            Spacer(minLength: 8)
-        }
-    }
-
-    private var headerRow: some View {
-        HStack(spacing: 12) {
-            DirectoryHeaderCell("Дашборд")
-            DirectoryHeaderCell("Виджетов", width: 96, alignment: .trailing)
-            DirectoryHeaderCell("", width: 24, alignment: .center)
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-    }
-
-    private func row(_ dashboard: AnalyticsDashboard) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(dashboard.title)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("\(dashboard.widgets.count)")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 96, alignment: .trailing)
-            EllipsisMenu(
-                label: "Действия с \(dashboard.title)",
-                identifier: "analytics-dashboard-menu-\(dashboard.id)"
-            ) {
-                Button("Открыть") {
-                    model.selectAnalyticsDashboard(dashboard.id)
-                }
-                Button("Переименовать") {
-                    renaming = dashboard
-                }
-                Button("Дублировать") {
-                    model.duplicateAnalyticsDashboard(dashboard.id)
-                }
-                Divider()
-                Button("Удалить", role: .destructive) {
-                    model.deleteAnalyticsDashboard(dashboard.id)
-                }
-            }
-        }
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
-        .onTapGesture { model.selectAnalyticsDashboard(dashboard.id) }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("analytics-dashboard-\(dashboard.id)")
-    }
 }
 
 // MARK: - Канвас
 
-/// Канвас дашборда: сетка карточек, режим правки и добавление виджета.
+/// Канвас дашборда: шапка с «Править» и «＋ Виджет», сетка карточек,
+/// встроенные ручки правки и пустое состояние.
 struct AnalyticsDashboardCanvas: View {
     @ObservedObject var model: DeskModel
     var dashboard: AnalyticsDashboard
     var onRequestWidgetPicker: (AnalyticsWidgetPickerTarget) -> Void
+    var onRename: () -> Void = {}
     @DeskState private var editing = false
 
     private var current: AnalyticsDashboard {
@@ -126,13 +55,13 @@ struct AnalyticsDashboardCanvas: View {
 
     private var columns: [GridItem] {
         [
-            GridItem(.flexible(), spacing: 12),
-            GridItem(.flexible(), spacing: 12),
+            GridItem(.flexible(), spacing: 10, alignment: .top),
+            GridItem(.flexible(), spacing: 10, alignment: .top),
         ]
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             header
             if current.widgets.isEmpty {
                 empty
@@ -140,38 +69,52 @@ struct AnalyticsDashboardCanvas: View {
                 grid
             }
         }
-        .padding(.horizontal, DeskSpacing.page)
-        .padding(.top, 4)
-        .padding(.bottom, DeskSpacing.page)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("analytics-dashboard")
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Button {
-                model.selectAnalyticsDashboard(nil)
-            } label: {
-                Image(systemName: "chevron.left")
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Дашборды")
-            .accessibilityIdentifier("analytics-dashboard-back")
+        HStack(alignment: .center, spacing: 8) {
             Text(current.title)
-                .font(.title2.bold())
+                .font(.system(size: 18, weight: .bold))
                 .lineLimit(1)
+                .truncationMode(.tail)
             Spacer(minLength: 8)
             Toggle("Править", isOn: $editing)
                 .toggleStyle(.button)
+                .controlSize(.small)
                 .accessibilityIdentifier("analytics-dashboard-edit")
-            Button("＋ Виджет") {
-                onRequestWidgetPicker(
-                    AnalyticsWidgetPickerTarget(dashboardID: current.id, widgetID: nil, current: nil)
-                )
+            Button {
+                requestWidgetPicker()
+            } label: {
+                Label("Виджет", systemImage: "plus")
             }
             .buttonStyle(.borderedProminent)
+            .controlSize(.small)
             .accessibilityIdentifier("analytics-add-widget")
+            EllipsisMenu(
+                label: "Действия с дашбордом",
+                identifier: "analytics-dashboard-menu-\(current.id)"
+            ) {
+                Button("Переименовать") { onRename() }
+                Button("Дублировать") {
+                    model.duplicateAnalyticsDashboard(current.id)
+                }
+                Divider()
+                Button("Удалить", role: .destructive) {
+                    model.deleteAnalyticsDashboard(current.id)
+                }
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+    }
+
+    private func requestWidgetPicker() {
+        onRequestWidgetPicker(
+            AnalyticsWidgetPickerTarget(dashboardID: current.id, widgetID: nil, current: nil)
+        )
     }
 
     private var empty: some View {
@@ -180,9 +123,7 @@ struct AnalyticsDashboardCanvas: View {
             systemImage: "square.grid.2x2",
             actionTitle: "＋ Виджет",
             action: {
-                onRequestWidgetPicker(
-                    AnalyticsWidgetPickerTarget(dashboardID: current.id, widgetID: nil, current: nil)
-                )
+                requestWidgetPicker()
             }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -191,12 +132,12 @@ struct AnalyticsDashboardCanvas: View {
 
     private var grid: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(current.gridRows.enumerated()), id: \.offset) { _, row in
                     if row.count == 1, row[0].span == .full {
                         card(row[0])
                     } else {
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                             ForEach(row) { widget in
                                 card(widget)
                             }
@@ -204,7 +145,9 @@ struct AnalyticsDashboardCanvas: View {
                     }
                 }
             }
-            .padding(.bottom, 8)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("analytics-dashboard-grid")
@@ -360,7 +303,7 @@ struct AnalyticsWidgetPickerTarget: Identifiable {
     }
 }
 
-/// Лист выбора отчёта или диаграммы для виджета.
+/// Лист выбора отчёта или диаграммы для виджета по разделам.
 struct AnalyticsWidgetPicker: View {
     @ObservedObject var model: DeskModel
     var target: AnalyticsWidgetPickerTarget

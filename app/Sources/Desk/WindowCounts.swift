@@ -64,6 +64,12 @@ enum WindowCounts {
         Plural.objects(count)
     }
 
+    /// Заголовок раздела «Календарь»: «Нет событий», «1 событие», «2 события», «5 событий»;
+    /// в английской локали — «No events», «1 event», «N events».
+    static func eventsPhrase(_ count: Int) -> String {
+        Plural.events(count)
+    }
+
     private static func sectionTotal(_ model: DeskModel, _ section: DeskCore.Section) -> Int {
         switch section {
         case .contracts: return model.contracts.count

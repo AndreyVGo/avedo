@@ -268,4 +268,65 @@ struct ArtifactsSpaceTests {
         #expect(space.entries(for: .all, type: .other).map(\.id) == ["x1"])
         #expect(space.entries(for: .all, type: .pdf).map(\.id) == ["x2"])
     }
+
+    @Test func availabilityFilterAndCountsWorkInScope() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("artifacts-availability-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let presentFile = dir.appendingPathComponent("Есть.pdf")
+        try Data("x".utf8).write(to: presentFile)
+        let present = ArtifactRecord(
+            id: "present",
+            title: "Есть.pdf",
+            path: presentFile.path,
+            kind: "com.adobe.pdf",
+            size: 10,
+            modified: 200,
+            added: 200
+        )
+        let missing = ArtifactRecord(
+            id: "missing",
+            title: "Нет.pdf",
+            path: dir.appendingPathComponent("Нет.pdf").path,
+            kind: "com.adobe.pdf",
+            size: 10,
+            modified: 100,
+            added: 100
+        )
+        let contract = ContractNode(
+            id: "p1",
+            kind: .contract,
+            title: "Проект",
+            companyID: "c1",
+            artifacts: [
+                ArtifactLink(id: "present", title: "Есть.pdf"),
+                ArtifactLink(id: "missing", title: "Нет.pdf"),
+            ]
+        )
+        let space = ArtifactSpace.build(
+            companies: [Company(id: "c1", name: "Компания", kind: .customer)],
+            contracts: [contract],
+            cards: [],
+            registry: ArtifactsMap(entries: ["present": present, "missing": missing])
+        )
+        #expect(space.missingCount == 1)
+        #expect(space.entries(for: .all, availability: .available).map(\.id) == ["present"])
+        #expect(space.entries(for: .all, availability: .missing).map(\.id) == ["missing"])
+        #expect(space.entries(for: .all, query: "есть", availability: .available).map(\.id) == ["present"])
+        #expect(space.entries(for: .all, query: "есть", availability: .missing).isEmpty)
+        #expect(space.entries(for: .project("p1"), type: .pdf, availability: .available).map(\.id) == ["present"])
+        let all = space.availabilityCounts(for: .all)
+        #expect(all.all == 2)
+        #expect(all.available == 1)
+        #expect(all.missing == 1)
+        let filtered = space.availabilityCounts(for: .all, query: "есть")
+        #expect(filtered.all == 1)
+        #expect(filtered.available == 1)
+        #expect(filtered.missing == 0)
+        let pdfs = space.availabilityCounts(for: .company("c1"), type: .pdf)
+        #expect(pdfs.all == 2)
+        #expect(pdfs.available == 1)
+        #expect(pdfs.missing == 1)
+    }
 }

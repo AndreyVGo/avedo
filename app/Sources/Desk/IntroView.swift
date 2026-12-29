@@ -21,9 +21,10 @@ struct IntroView: View {
                 Button("Настроить разделы") {
                     introSeen = true
                     dismiss()
-                    model.show(section: .setup)
+                    NotificationCenter.default.post(name: .avedoOpenSettingsSections, object: nil)
                 }
                 .buttonStyle(.bordered)
+                .accessibilityIdentifier("intro-configure-sections")
                 Spacer()
                 Button("Начать") {
                     introSeen = true

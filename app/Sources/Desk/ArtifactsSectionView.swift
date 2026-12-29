@@ -40,24 +40,61 @@ enum ArtifactDisplay {
         return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
 
-    /// Строка метаданных: «PDF · 180 КБ», «Папка», «PNG».
-    static func metaText(record: ArtifactRecord?) -> String {
-        guard let record else { return "" }
-        if isDirectory(kind: record.kind, path: record.path) { return "Папка" }
+    /// Подпись типа файла: «PDF», «Папка», «Изображение JPEG».
+    static func typeLabel(kind: String?, path: String, title: String = "") -> String? {
+        let label = contentType(kind: kind, path: path, title: title)?.localizedDescription
+        if let label, !label.isEmpty { return label }
+        if let ext = Self.extensionName(path: path, title: title) {
+            return ext.uppercased()
+        }
+        return nil
+    }
+
+    /// Строка метаданных по полям записи: «PDF · 180 КБ», «Папка».
+    static func metaText(kind: String?, path: String, title: String, size: Int64?) -> String {
+        if isDirectory(kind: kind, path: path) { return deskLocalized("Папка") }
         var parts: [String] = []
-        if let label = kindLabel(kind: record.kind, path: record.path), !label.isEmpty {
+        if let label = typeLabel(kind: kind, path: path, title: title), !label.isEmpty {
             parts.append(label)
         }
-        if let size = sizeText(record.size) {
-            parts.append(size)
+        if let sizeText = sizeText(size) {
+            parts.append(sizeText)
         }
         return parts.joined(separator: " · ")
     }
 
-    private static func contentType(kind: String?, path: String) -> UTType? {
+    /// Строка метаданных: «PDF · 180 КБ», «Папка», «PNG».
+    static func metaText(record: ArtifactRecord?) -> String {
+        guard let record else { return "" }
+        return metaText(kind: record.kind, path: record.path, title: record.title, size: record.size)
+    }
+
+    /// Системный цвет категории файла для плитки значка.
+    static func tint(kind: String?, path: String, title: String = "") -> Color {
+        guard let type = contentType(kind: kind, path: path, title: title) else {
+            return Color(nsColor: .systemOrange)
+        }
+        if type.conforms(to: .folder) { return Color(nsColor: .systemOrange) }
+        if type.conforms(to: .pdf) { return Color(nsColor: .systemRed) }
+        if type.conforms(to: .spreadsheet) { return Color(nsColor: .systemGreen) }
+        if type.conforms(to: .image) { return Color(nsColor: .systemPurple) }
+        if type.conforms(to: .plainText) || type.conforms(to: .text) { return Color(nsColor: .systemBlue) }
+        return Color(nsColor: .systemOrange)
+    }
+
+    private static func extensionName(path: String, title: String) -> String? {
+        let pathExtension = (path as NSString).pathExtension
+        if !pathExtension.isEmpty { return pathExtension }
+        let titleExtension = (title as NSString).pathExtension
+        return titleExtension.isEmpty ? nil : titleExtension
+    }
+
+    private static func contentType(kind: String?, path: String, title: String = "") -> UTType? {
         if let kind, !kind.isEmpty, let type = UTType(kind) { return type }
         let ext = (path as NSString).pathExtension
         if !ext.isEmpty, let type = UTType(filenameExtension: ext) { return type }
+        let titleExtension = (title as NSString).pathExtension
+        if !titleExtension.isEmpty, let type = UTType(filenameExtension: titleExtension) { return type }
         return nil
     }
 }

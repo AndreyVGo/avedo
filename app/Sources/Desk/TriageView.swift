@@ -5,43 +5,14 @@ import SwiftUI
 /// Раздел «Разобрать»: новые задачи из «Напоминаний», которым нужен родитель.
 struct TriageView: View {
     @ObservedObject var model: DeskModel
-    @DeskState private var filter: Filter = .all
     @DeskState private var searchText = ""
-
-    private enum Filter: String, CaseIterable, Identifiable {
-        case all
-        case open
-        case closed
-
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .all: deskLocalized("Все")
-            case .open: deskLocalized("Новые")
-            case .closed: deskLocalized("Закрытые")
-            }
-        }
-    }
 
     var body: some View {
         let cards = model.triageCards()
-        let openCount = cards.filter { $0.column != .done }.count
-        let closedCount = cards.count - openCount
         let visible = visibleCards(cards)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Picker("Фильтр очереди", selection: $filter) {
-                    Text("\(Filter.all.title) \(cards.count)").tag(Filter.all)
-                    Text("\(Filter.open.title) \(openCount)").tag(Filter.open)
-                    Text("\(Filter.closed.title) \(closedCount)").tag(Filter.closed)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 268)
-                .accessibilityLabel("Фильтр очереди")
-                .accessibilityIdentifier("triage-filter")
-                Spacer(minLength: 8)
+                Spacer(minLength: 0)
                 searchField
             }
             .padding(.top, 2)
@@ -77,11 +48,6 @@ struct TriageView: View {
     private func visibleCards(_ cards: [WorkCard]) -> [WorkCard] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return cards.filter { card in
-            switch filter {
-            case .all: break
-            case .open: if card.column == .done { return false }
-            case .closed: if card.column != .done { return false }
-            }
             guard !query.isEmpty else { return true }
             if card.title.lowercased().contains(query) { return true }
             if let branch = card.branches.first?.name.lowercased(), branch.contains(query) { return true }
@@ -145,10 +111,19 @@ private struct TriageRow: View {
     var body: some View {
         let destinations = model.treeDestinations(for: card.id)
         HStack(alignment: .center, spacing: 10) {
-            Image(systemName: card.column == .done ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-                .frame(width: 16, height: 16)
+            Button {
+                model.move(card.id, to: card.column == .done ? .work : .done)
+            } label: {
+                Image(systemName: card.column == .done ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(card.column == .done ? "Вернуть в работу" : "Закрыть задачу")
+            .accessibilityLabel(card.column == .done ? "Вернуть в работу" : "Закрыть задачу")
+            .accessibilityIdentifier("triage-status-\(card.id)")
             VStack(alignment: .leading, spacing: 4) {
                 Button {
                     model.open(card.id)
@@ -193,7 +168,8 @@ private struct TriageRow: View {
                 .accessibilityIdentifier("triage-subtask-\(card.id)")
                 Menu {
                     Button("Открыть задачу") { model.open(card.id) }
-                    Button("В корень") { model.triageMoveToRoot(card.id) }
+                    statusActions
+                    Button("Оставить без привязки") { model.triageMoveToRoot(card.id) }
                         .accessibilityIdentifier("triage-root-\(card.id)")
                 } label: {
                     Image(systemName: "ellipsis")
@@ -222,79 +198,63 @@ private struct TriageRow: View {
         .shadow(color: Color.black.opacity(0.04), radius: 1, x: 0, y: 1)
         .contextMenu {
             Button("Открыть задачу") { model.open(card.id) }
+            statusActions
             parentActions(destinations: destinations)
-            Button("В корень") { model.triageMoveToRoot(card.id) }
+            Button("Оставить без привязки") { model.triageMoveToRoot(card.id) }
                 .accessibilityIdentifier("triage-root-\(card.id)")
         }
+    }
+
+    @ViewBuilder
+    private var statusActions: some View {
+        Menu("Статус") {
+            ForEach(WorkColumn.allCases) { column in
+                Button {
+                    model.move(card.id, to: column)
+                } label: {
+                    HStack {
+                        Text(verbatim: column.title)
+                        if card.column == column {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("triage-status-menu-\(card.id)")
     }
 
     private var metaRow: some View {
         HStack(spacing: 6) {
             if let branch = card.branches.first {
-                chip(icon: "folder", text: branch.name)
+                TaskMetaChip(icon: "folder", text: branch.name)
             }
             if let who = card.who?.trimmingCharacters(in: .whitespacesAndNewlines), !who.isEmpty {
-                chip(icon: nil, text: who)
+                TaskMetaChip(icon: nil, text: who)
             }
             if !card.letters.isEmpty {
-                countIcon("envelope", card.letters.count)
+                TaskCountIcon(symbol: "envelope", count: card.letters.count)
             }
             if !card.notes.isEmpty {
-                countIcon("note.text", card.notes.count)
+                TaskCountIcon(symbol: "note.text", count: card.notes.count)
             }
             if !card.artifacts.isEmpty {
-                countIcon("paperclip", card.artifacts.count)
+                TaskCountIcon(symbol: "paperclip", count: card.artifacts.count)
             }
             if card.comments > 0 {
-                countIcon("bubble.left", card.comments)
+                TaskCountIcon(symbol: "bubble.left", count: card.comments)
             }
             HStack(spacing: 4) {
                 Circle()
-                    .fill(taskColumnColor(card.column))
+                    .fill(TaskStyle.columnColor(card.column))
                     .frame(width: 6, height: 6)
                 Text(verbatim: card.column.title)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            quadrantBadge
+            TaskQuadrantBadge(quadrant: card.quadrant)
         }
-    }
-
-    private var quadrantBadge: some View {
-        let pair = quadrantColors(card.quadrant)
-        return Text("Q\(card.quadrant)")
-            .font(.system(size: 9.5, weight: .bold))
-            .foregroundStyle(pair.foreground)
-            .padding(.horizontal, 4)
-            .frame(height: 17)
-            .background(pair.background, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-    }
-
-    private func chip(icon: String?, text: String) -> some View {
-        HStack(spacing: 4) {
-            if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 10))
-            }
-            Text(verbatim: text)
-                .lineLimit(1)
-        }
-        .font(.system(size: 10.5))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 6)
-        .frame(height: 18)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-    }
-
-    private func countIcon(_ symbol: String, _ count: Int) -> some View {
-        HStack(spacing: 2) {
-            Image(systemName: symbol)
-                .font(.system(size: 10))
-            Text("\(count)")
-                .font(.system(size: 10.5))
-        }
-        .foregroundStyle(.tertiary)
     }
 
     @ViewBuilder
@@ -308,29 +268,6 @@ private struct TriageRow: View {
                     model.triageMakeSubtask(card.id, of: destination.id)
                 }
             }
-        }
-    }
-
-    private func taskColumnColor(_ column: WorkColumn) -> Color {
-        switch column {
-        case .new: Color(nsColor: .secondaryLabelColor)
-        case .back: Color(nsColor: .systemOrange)
-        case .work: Color(nsColor: .systemGreen)
-        case .wait: Color(nsColor: .systemBlue)
-        case .done: Color(nsColor: .tertiaryLabelColor)
-        }
-    }
-
-    private func quadrantColors(_ quadrant: Int) -> (foreground: Color, background: Color) {
-        switch quadrant {
-        case 1:
-            (Color(nsColor: .systemOrange), Color(nsColor: .systemOrange).opacity(0.12))
-        case 2:
-            (Color(nsColor: .systemPurple), Color(nsColor: .systemPurple).opacity(0.12))
-        case 3:
-            (Color(nsColor: .systemTeal), Color(nsColor: .systemTeal).opacity(0.11))
-        default:
-            (Color(nsColor: .secondaryLabelColor), Color.primary.opacity(0.05))
         }
     }
 }

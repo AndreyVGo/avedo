@@ -12,11 +12,10 @@ struct NotesView: View {
     @DeskState private var expanded: Set<String> = ["companiesGroup", "projectsGroup"]
     @DeskState private var readerOpen = false
     @DeskState private var activeSheet: NotesSheet?
-    @DeskState private var createEntity: NotesWikiNode?
+    @DeskState private var createTargetID: String?
     @DeskState private var createSaving = false
     @DeskState private var newTitle = ""
     @DeskState private var newBody = ""
-    @DeskState private var newFolderID: String?
     @DeskState private var editID: String?
     @DeskState private var editTitle = ""
     @DeskState private var editBody = ""
@@ -40,17 +39,26 @@ struct NotesView: View {
 
     private enum NotesSheet: String, Identifiable {
         case create
-        case edit
         case move
         case folder
         var id: String { rawValue }
     }
 
-    /// Последнее состояние полей листа редактирования: нужно для сравнения
+    /// Последнее состояние полей редактора: нужно для сравнения
     /// с уже сохранённым и для отложенного повтора записи.
     private struct NoteEditDraft: Equatable {
         var title: String
         var body: String
+    }
+
+    private struct CreateTarget: Identifiable {
+        let id: String
+        let title: String
+        let path: String
+        let icon: String
+        let entity: NotesWikiNode?
+        let folderID: String?
+        let nodeID: String?
     }
 
     @MainActor
@@ -83,6 +91,7 @@ struct NotesView: View {
             }
         }
         .onDisappear {
+            stopInlineEditing()
             model.flushNotesIndex()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
@@ -90,6 +99,7 @@ struct NotesView: View {
         }
         .onChange(of: model.notesOpenReaderToken) { _ in
             if model.notesNote != nil || model.notesSelectedID != nil {
+                stopInlineEditing()
                 readerOpen = true
             }
         }
@@ -142,11 +152,16 @@ struct NotesView: View {
             if picture.folders.isEmpty && picture.notes.isEmpty && model.notesIndexEntries.isEmpty {
                 emptyState
             } else {
-                HStack(alignment: .top, spacing: 0) {
-                    sidebar
-                        .frame(width: 208)
+                notesToolbar
+                Divider()
+                HStack(spacing: 0) {
+                    treePane
+                        .frame(width: 248)
                     Divider()
-                    rightPane
+                    listPane
+                        .frame(width: 320)
+                    Divider()
+                    readerPane
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -207,15 +222,19 @@ struct NotesView: View {
         }
         .onChange(of: model.notesSelectedID) { value in
             if value == nil {
+                stopInlineEditing()
                 readerOpen = false
+            } else {
+                readerOpen = true
+                if let editing = editID, editing != value {
+                    stopInlineEditing()
+                }
             }
         }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .create:
                 createSheet
-            case .edit:
-                editSheet
             case .move:
                 moveSheet
             case .folder:
@@ -232,7 +251,12 @@ struct NotesView: View {
                     deleteID = nil
                     model.deleteNote(id: id) { ok in
                         if ok {
-                            readerOpen = false
+                            let list = model.notes(in: currentNode)
+                            if let first = list.first {
+                                openNote(first.id)
+                            } else {
+                                readerOpen = false
+                            }
                         }
                     }
                 }
@@ -241,7 +265,7 @@ struct NotesView: View {
                 deleteID = nil
             }
         } message: {
-            Text("Удалить заметку? Она попадёт в „Недавно удалённые“ в Заметках")
+            Text(verbatim: deleteMessage)
         }
     }
 
@@ -260,63 +284,42 @@ struct NotesView: View {
         .accessibilityIdentifier("notes-note")
     }
 
-    // MARK: - Левая колонка: поиск и wiki-дерево
+    // MARK: - Тулбар раздела
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 4) {
-                searchField
-                Button {
-                    model.loadNotes(force: true)
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .frame(width: 18, height: 18)
-                }
-                .buttonStyle(.borderless)
-                .help("Перечитать заметки из «Заметок»")
-                .accessibilityLabel("Обновить заметки")
-                .accessibilityIdentifier("notes-refresh")
-                Menu {
-                    Button("Новая папка…") {
-                        openNewFolder()
-                    }
-                    .accessibilityIdentifier("notes-new-folder")
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .frame(width: 18, height: 18)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Действия с папками")
-                .accessibilityLabel("Действия с папками")
-                .accessibilityIdentifier("notes-menu")
+    private var notesToolbar: some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            searchField
+                .frame(width: 248)
+            Button {
+                model.loadNotes(force: true)
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .frame(width: 18, height: 18)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
-            Divider()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    ForEach(visibleTreeRows) { row in
-                        NotesTreeRow(
-                            node: row.node,
-                            depth: row.depth,
-                            isSelected: selectedNodeID == row.node.id,
-                            isExpanded: row.expanded,
-                            hasChildren: !row.node.children.isEmpty,
-                            icon: icon(for: row.node),
-                            count: treeCount(for: row.node),
-                            onToggle: { toggle(row.node.id) },
-                            onSelect: { selectNode(row.node.id) }
-                        )
-                    }
+            .buttonStyle(.borderless)
+            .help("Перечитать заметки из «Заметок»")
+            .accessibilityLabel("Обновить заметки")
+            .accessibilityIdentifier("notes-refresh")
+            EllipsisMenu(label: "Действия с папками", identifier: "notes-menu", framed: false) {
+                Button("Новая папка…") {
+                    openNewFolder()
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("notes-new-folder")
             }
-            .accessibilityIdentifier("notes-tree")
+            Button {
+                startCreate()
+            } label: {
+                Label("Новая заметка", systemImage: "plus")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .keyboardShortcut("n", modifiers: .command)
+            .accessibilityLabel("Новая заметка")
+            .accessibilityIdentifier("notes-create")
         }
+        .padding(.horizontal, DeskSpacing.page)
+        .padding(.vertical, 8)
     }
 
     private var searchField: some View {
@@ -349,6 +352,12 @@ struct NotesView: View {
         !debouncedQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var activeQuery: String {
+        isSearching ? debouncedQuery.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    }
+
+    // MARK: - Левая колонка: дерево
+
     private struct TreeRowItem: Identifiable {
         let node: NotesWikiNode
         let depth: Int
@@ -357,42 +366,56 @@ struct NotesView: View {
     }
 
     private var visibleTreeRows: [TreeRowItem] {
-        let roots = filteredTree(model.notesWikiTree)
         var result: [TreeRowItem] = []
-        let searching = isSearching
         func append(_ nodes: [NotesWikiNode], depth: Int) {
             for node in nodes {
                 let hasChildren = !node.children.isEmpty
-                let isExpanded = hasChildren && (searching || expanded.contains(node.id))
+                let isExpanded = hasChildren && expanded.contains(node.id)
                 result.append(TreeRowItem(node: node, depth: depth, expanded: isExpanded))
                 if isExpanded {
                     append(node.children, depth: depth + 1)
                 }
             }
         }
-        append(roots, depth: 0)
+        append(model.notesWikiTree, depth: 0)
         return result
     }
 
-    /// Фильтр дерева по названию узлов без чтения тел: совпавшие узлы и их предки.
-    private func filteredTree(_ nodes: [NotesWikiNode]) -> [NotesWikiNode] {
-        let needle = debouncedQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !needle.isEmpty else { return nodes }
-        var result: [NotesWikiNode] = []
-        for node in nodes {
-            let kids = filteredTree(node.children)
-            let selfMatch = node.title.lowercased().contains(needle)
-            if selfMatch || !kids.isEmpty {
-                var copy = node
-                copy.children = kids
-                result.append(copy)
+    private var treePane: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Папки и сущности")
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(visibleTreeRows) { row in
+                        NotesTreeRow(
+                            node: row.node,
+                            depth: row.depth,
+                            isSelected: selectedNodeID == row.node.id,
+                            isExpanded: row.expanded,
+                            hasChildren: !row.node.children.isEmpty,
+                            icon: icon(for: row.node),
+                            count: treeCount(for: row.node),
+                            onToggle: { toggle(row.node.id) },
+                            onSelect: { selectNode(row.node.id) }
+                        )
+                    }
+                }
+                .padding(.horizontal, 5)
+                .padding(.bottom, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .accessibilityIdentifier("notes-tree")
         }
-        return result
+        .frame(maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func treeCount(for node: NotesWikiNode) -> Int {
-        node.kind.isEntity ? node.noteCount : node.totalCount
+        node.totalCount
     }
 
     private func toggle(_ id: String) {
@@ -404,11 +427,23 @@ struct NotesView: View {
     }
 
     private func selectNode(_ id: String) {
+        stopInlineEditing()
         selectedNodeID = id
-        readerOpen = false
+        showsTaskPicker = false
         if !query.isEmpty { query = "" }
         if !debouncedQuery.isEmpty { debouncedQuery = "" }
         expandAncestors(of: id)
+        let list = model.notes(in: currentNode)
+        if let first = list.first {
+            if model.notesSelectedID == first.id, model.notesNote?.id == first.id {
+                readerOpen = true
+            } else {
+                model.openNote(first.id)
+                readerOpen = true
+            }
+        } else {
+            readerOpen = false
+        }
     }
 
     private func expandAncestors(of id: String) {
@@ -423,18 +458,12 @@ struct NotesView: View {
         }
     }
 
-    // MARK: - Правая колонка
-
-    @ViewBuilder
-    private var rightPane: some View {
-        if readerOpen, model.notesSelectedID != nil {
-            readerPane
-        } else if isSearching {
-            searchResultsPane
-        } else {
-            nodePane
-        }
+    private func focusNode(_ id: String) {
+        selectedNodeID = id
+        expandAncestors(of: id)
     }
+
+    // MARK: - Средняя колонка: список заметок
 
     private var currentNode: NotesWikiNode {
         let snapshot = model.notesWikiSnapshot
@@ -447,50 +476,59 @@ struct NotesView: View {
         return NotesWikiNode(id: "all", kind: .all, title: NotesWiki.allTitle, noteCount: 0, totalCount: 0)
     }
 
-    private var nodePane: some View {
-        let node = currentNode
-        let notes = model.notes(in: node)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                breadcrumbs(node)
-                nodeHeader(node, notesCount: notes.count)
-                if node.kind.isEntity, !node.children.isEmpty {
-                    nestedSections(node.children)
+    private var listPane: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            listHeader
+            Divider()
+            if isSearching {
+                searchResultsList
+            } else {
+                nodeNotesList
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var listHeader: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if isSearching {
+                Text("Поиск по всем заметкам")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: String(format: deskLocalized("Поиск: «%@»"), activeQuery))
+                        .font(.system(size: 15, weight: .bold))
+                        .lineLimit(1)
+                        .accessibilityIdentifier("notes-search-title")
+                    Spacer(minLength: 4)
+                    Text(verbatim: String(format: deskLocalized("Найдено: %d"), searchResults.count))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .accessibilityIdentifier("notes-search-count")
                 }
-                Divider()
-                if notes.isEmpty {
-                    emptyNodeState(node)
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(notes) { note in
-                            NotesNoteRow(
-                                note: note,
-                                meta: noteMeta(note, detailed: false),
-                                selected: model.notesSelectedID == note.id,
-                                canCopyText: !note.protected,
-                                canCreateTextCopy: model.canCreateTextCopy(of: note.id),
-                                onOpen: {
-                                    openNote(note.id)
-                                },
-                                onOpenInNotes: {
-                                    model.showNoteInApp(note.id)
-                                },
-                                onCopyText: {
-                                    copyNoteText(note.id)
-                                },
-                                onCreateTextCopy: {
-                                    model.createTextCopy(of: note.id)
-                                }
-                            )
-                        }
-                    }
-                    .accessibilityIdentifier("notes-list")
+            } else {
+                breadcrumbs(currentNode)
+                let count = model.notesCount(for: currentNode)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(currentNode.title)
+                        .font(.system(size: 15, weight: .bold))
+                        .lineLimit(1)
+                        .accessibilityIdentifier("notes-entity-title")
+                    Spacer(minLength: 4)
+                    Text(verbatim: headerSubtitle(currentNode, notesCount: count))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .accessibilityIdentifier("notes-content")
+        .padding(.horizontal, 12)
+        .padding(.top, 11)
+        .padding(.bottom, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func breadcrumbs(_ node: NotesWikiNode) -> some View {
@@ -500,21 +538,21 @@ struct NotesView: View {
                 let item = chain[index]
                 if index > 0 {
                     Image(systemName: "chevron.right")
-                        .font(.caption2)
+                        .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(.tertiary)
                 }
                 if index == chain.count - 1 {
                     Text(item.title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 } else {
                     Button {
                         selectNode(item.id)
                     } label: {
                         Text(item.title)
-                            .font(.caption)
-                            .foregroundStyle(Color.accentColor)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     .buttonStyle(.plain)
@@ -526,174 +564,159 @@ struct NotesView: View {
         .accessibilityIdentifier("notes-breadcrumbs")
     }
 
-    private func nodeHeader(_ node: NotesWikiNode, notesCount: Int) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: icon(for: node))
-                .font(.title3)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 22, height: 22)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(node.title)
-                    .font(.title3.weight(.semibold))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("notes-entity-title")
-                Text(headerSubtitle(node, notesCount: notesCount))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 4)
-            if node.kind.isEntity {
-                Button {
-                    startCreate(in: node)
-                } label: {
-                    Label("Новая заметка", systemImage: "plus")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("Создать заметку в «\(node.title)»")
-                .accessibilityLabel("Новая заметка")
-                .accessibilityIdentifier("notes-create")
-            }
-        }
-    }
-
-    private func nestedSections(_ children: [NotesWikiNode]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Вложенные разделы")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 1) {
-                ForEach(children) { child in
-                    Button {
-                        selectNode(child.id)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: icon(for: child))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 16)
-                            Text(child.title)
-                                .font(.system(size: 12))
-                                .lineLimit(1)
-                            Spacer(minLength: 4)
-                            Text("\(child.totalCount)")
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        }
-                        .padding(.horizontal, 6)
-                        .frame(height: 24)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("notes-child-\(child.id)")
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func emptyNodeState(_ node: NotesWikiNode) -> some View {
-        if node.kind.isEntity {
-            DeskPlaceholder(
-                title: "Заметок пока нет"
-            )
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .accessibilityIdentifier("notes-empty")
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Заметок нет")
-                    .foregroundStyle(.secondary)
-                if model.notesIndexEntries.isEmpty {
-                    Text("Нет проиндексированных заметок.")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("notes-empty")
-        }
-    }
-
-    // MARK: - Глобальный поиск
-
-    private var searchResultsPane: some View {
-        let needle = debouncedQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let results = searchResults
-        return VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Поиск: \(needle)")
-                    .font(.headline)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("notes-search-title")
-                Text("Найдено: \(results.count)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("notes-search-count")
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
-            Divider()
-            if results.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Ничего не найдено")
-                        .foregroundStyle(.secondary)
-                    if model.notesIndexEntries.isEmpty {
-                        Text("Нет проиндексированных заметок.")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("notes-empty")
-                Spacer(minLength: 0)
+    private var nodeNotesList: some View {
+        let node = currentNode
+        let notes = model.notes(in: node)
+        return ScrollView {
+            if notes.isEmpty {
+                emptyNodeState(node)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(results) { note in
-                            NotesNoteRow(
-                                note: note,
-                                meta: noteMeta(note, detailed: true),
-                                selected: model.notesSelectedID == note.id,
-                                canCopyText: !note.protected,
-                                canCreateTextCopy: model.canCreateTextCopy(of: note.id),
-                                onOpen: {
-                                    openNote(note.id)
-                                },
-                                onOpenInNotes: {
-                                    model.showNoteInApp(note.id)
-                                },
-                                onCopyText: {
-                                    copyNoteText(note.id)
-                                },
-                                onCreateTextCopy: {
-                                    model.createTextCopy(of: note.id)
-                                }
-                            )
-                        }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(notes) { note in
+                        noteRow(note, showPath: false)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityIdentifier("notes-list")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var searchResultsList: some View {
+        let results = searchResults
+        return ScrollView {
+            if results.isEmpty {
+                emptySearchState
+            } else {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(results) { note in
+                        noteRow(note, showPath: true)
+                    }
+                }
+                .accessibilityIdentifier("notes-list")
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("notes-search-results")
     }
 
+    private func noteRow(_ note: DeskNoteSummary, showPath: Bool) -> some View {
+        NotesNoteRow(
+            note: note,
+            dateText: NotesText.listDate(note.modified),
+            snippet: noteSnippet(note),
+            path: showPath ? folderPath(for: note) : "",
+            protected: note.protected,
+            attachments: attachmentsCount(for: note),
+            query: activeQuery,
+            selected: model.notesSelectedID == note.id,
+            canCopyText: !note.protected,
+            canCreateTextCopy: model.canCreateTextCopy(of: note.id),
+            onOpen: {
+                openNote(note.id)
+            },
+            onOpenInNotes: {
+                model.showNoteInApp(note.id)
+            },
+            onCopyText: {
+                copyNoteText(note.id)
+            },
+            onCreateTextCopy: {
+                model.createTextCopy(of: note.id)
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func emptyNodeState(_ node: NotesWikiNode) -> some View {
+        VStack(spacing: 7) {
+            Image(systemName: "note.text")
+                .font(.system(size: 26))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            Text(LocalizedStringKey(node.kind.isEntity ? "Заметок пока нет" : "Заметок нет"))
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+            if model.notesIndexEntries.isEmpty {
+                Text("Нет проиндексированных заметок.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
+            }
+            Button {
+                startCreate()
+            } label: {
+                Label("Новая заметка", systemImage: "plus")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .accessibilityIdentifier("notes-empty-create")
+        }
+        .padding(.vertical, 44)
+        .padding(.horizontal, 18)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("notes-empty")
+    }
+
+    private var emptySearchState: some View {
+        VStack(spacing: 7) {
+            Image(systemName: "note.text")
+                .font(.system(size: 26))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            Text("Ничего не найдено")
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+            if model.notesIndexEntries.isEmpty {
+                Text("Нет проиндексированных заметок.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(.vertical, 44)
+        .padding(.horizontal, 18)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("notes-empty")
+    }
+
+    private func noteSnippet(_ note: DeskNoteSummary) -> String {
+        if note.protected {
+            return deskLocalized("Текст защищённой заметки недоступен для просмотра.")
+        }
+        if let entry = model.notesIndexEntries[note.id],
+           !entry.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return NotesText.snippet(from: entry.body)
+        }
+        if let body = model.notesNote, body.id == note.id, !body.plaintext.isEmpty {
+            return NotesText.snippet(from: body.plaintext)
+        }
+        return ""
+    }
+
+    private func attachmentsCount(for note: DeskNoteSummary) -> Int {
+        let indexed = model.notesIndexEntries[note.id]?.attachments ?? 0
+        if let body = model.notesNote, body.id == note.id {
+            return max(indexed, max(body.attachments, body.attachmentItems.count))
+        }
+        return indexed
+    }
+
+    private func folderPath(for note: DeskNoteSummary) -> String {
+        if let path = entityPath(forFolderID: note.folderID) {
+            return path
+        }
+        if let node = model.notesWikiSnapshot.nodes.values.first(where: { $0.folderID == note.folderID }) {
+            return nodePath(node)
+        }
+        return note.folderName
+    }
+
     private func openNote(_ id: String) {
+        stopInlineEditing()
+        showsTaskPicker = false
         model.openNote(id)
         readerOpen = true
     }
@@ -707,89 +730,88 @@ struct NotesView: View {
         pasteboard.setString(text, forType: .string)
     }
 
-    private func noteMeta(_ note: DeskNoteSummary, detailed: Bool) -> String {
-        var parts: [String] = []
-        let location = detailed ? (entityPath(forFolderID: note.folderID) ?? note.folderName) : note.folderName
-        if !location.isEmpty { parts.append(location) }
-        if note.modified > 0 {
-            parts.append(Date(timeIntervalSince1970: note.modified).formatted(DeskDateText.dateTime))
-        }
-        if model.notesIndexEntries[note.id] != nil { parts.append("в индексе") }
-        return parts.joined(separator: " · ")
+    // MARK: - Правая колонка: читалка и редактор
+
+    private var isEditingInline: Bool {
+        editID != nil && editID == model.notesSelectedID
     }
 
-    // MARK: - Читалка
+    private var deleteMessage: String {
+        let id = deleteID ?? ""
+        let title = summary(for: id)?.displayTitle ?? model.notesNote?.title ?? deskLocalized("Заметка")
+        return String(format: deskLocalized("«%@» попадёт в «Недавно удалённые» в Заметках."), title)
+    }
 
     @ViewBuilder
     private var readerPane: some View {
         VStack(alignment: .leading, spacing: 0) {
             readerTopBar
             Divider()
-            if model.notesNoteLoading {
+            if isEditingInline {
+                inlineEditor
+            } else if model.notesNoteLoading {
                 ProgressView("Чтение заметки…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let body = model.notesNote, body.id == model.notesSelectedID {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(body.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Без названия" : body.title)
-                            .font(.title2.weight(.semibold))
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("notes-note-title")
-                        if let summary = body.summary ?? summary(for: body.id) {
-                            Text(detailMeta(summary, attachments: body.attachments))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("notes-note-meta")
-                        }
-                        readerActions(body)
-                        linkedTasksRow(body)
-                        attachmentsBlock(body)
-                        Divider()
-                        Text(body.plaintext.isEmpty ? "Пустая заметка" : body.plaintext)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("notes-body")
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                }
+            } else if readerOpen,
+                      let id = model.notesSelectedID,
+                      let body = model.notesNote,
+                      body.id == id {
+                readerContent(body)
             } else {
-                DeskPlaceholder(
-                    title: "Заметка не открыта",
-                    message: "Вернитесь к списку и выберите заметку ещё раз."
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityIdentifier("notes-no-selection")
+                DeskPlaceholder(title: "Заметка не выбрана", systemImage: "note.text")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("notes-no-selection")
             }
         }
+        .background(Color(nsColor: .controlBackgroundColor))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("notes-reader")
     }
 
     private var readerTopBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                readerOpen = false
-            } label: {
-                Label("К списку", systemImage: "chevron.left")
+        HStack(spacing: 6) {
+            if readerOpen, model.notesSelectedID != nil {
+                Button {
+                    stopInlineEditing()
+                    readerOpen = false
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .frame(width: 16, height: 16)
+                }
+                .buttonStyle(.borderless)
+                .help("Вернуться к списку заметок")
+                .accessibilityLabel("К списку")
+                .accessibilityIdentifier("notes-back")
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help("Вернуться к списку заметок")
-            .accessibilityLabel("К списку")
-            .accessibilityIdentifier("notes-back")
-            Text(readerContext)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(readerContext)
+            Image(systemName: "folder")
+                .font(.system(size: 12))
+                .foregroundStyle(.tertiary)
+            if isEditingInline {
+                Text(verbatim: "\(deskLocalized("Правка")) · \(readerContext)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } else {
+                Text(readerContext)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(readerContext)
+                    .accessibilityIdentifier("notes-reader-context")
+            }
             Spacer(minLength: 0)
+            if !isEditingInline,
+               let id = model.notesSelectedID,
+               let body = model.notesNote,
+               body.id == id {
+                readerActions(body)
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var readerContext: String {
@@ -806,79 +828,60 @@ struct NotesView: View {
 
     @ViewBuilder
     private func readerActions(_ body: DeskNoteBody) -> some View {
-        let locked = isProtected(body)
         let safety = model.noteEditSafety(for: body.id)
+        let locked = safety == .locked
         let canMove = hasMoveDestinations(for: body)
         let plainForCopy = model.notePlainTextForCopy(body.id)
         let canTextCopy = model.canCreateTextCopy(of: body.id)
-        HStack(spacing: 8) {
-            if safety.allowsEditingAttempt {
-                Button {
-                    startEditing(body)
-                } label: {
-                    Image(systemName: "pencil")
-                        .frame(width: 18, height: 18)
-                }
-                .buttonStyle(.bordered)
-                .disabled(model.notesNoteLoading)
-                .help("Редактировать заголовок и текст")
-                .accessibilityLabel("Редактировать")
-                .accessibilityIdentifier("notes-edit")
-            } else {
-                Button {
-                    model.showNoteInApp(body.id)
-                } label: {
-                    Label("Открыть в Заметках", systemImage: "arrow.up.right.square")
-                }
-                .buttonStyle(.bordered)
-                .help(safety.refusalText ?? "Открыть в Заметках")
-                .accessibilityIdentifier("notes-open-in-notes")
+        HStack(spacing: 2) {
+            actionButton(
+                "pencil",
+                label: "Редактировать",
+                help: safety.refusalText ?? "Редактировать заголовок и текст",
+                identifier: "notes-edit",
+                disabled: !safety.allowsEditingAttempt || model.notesNoteLoading
+            ) {
+                startEditing(body)
             }
-            Button {
+            actionButton(
+                "doc.on.doc",
+                label: "Скопировать текст",
+                help: locked ? "Защищённую паролем заметку скопировать нельзя." : "Скопировать текст",
+                identifier: "notes-copy-text",
+                disabled: locked || plainForCopy == nil || model.notesNoteLoading
+            ) {
                 copyNoteText(body.id)
-            } label: {
-                Image(systemName: "doc.on.doc")
-                    .frame(width: 18, height: 18)
             }
-            .buttonStyle(.bordered)
-            .disabled(locked || plainForCopy == nil || model.notesNoteLoading)
-            .help("Скопировать текст")
-            .accessibilityLabel("Скопировать текст")
-            .accessibilityIdentifier("notes-copy-text")
             if canTextCopy {
-                Button {
+                actionButton(
+                    "doc.badge.plus",
+                    label: "Создать текстовую копию",
+                    help: "Создать текстовую копию",
+                    identifier: "notes-create-text-copy",
+                    disabled: model.notesNoteLoading
+                ) {
                     model.createTextCopy(of: body.id)
-                } label: {
-                    Label("Создать текстовую копию", systemImage: "doc.on.doc")
                 }
-                .buttonStyle(.bordered)
-                .disabled(model.notesNoteLoading)
-                .accessibilityLabel("Создать текстовую копию")
-                .accessibilityIdentifier("notes-create-text-copy")
             }
-            Button {
+            actionButton(
+                "folder",
+                label: "Переместить",
+                help: locked ? "Защищённую паролем заметку переместить нельзя" : "Переместить заметку в сущность или папку",
+                identifier: "notes-move",
+                disabled: locked || !canMove || model.notesNoteLoading
+            ) {
                 presentMove(body)
-            } label: {
-                Image(systemName: "folder")
-                    .frame(width: 18, height: 18)
             }
-            .buttonStyle(.bordered)
-            .disabled(locked || !canMove || model.notesNoteLoading)
-            .help(locked ? "Защищённую паролем заметку переместить нельзя" : "Переместить заметку в сущность или папку")
-            .accessibilityLabel("Переместить")
-            .accessibilityIdentifier("notes-move")
-            Button {
+            actionButton(
+                "trash",
+                label: "Удалить",
+                help: locked ? "Защищённую паролем заметку удалить нельзя" : "Удалить заметку",
+                identifier: "notes-delete",
+                disabled: locked || model.notesNoteLoading
+            ) {
                 deleteID = body.id
                 showsDeleteConfirm = true
-            } label: {
-                Image(systemName: "trash")
-                    .frame(width: 18, height: 18)
             }
-            .buttonStyle(.bordered)
-            .disabled(locked || model.notesNoteLoading)
-            .help(locked ? "Защищённую паролем заметку удалить нельзя" : "Удалить заметку")
-            .accessibilityLabel("Удалить")
-            .accessibilityIdentifier("notes-delete")
             Button {
                 model.taskNoteNotice = nil
                 showsTaskPicker.toggle()
@@ -886,33 +889,333 @@ struct NotesView: View {
                 Image(systemName: "checklist")
                     .frame(width: 18, height: 18)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.borderless)
             .help("Привязать заметку к задаче или создать задачу из заметки")
             .accessibilityLabel("К задачам")
             .accessibilityIdentifier("notes-to-tasks")
             .popover(isPresented: $showsTaskPicker, arrowEdge: .bottom) {
                 NotesTaskPicker(model: model, note: body, isPresented: $showsTaskPicker)
             }
-            Spacer(minLength: 0)
-            if !safety.allowsEditingAttempt {
-                Text("Только просмотр")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("notes-read-only")
+            Divider()
+                .frame(height: 16)
+                .padding(.horizontal, 4)
+            actionButton(
+                "arrow.up.right.square",
+                label: "Открыть в Заметках",
+                help: "Открыть в Заметках",
+                identifier: "notes-open-in-app"
+            ) {
+                model.showNoteInApp(body.id)
             }
-            if safety.allowsEditingAttempt {
+        }
+    }
+
+    private func actionButton(
+        _ systemImage: String,
+        label: String,
+        help: String,
+        identifier: String,
+        disabled: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .frame(width: 18, height: 18)
+        }
+        .buttonStyle(.borderless)
+        .disabled(disabled)
+        .help(LocalizedStringKey(help))
+        .accessibilityLabel(Text(LocalizedStringKey(label)))
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func readerContent(_ body: DeskNoteBody) -> some View {
+        let safety = model.noteEditSafety(for: body.id)
+        let locked = safety == .locked
+        let title = body.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? deskLocalized("Без названия")
+            : body.title
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                highlighted(title, query: activeQuery)
+                    .font(.system(size: 22, weight: .bold))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("notes-note-title")
+                readerMeta(body, safety: safety)
+                    .padding(.top, 6)
+                    .padding(.bottom, 14)
+                readOnlyBanner(body, safety: safety)
+                linkedTasksRow(body)
+                attachmentsBlock(body)
+                if locked {
+                    lockedBodyCard
+                        .padding(.top, 4)
+                } else {
+                    Divider()
+                        .padding(.bottom, 16)
+                    bodyView(body.plaintext, query: activeQuery)
+                        .accessibilityIdentifier("notes-body")
+                }
+            }
+            .padding(.horizontal, 30)
+            .padding(.top, 26)
+            .padding(.bottom, 48)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func readerMeta(_ body: DeskNoteBody, safety: NoteEditSafety) -> some View {
+        let summary = body.summary ?? summary(for: body.id)
+        let protected = summary?.protected == true
+            || model.notesIndexEntries[body.id]?.protected == true
+            || body.summary?.protected == true
+        let attachments = max(body.attachments, body.attachmentItems.count)
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            if let summary {
+                Text(verbatim: detailMeta(summary, attachments: attachments))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("notes-note-meta")
+            }
+            if protected {
+                metaPill("Защищена паролем", systemImage: "lock", color: Color(nsColor: .systemRed))
+            }
+            switch safety {
+            case .protected(let protection):
+                metaPill(
+                    "Только просмотр",
+                    systemImage: protection == .attachments ? "paperclip" : "textformat",
+                    color: Color(nsColor: .systemOrange)
+                )
+            default:
+                EmptyView()
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func metaPill(_ title: LocalizedStringKey, systemImage: String, color: Color) -> some View {
+        Label(title, systemImage: systemImage)
+            .font(.system(size: 10.5, weight: .medium))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+            .foregroundStyle(color)
+    }
+
+    @ViewBuilder
+    private func readOnlyBanner(_ body: DeskNoteBody, safety: NoteEditSafety) -> some View {
+        switch safety {
+        case .locked:
+            readOnlyBannerPanel(
+                icon: "lock",
+                title: "Защищена паролем",
+                message: "Заметку нельзя изменить, скопировать, переместить или удалить в Avedo. Откройте её в «Заметках», чтобы снять защиту.",
+                color: Color(nsColor: .systemRed)
+            ) {
                 Button {
                     model.showNoteInApp(body.id)
                 } label: {
-                    Image(systemName: "arrow.up.right.square")
-                        .frame(width: 18, height: 18)
+                    Label("Открыть в Заметках", systemImage: "arrow.up.right.square")
                 }
                 .buttonStyle(.bordered)
-                .help("Открыть в Заметках")
-                .accessibilityLabel("Открыть в Заметках")
-                .accessibilityIdentifier("notes-open-in-app")
+                .controlSize(.small)
+                .accessibilityIdentifier("notes-open-in-notes")
+            }
+            .padding(.bottom, 14)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("notes-read-only")
+        case .protected(let protection):
+            let isAttachments = protection == .attachments
+            let canTextCopy = model.canCreateTextCopy(of: body.id)
+            readOnlyBannerPanel(
+                icon: isAttachments ? "paperclip" : "textformat",
+                title: "Только просмотр",
+                message: isAttachments
+                    ? "В заметке есть вложения — правка доступна в приложении «Заметки»."
+                    : "В заметке есть форматирование — правка доступна в приложении «Заметки».",
+                color: Color(nsColor: .systemOrange)
+            ) {
+                Button {
+                    model.createTextCopy(of: body.id)
+                } label: {
+                    Label("Текстовая копия", systemImage: "doc.badge.plus")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!canTextCopy || model.notesNoteLoading)
+                .accessibilityIdentifier("notes-banner-create-text-copy")
+                Button {
+                    model.showNoteInApp(body.id)
+                } label: {
+                    Label("Открыть в Заметках", systemImage: "arrow.up.right.square")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityIdentifier("notes-open-in-notes")
+            }
+            .padding(.bottom, 14)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("notes-read-only")
+        case .editable, .unknown:
+            EmptyView()
+        }
+    }
+
+    private func readOnlyBannerPanel<Actions: View>(
+        icon: String,
+        title: String,
+        message: String,
+        color: Color,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: icon)
+                .font(.system(size: 14))
+                .foregroundStyle(color)
+                .padding(.top, 1)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(LocalizedStringKey(title))
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(LocalizedStringKey(message))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 6) {
+                    actions()
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(color.opacity(0.11), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(color.opacity(0.25)))
+    }
+
+    private var lockedBodyCard: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "lock")
+                .font(.system(size: 28))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            Text("Текст защищённой заметки не отображается")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+            Text("Откройте заметку в приложении «Заметки» и снимите защиту паролем, чтобы прочитать её здесь.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 340)
+        }
+        .padding(.vertical, 50)
+        .padding(.horizontal, 18)
+        .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color(nsColor: .windowBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(Color(nsColor: .separatorColor), style: StrokeStyle(lineWidth: 1, dash: [4]))
+        )
+    }
+
+    private func bodyView(_ text: String, query: String) -> some View {
+        let blocks = bodyBlocks(text)
+        return Group {
+            if blocks.isEmpty {
+                Text("Пустая заметка")
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                        switch block {
+                        case .paragraph(let line):
+                            highlighted(line, query: query)
+                                .font(.system(size: 13.5))
+                                .lineSpacing(4)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        case .bullets(let items):
+                            VStack(alignment: .leading, spacing: 5) {
+                                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                        Text("•")
+                                            .foregroundStyle(.secondary)
+                                        highlighted(item, query: query)
+                                            .font(.system(size: 13.5))
+                                            .lineSpacing(3)
+                                            .textSelection(.enabled)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                            .padding(.leading, 6)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private enum NotesBodyBlock {
+        case paragraph(String)
+        case bullets([String])
+    }
+
+    private func bodyBlocks(_ text: String) -> [NotesBodyBlock] {
+        var blocks: [NotesBodyBlock] = []
+        var bullets: [String] = []
+        func flushBullets() {
+            if !bullets.isEmpty {
+                blocks.append(.bullets(bullets))
+                bullets = []
+            }
+        }
+        for line in text.components(separatedBy: "\n") {
+            if line.hasPrefix("- ") {
+                bullets.append(String(line.dropFirst(2)))
+                continue
+            }
+            flushBullets()
+            if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+            blocks.append(.paragraph(line))
+        }
+        flushBullets()
+        return blocks
+    }
+
+    private func highlighted(_ text: String, query: String) -> Text {
+        var result = AttributedString()
+        let ranges = NotesText.highlightRanges(in: text, query: query)
+        guard !ranges.isEmpty else { return Text(text) }
+        var cursor = text.startIndex
+        for range in ranges {
+            if cursor < range.lowerBound {
+                result.append(AttributedString(String(text[cursor..<range.lowerBound])))
+            }
+            var match = AttributedString(String(text[range]))
+            match.backgroundColor = Color.yellow.opacity(0.34)
+            result.append(match)
+            cursor = range.upperBound
+        }
+        if cursor < text.endIndex {
+            result.append(AttributedString(String(text[cursor...])))
+        }
+        return Text(result)
     }
 
     @ViewBuilder
@@ -938,6 +1241,7 @@ struct NotesView: View {
                     }
                 }
             }
+            .padding(.bottom, 12)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("notes-linked-tasks-row")
         }
@@ -948,36 +1252,49 @@ struct NotesView: View {
         if body.attachments > 0 {
             let items = body.attachmentItems
             let count = max(body.attachments, items.count)
-            let locked = isProtected(body)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(String(format: deskLocalized("Вложения (%d)"), count))
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(.secondary)
+            let locked = model.noteEditSafety(for: body.id) == .locked
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 6) {
+                    Image(systemName: "paperclip")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text(String(format: deskLocalized("Вложения (%d)"), count))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
                 if locked {
                     Text("Список вложений защищённой паролем заметки не показывается.")
-                        .font(.caption)
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if items.isEmpty {
                     EmptyView()
                 } else {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 3) {
                         ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                             attachmentRow(item, index: index + 1)
                         }
                     }
                 }
-                Button {
-                    model.showNoteInApp(body.id)
-                } label: {
-                    Label("Открыть заметку в Заметках", systemImage: "arrow.up.right.square")
+                if !locked {
+                    Button {
+                        model.showNoteInApp(body.id)
+                    } label: {
+                        Label("Открыть заметку в Заметках", systemImage: "arrow.up.right.square")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Открыть заметку в приложении «Заметки», чтобы посмотреть вложения")
+                    .accessibilityIdentifier("notes-attachments-open-in-app")
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("Открыть заметку в приложении «Заметки», чтобы посмотреть вложения")
-                .accessibilityIdentifier("notes-attachments-open-in-app")
             }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color(nsColor: .separatorColor)))
+            .padding(.bottom, 14)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("notes-attachments")
         }
@@ -987,23 +1304,23 @@ struct NotesView: View {
     private func attachmentRow(_ item: DeskNoteAttachment, index: Int) -> some View {
         let trimmedName = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let display = trimmedName.isEmpty ? "Вложение \(index)" : trimmedName
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: "paperclip")
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(display)
+            Text(display)
+                .font(.system(size: 12))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 4)
+            if let caption = attachmentCaption(item) {
+                Text(caption)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if let caption = attachmentCaption(item) {
-                    Text(caption)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
             }
-            Spacer(minLength: 0)
         }
         .help(attachmentHelp(item, display: display))
         .accessibilityElement(children: .combine)
@@ -1043,9 +1360,65 @@ struct NotesView: View {
         .accessibilityIdentifier("notes-linked-task-\(card.id)")
     }
 
-    private func isProtected(_ body: DeskNoteBody) -> Bool {
-        if body.summary?.protected == true { return true }
-        return model.notesIndexEntries[body.id]?.protected == true
+    // MARK: - Встроенный редактор
+
+    private var inlineEditor: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                TextField("Заголовок", text: $editTitle)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 22, weight: .bold))
+                    .accessibilityIdentifier("notes-edit-title")
+                Divider()
+                    .padding(.top, 10)
+                    .padding(.bottom, 12)
+                TextEditor(text: $editBody)
+                    .font(.system(size: 13.5))
+                    .frame(minHeight: 360)
+                    .scrollContentBackground(.hidden)
+                    .accessibilityIdentifier("notes-edit-body")
+                Divider()
+                    .padding(.top, 10)
+                HStack(spacing: 8) {
+                    DeskAutosaveFeedback(
+                        state: notesAutoState,
+                        canUndo: editUndo != nil && !editSaving,
+                        identifier: "notes",
+                        onUndo: { undoNoteEdit() }
+                    )
+                    Spacer(minLength: 0)
+                    Button("Готово") {
+                        closeNoteEditor()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(editTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("notes-edit-close")
+                }
+                .padding(.top, 12)
+            }
+            .padding(.horizontal, 30)
+            .padding(.top, 24)
+            .padding(.bottom, 44)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: editTitle) { _ in scheduleNoteAutosave() }
+        .onChange(of: editBody) { _ in scheduleNoteAutosave() }
+        .onDisappear { flushNoteAutosave() }
+    }
+
+    private func stopInlineEditing() {
+        guard editID != nil else { return }
+        flushNoteAutosave()
+        editAutosave.cancel()
+        editID = nil
+        editToken += 1
+        editUndo = nil
+        editError = nil
+        editHasSaved = false
     }
 
     private func hasMoveDestinations(for body: DeskNoteBody) -> Bool {
@@ -1057,7 +1430,6 @@ struct NotesView: View {
 
     private func detailMeta(_ summary: DeskNoteSummary, attachments: Int) -> String {
         var parts: [String] = []
-        if !summary.folderName.isEmpty { parts.append(summary.folderName) }
         if summary.modified > 0 {
             parts.append("изменена " + Date(timeIntervalSince1970: summary.modified).formatted(DeskDateText.dateTime))
         }
@@ -1068,18 +1440,18 @@ struct NotesView: View {
     private func startEditing(_ body: DeskNoteBody) {
         switch model.noteEditSafety(for: body.id) {
         case .editable:
-            openEditSheet(body)
+            openEditor(body)
         case .unknown:
             model.prepareNoteForEditing(body.id) { fresh in
                 guard let fresh, model.noteEditSafety(for: fresh.id).canEdit else { return }
-                openEditSheet(fresh)
+                openEditor(fresh)
             }
         case .protected, .locked:
             return
         }
     }
 
-    private func openEditSheet(_ body: DeskNoteBody) {
+    private func openEditor(_ body: DeskNoteBody) {
         editAutosave.cancel()
         editToken += 1
         editID = body.id
@@ -1090,7 +1462,7 @@ struct NotesView: View {
         editError = nil
         editHasSaved = false
         editUndo = nil
-        activeSheet = .edit
+        showsTaskPicker = false
     }
 
     private var currentNoteEdit: NoteEditDraft {
@@ -1157,7 +1529,7 @@ struct NotesView: View {
         }
     }
 
-    /// Короткий статус листа правки: причина недопустимого черновика,
+    /// Короткий статус редактора: причина недопустимого черновика,
     /// ожидание записи, сохранённое состояние или ошибка «Заметок».
     private var notesAutoState: DeskAutosaveState {
         if editTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1195,7 +1567,7 @@ struct NotesView: View {
     }
 
     /// Следующая отложенная запись уходит только после ответа «Заметок».
-    /// Состояние, которое уже совпадает с сохранённым в открытом листе,
+    /// Состояние, которое уже совпадает с сохранённым в открытом редакторе,
     /// пропускается, чтобы досохранение при закрытии не удваивало запись.
     private func drainPendingNotes() {
         while let next = editPending.first {
@@ -1204,6 +1576,17 @@ struct NotesView: View {
             writeNote(next.value, id: next.key)
             return
         }
+    }
+
+    private func closeNoteEditor() {
+        guard !editTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        flushNoteAutosave()
+        editAutosave.cancel()
+        editID = nil
+        editToken += 1
+        editUndo = nil
+        editError = nil
+        editHasSaved = false
     }
 
     // MARK: - Перемещение
@@ -1231,6 +1614,18 @@ struct NotesView: View {
         return options.sorted { $0.path.localizedCaseInsensitiveCompare($1.path) == .orderedAscending }
     }
 
+    private func nodeID(forFolderID folderID: String) -> String? {
+        guard !folderID.isEmpty else { return nil }
+        let snapshot = model.notesWikiSnapshot
+        if let other = snapshot.nodes.values.first(where: { $0.kind == .otherFolder && $0.folderID == folderID }) {
+            return other.id
+        }
+        if let entity = snapshot.nodes.values.first(where: { $0.kind.isEntity && $0.folderID == folderID }) {
+            return entity.id
+        }
+        return nil
+    }
+
     private var moveSheet: some View {
         let noteID = moveNoteID ?? model.notesSelectedID ?? ""
         let entities = moveEntities(excludingFolderID: moveFolderID)
@@ -1243,67 +1638,88 @@ struct NotesView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
-            Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 8) {
                     if !entities.isEmpty {
                         Text("Сущности")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        ForEach(entities) { option in
-                            Button {
-                                activeSheet = nil
-                                model.moveNote(id: noteID, to: option.node)
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: icon(for: option.node))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 18)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(option.node.title)
-                                            .lineLimit(1)
-                                        Text(option.path)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(.tertiary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            ForEach(entities) { option in
+                                Button {
+                                    activeSheet = nil
+                                    model.moveNote(id: noteID, to: option.node) { ok in
+                                        guard ok else { return }
+                                        focusNode(option.node.id)
+                                        readerOpen = true
                                     }
-                                    Spacer(minLength: 0)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: icon(for: option.node))
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 18)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(option.node.title)
+                                                .lineLimit(1)
+                                            Text(option.path)
+                                                .font(.system(size: 10.5))
+                                                .foregroundStyle(.tertiary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 4)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("notes-move-entity-\(option.node.id)")
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("notes-move-entity-\(option.node.id)")
                         }
+                        .padding(4)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color(nsColor: .separatorColor)))
                     }
                     if !folders.isEmpty {
                         Text("Папки «Заметок»")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.top, entities.isEmpty ? 0 : 8)
-                        ForEach(folders) { folder in
-                            Button {
-                                activeSheet = nil
-                                model.moveNote(id: noteID, folderID: folder.id)
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "folder")
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 18)
-                                    Text(folderLabel(folder))
-                                        .lineLimit(1)
-                                    Spacer(minLength: 0)
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(.tertiary)
+                            .padding(.top, entities.isEmpty ? 0 : 4)
+                        VStack(alignment: .leading, spacing: 1) {
+                            ForEach(folders) { folder in
+                                Button {
+                                    activeSheet = nil
+                                    model.moveNote(id: noteID, folderID: folder.id) { ok in
+                                        guard ok else { return }
+                                        if let target = nodeID(forFolderID: folder.id) {
+                                            focusNode(target)
+                                        }
+                                        readerOpen = true
+                                    }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "folder")
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 18)
+                                        Text(folderLabel(folder))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 4)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("notes-move-folder-\(folder.id)")
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("notes-move-folder-\(folder.id)")
                         }
+                        .padding(4)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color(nsColor: .separatorColor)))
                     }
                     if entities.isEmpty && folders.isEmpty {
                         Text("Нет доступных мест для переноса.")
@@ -1330,15 +1746,89 @@ struct NotesView: View {
 
     // MARK: - Создание заметки и папки
 
-    private func startCreate(in node: NotesWikiNode) {
-        selectedNodeID = node.id
-        readerOpen = false
-        expandAncestors(of: node.id)
-        createEntity = node
+    private var createTargets: [CreateTarget] {
+        let snapshot = model.notesWikiSnapshot
+        var result: [CreateTarget] = []
+        var seenFolders = Set<String>()
+        for node in snapshot.nodes.values where node.kind.isEntity {
+            result.append(CreateTarget(
+                id: "entity:\(node.id)",
+                title: node.title,
+                path: nodePath(node),
+                icon: icon(for: node),
+                entity: node,
+                folderID: node.folderID,
+                nodeID: node.id
+            ))
+            if let folderID = node.folderID, !folderID.isEmpty {
+                seenFolders.insert(folderID)
+            }
+        }
+        let nodeFolders = Set(snapshot.nodes.values.compactMap(\.folderID))
+        for node in snapshot.nodes.values where node.kind == .otherFolder {
+            guard let folderID = node.folderID, !folderID.isEmpty, seenFolders.insert(folderID).inserted else { continue }
+            result.append(CreateTarget(
+                id: "folder:\(folderID)",
+                title: node.title,
+                path: nodePath(node),
+                icon: icon(for: node),
+                entity: nil,
+                folderID: folderID,
+                nodeID: node.id
+            ))
+        }
+        for folder in model.notesFolders {
+            let folderID = folder.id
+            guard !folderID.isEmpty,
+                  !seenFolders.contains(folderID),
+                  !nodeFolders.contains(folderID) else { continue }
+            seenFolders.insert(folderID)
+            result.append(CreateTarget(
+                id: "folder:\(folderID)",
+                title: folderLabel(folder),
+                path: folderLabel(folder),
+                icon: "folder",
+                entity: nil,
+                folderID: folderID,
+                nodeID: nil
+            ))
+        }
+        result.sort { $0.path.localizedCaseInsensitiveCompare($1.path) == .orderedAscending }
+        let fallback = deskLocalized("Папка по умолчанию")
+        result.append(CreateTarget(
+            id: "default",
+            title: fallback,
+            path: fallback,
+            icon: "folder",
+            entity: nil,
+            folderID: nil,
+            nodeID: nil
+        ))
+        return result
+    }
+
+    private func defaultCreateTargetID() -> String {
+        let targets = createTargets
+        let node = currentNode
+        if node.kind.isEntity, targets.contains(where: { $0.id == "entity:\(node.id)" }) {
+            return "entity:\(node.id)"
+        }
+        if let folderID = node.folderID, !folderID.isEmpty,
+           targets.contains(where: { $0.id == "folder:\(folderID)" }) {
+            return "folder:\(folderID)"
+        }
+        return "default"
+    }
+
+    private func startCreate() {
+        stopInlineEditing()
+        showsTaskPicker = false
         createSaving = false
         newTitle = ""
         newBody = ""
-        newFolderID = nil
+        let targets = createTargets
+        let preferred = defaultCreateTargetID()
+        createTargetID = targets.contains(where: { $0.id == preferred }) ? preferred : targets.last?.id
         activeSheet = .create
     }
 
@@ -1379,39 +1869,47 @@ struct NotesView: View {
     }
 
     private var createSheet: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let targets = createTargets
+        return VStack(alignment: .leading, spacing: 12) {
             Text("Новая заметка")
                 .font(.headline)
-            if let entity = createEntity {
-                HStack(spacing: 6) {
-                    Image(systemName: icon(for: entity))
-                        .foregroundStyle(.secondary)
-                    Text(entity.title)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("notes-create-target")
-            }
-            TextField("Заголовок", text: $newTitle)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("notes-create-title")
-            TextEditor(text: $newBody)
-                .font(.body)
-                .frame(minHeight: 180)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
-                .accessibilityIdentifier("notes-create-body")
-            if createEntity == nil {
-                Picker("Папка", selection: $newFolderID) {
-                    Text("Папка по умолчанию").tag(String?.none)
-                    ForEach(model.notesFolders) { folder in
-                        Text(folderLabel(folder)).tag(String?.some(folder.id))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Папка")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Picker("Папка", selection: $createTargetID) {
+                    ForEach(targets) { target in
+                        Text(target.path).tag(Optional(target.id))
                     }
                 }
+                .labelsHidden()
                 .accessibilityIdentifier("notes-create-folder")
             }
+            .accessibilityIdentifier("notes-create-target")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Заголовок")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("Заголовок", text: $newTitle)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("notes-create-title")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Текст")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $newBody)
+                    .font(.body)
+                    .frame(minHeight: 180)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                    .accessibilityIdentifier("notes-create-body")
+            }
             HStack {
+                if newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("Впишите заголовок заметки.")
+                        .font(.caption)
+                        .foregroundStyle(Color(nsColor: .systemRed))
+                }
                 Spacer(minLength: 0)
                 Button("Отмена") {
                     createSaving = false
@@ -1429,11 +1927,13 @@ struct NotesView: View {
             }
         }
         .padding(18)
-        .frame(width: 460, height: 400)
+        .frame(width: 460, height: 430)
     }
 
     private func submitCreate() {
-        if let entity = createEntity {
+        let targets = createTargets
+        let target = targets.first(where: { $0.id == createTargetID })
+        if let entity = target?.entity {
             createSaving = true
             let title = newTitle
             let body = newBody
@@ -1441,55 +1941,20 @@ struct NotesView: View {
                 createSaving = false
                 activeSheet = nil
                 if summary != nil {
-                    selectedNodeID = entity.id
-                    expandAncestors(of: entity.id)
+                    focusNode(entity.id)
                     readerOpen = true
                 }
             }
         } else {
-            model.createNote(title: newTitle, body: newBody, folderID: newFolderID)
+            let folderID = target?.folderID
+            let nodeID = target?.nodeID ?? folderID.flatMap { nodeID(forFolderID: $0) }
+            model.createNote(title: newTitle, body: newBody, folderID: folderID)
             activeSheet = nil
-        }
-    }
-
-    private var editSheet: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Редактирование заметки")
-                .font(.headline)
-            TextField("Заголовок", text: $editTitle)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("notes-edit-title")
-            TextEditor(text: $editBody)
-                .font(.body)
-                .frame(minHeight: 220)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
-                .accessibilityIdentifier("notes-edit-body")
-            HStack(spacing: 8) {
-                DeskAutosaveFeedback(
-                    state: notesAutoState,
-                    canUndo: editUndo != nil && !editSaving,
-                    identifier: "notes",
-                    onUndo: { undoNoteEdit() }
-                )
-                Spacer(minLength: 0)
-                Button("Закрыть") {
-                    closeNoteEditor()
-                }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("notes-edit-close")
+            if let nodeID {
+                focusNode(nodeID)
             }
+            readerOpen = true
         }
-        .padding(18)
-        .frame(width: 520, height: 460)
-        .onChange(of: editTitle) { _ in scheduleNoteAutosave() }
-        .onChange(of: editBody) { _ in scheduleNoteAutosave() }
-        .onDisappear { flushNoteAutosave() }
-    }
-
-    private func closeNoteEditor() {
-        guard !editTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        flushNoteAutosave()
-        activeSheet = nil
     }
 
     private var newFolderSheet: some View {
@@ -1497,16 +1962,27 @@ struct NotesView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("Новая папка")
                 .font(.headline)
-            TextField("Название папки", text: $newFolderName)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("notes-new-folder-name")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Название папки")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("Название папки", text: $newFolderName)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("notes-new-folder-name")
+            }
             if !accounts.isEmpty {
-                Picker("Аккаунт", selection: $newFolderAccount) {
-                    ForEach(accounts, id: \.self) { account in
-                        Text(account).tag(account)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Аккаунт")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Picker("Аккаунт", selection: $newFolderAccount) {
+                        ForEach(accounts, id: \.self) { account in
+                            Text(account).tag(account)
+                        }
                     }
+                    .labelsHidden()
+                    .accessibilityIdentifier("notes-new-folder-account")
                 }
-                .accessibilityIdentifier("notes-new-folder-account")
             }
             HStack {
                 Spacer(minLength: 0)
@@ -1694,14 +2170,14 @@ private struct NotesTreeRow: View {
     @DeskState private var hovering = false
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 4) {
             if hasChildren {
                 Button(action: onToggle) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.secondary)
+                        .foregroundStyle(isSelected ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        .frame(width: 14, height: 26)
+                        .frame(width: 16, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1709,29 +2185,29 @@ private struct NotesTreeRow: View {
                 .accessibilityIdentifier("notes-tree-toggle-\(node.id)")
             } else {
                 Color.clear
-                    .frame(width: 14, height: 26)
+                    .frame(width: 16, height: 24)
             }
             Button(action: onSelect) {
                 HStack(spacing: 5) {
                     Image(systemName: icon)
                         .font(.system(size: 12))
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.secondary)
-                        .frame(width: 15)
+                        .foregroundStyle(isSelected ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
+                        .frame(width: 14)
                     Text(node.title)
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? Color.white : Color(nsColor: .labelColor))
+                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? Color.accentColor : Color(nsColor: .labelColor))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 2)
                     Text("\(count)")
                         .font(.system(size: 11))
                         .monospacedDigit()
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                        .foregroundStyle(isSelected ? Color.accentColor : Color(nsColor: .tertiaryLabelColor))
                 }
-                .padding(.trailing, 5)
+                .padding(.trailing, 7)
                 .frame(height: 26)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(background, in: RoundedRectangle(cornerRadius: 5))
+                .background(background, in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1739,12 +2215,12 @@ private struct NotesTreeRow: View {
             .accessibilityIdentifier("notes-tree-node-\(node.id)")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
-        .padding(.leading, CGFloat(min(depth, 6)) * 10)
+        .padding(.leading, CGFloat(min(depth, 6)) * 11)
         .onHover { hovering = $0 }
     }
 
     private var background: Color {
-        if isSelected { return Color(nsColor: .selectedContentBackgroundColor) }
+        if isSelected { return Color.accentColor.opacity(0.13) }
         if hovering { return Color(nsColor: .unemphasizedSelectedContentBackgroundColor) }
         return Color.clear
     }
@@ -1754,7 +2230,12 @@ private struct NotesTreeRow: View {
 
 private struct NotesNoteRow: View {
     let note: DeskNoteSummary
-    let meta: String
+    let dateText: String
+    let snippet: String
+    let path: String
+    let protected: Bool
+    let attachments: Int
+    let query: String
     let selected: Bool
     let canCopyText: Bool
     let canCreateTextCopy: Bool
@@ -1767,26 +2248,61 @@ private struct NotesNoteRow: View {
     var body: some View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(note.displayTitle)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Color.white : Color(nsColor: .labelColor))
-                    .lineLimit(1)
-                if !meta.isEmpty {
-                    Text(meta)
-                        .font(.caption)
-                        .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)
-                        .lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    highlighted(note.displayTitle)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(selected ? Color.accentColor : Color(nsColor: .labelColor))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if `protected` {
+                        Image(systemName: "lock")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityLabel("Защищена паролем")
+                    }
+                    if attachments > 0 {
+                        Image(systemName: "paperclip")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityLabel("Есть вложения")
+                    }
+                    if !dateText.isEmpty {
+                        Text(dateText)
+                            .font(.system(size: 10.5))
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
                 }
-                if note.protected {
-                    Label("Защищена паролем", systemImage: "lock")
-                        .font(.caption2)
-                        .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)
+                if !snippet.isEmpty {
+                    highlighted(snippet)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !path.isEmpty {
+                    highlighted(path)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(background, in: RoundedRectangle(cornerRadius: 7))
+            .background(background, in: Rectangle())
+            .overlay(alignment: .leading) {
+                if selected {
+                    Rectangle()
+                        .fill(Color.accentColor)
+                        .frame(width: 3)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                Divider()
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1809,7 +2325,7 @@ private struct NotesNoteRow: View {
                 Button {
                     onCreateTextCopy()
                 } label: {
-                    Label("Создать текстовую копию", systemImage: "doc.on.doc")
+                    Label("Создать текстовую копию", systemImage: "doc.badge.plus")
                 }
                 .accessibilityIdentifier("notes-row-create-text-copy-\(note.id)")
             }
@@ -1825,8 +2341,28 @@ private struct NotesNoteRow: View {
         }
     }
 
+    private func highlighted(_ text: String) -> Text {
+        var result = AttributedString()
+        let ranges = NotesText.highlightRanges(in: text, query: query)
+        guard !ranges.isEmpty else { return Text(text) }
+        var cursor = text.startIndex
+        for range in ranges {
+            if cursor < range.lowerBound {
+                result.append(AttributedString(String(text[cursor..<range.lowerBound])))
+            }
+            var match = AttributedString(String(text[range]))
+            match.backgroundColor = Color.yellow.opacity(0.34)
+            result.append(match)
+            cursor = range.upperBound
+        }
+        if cursor < text.endIndex {
+            result.append(AttributedString(String(text[cursor...])))
+        }
+        return Text(result)
+    }
+
     private var background: Color {
-        if selected { return Color(nsColor: .selectedContentBackgroundColor) }
+        if selected { return Color.accentColor.opacity(0.13) }
         if hovering { return Color(nsColor: .unemphasizedSelectedContentBackgroundColor) }
         return Color.clear
     }
@@ -1861,8 +2397,20 @@ private struct NotesTaskPicker: View {
         }
         let linked = Set(model.linkedCards(for: note.id).map(\.id))
         VStack(alignment: .leading, spacing: 8) {
-            Text("К задачам")
-                .font(.headline)
+            HStack(spacing: 6) {
+                Text("К задачам")
+                    .font(.headline)
+                Spacer(minLength: 0)
+                Button {
+                    isPresented = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Закрыть")
+                .accessibilityIdentifier("notes-task-close")
+            }
             TextField("Поиск по названию задач", text: $query)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("notes-task-search")
@@ -1891,6 +2439,7 @@ private struct NotesTaskPicker: View {
             }
             Divider()
             HStack(spacing: 8) {
+                Spacer(minLength: 0)
                 Button("Создать задачу из заметки") {
                     if model.createTask(fromNote: note) != nil {
                         isPresented = false
@@ -1902,7 +2451,6 @@ private struct NotesTaskPicker: View {
                     ? "Создать задачу с названием из заметки"
                     : "У заметки нет названия и текста — задачу не создать")
                 .accessibilityIdentifier("notes-task-create")
-                Spacer(minLength: 0)
             }
         }
         .padding(12)
@@ -1914,22 +2462,21 @@ private struct NotesTaskPicker: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(card.title)
                     .lineLimit(1)
-                HStack(spacing: 6) {
-                    Text(card.column.title)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(card.column.title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
             if linked {
                 Label("Связана", systemImage: "checkmark.circle.fill")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(nsColor: .systemGreen))
                     .accessibilityIdentifier("notes-task-linked-\(card.id)")
                 Button("Снять") {
                     model.unbindNote(card.id, noteID: note.id)
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.small)
                 .help("Снять связь заметки с задачей")
                 .accessibilityIdentifier("notes-task-unbind-\(card.id)")
             } else {
@@ -1937,6 +2484,7 @@ private struct NotesTaskPicker: View {
                     model.bindNote(card.id, note: note)
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.small)
                 .help("Привязать заметку к задаче")
                 .accessibilityIdentifier("notes-task-bind-\(card.id)")
             }

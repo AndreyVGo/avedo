@@ -9,6 +9,7 @@ struct DeskAutosaveFeedback: View {
     var canUndo: Bool
     var identifier: String
     var onUndo: () -> Void
+    var showsUndo: Bool = true
 
     var body: some View {
         HStack(spacing: 8) {
@@ -30,7 +31,7 @@ struct DeskAutosaveFeedback: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("\(identifier)-auto-error")
             }
-            if state != .idle || canUndo {
+            if showsUndo && (state != .idle || canUndo) {
                 Button("Отменить", action: onUndo)
                     .buttonStyle(.borderless)
                     .disabled(!canUndo)

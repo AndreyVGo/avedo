@@ -226,6 +226,7 @@ enum Plural {
         "день": "day",
         "письмо": "message",
         "встреча": "meeting",
+        "событие": "event",
     ]
 
     static func word(_ count: Int, one: String, few: String, many: String) -> String {
@@ -248,6 +249,12 @@ enum Plural {
 
     static func tasks(_ count: Int) -> String {
         "\(count) " + word(count, one: "задача", few: "задачи", many: "задач")
+    }
+
+    /// «Нет событий», «1 событие», «2 события», «5 событий»; в английской локали — «N events».
+    static func events(_ count: Int) -> String {
+        if count == 0 { return deskLocalized("Нет событий") }
+        return "\(count) " + word(count, one: "событие", few: "события", many: "событий")
     }
 }
 

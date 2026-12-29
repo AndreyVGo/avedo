@@ -544,6 +544,12 @@ struct NotesWikiTests {
         #expect(model.notesCount(for: model.wikiNode(for: "contractChild:d1-ep-app")!) == 1)
         #expect(model.notes(in: model.wikiNode(for: "projectsGroup")!).map(\.id) == ["n-ep", "n-project"])
 
+        // Единый счётчик поддерева: totalCount и число заметок узла совпадают для каждого узла.
+        for node in snapshot.nodes.values {
+            #expect(node.totalCount == model.notes(in: node).count)
+            #expect(model.notesCount(for: node) == node.totalCount)
+        }
+
         // Путь папок до приложения договора.
         let path = snapshot.folderPath(for: "contractChild:d1-app")
         #expect(path?.map(\.name) == [

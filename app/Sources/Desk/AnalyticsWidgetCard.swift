@@ -1,8 +1,9 @@
 import DeskCore
 import SwiftUI
 
-/// Карточка виджета на канвасе дашборда: название, меню и данные
-/// текущего отчёта или диаграммы.
+/// Карточка виджета на канвасе дашборда: название, меню, данные текущего
+/// отчёта или диаграммы и встроенные ручки ширины, высоты, порядка,
+/// дублирования и удаления в режиме «Править».
 struct AnalyticsWidgetCard: View {
     @ObservedObject var model: DeskModel
     var dashboardID: String
@@ -16,9 +17,17 @@ struct AnalyticsWidgetCard: View {
 
     private var minHeight: CGFloat {
         switch widget.height {
-        case .small: 140
-        case .medium: 220
-        case .large: 340
+        case .small: 128
+        case .medium: 208
+        case .large: 300
+        }
+    }
+
+    private var tableMaxHeight: CGFloat {
+        switch widget.height {
+        case .small: 51
+        case .medium: 105
+        case .large: 186
         }
     }
 
@@ -39,19 +48,29 @@ struct AnalyticsWidgetCard: View {
     var body: some View {
         let result = model.analyticsWidgetResult(for: widget)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                if editing {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
                 Text(result.title)
-                    .font(.callout.weight(.semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                menu
+                if !editing {
+                    menu
+                }
+            }
+            if editing {
+                editBar
             }
             content(result)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .analyticsCard(editing: editing)
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("analytics-widget-\(widget.id)")
@@ -69,25 +88,98 @@ struct AnalyticsWidgetCard: View {
             Button("Удалить", role: .destructive) {
                 model.deleteAnalyticsWidget(widget.id, inDashboard: dashboardID)
             }
-            if editing {
-                Divider()
-                Picker("Ширина", selection: spanBinding) {
-                    ForEach(AnalyticsWidgetSpan.allCases, id: \.self) { span in
-                        Text(span.title).tag(span)
-                    }
-                }
-                Picker("Высота", selection: heightBinding) {
-                    ForEach(AnalyticsWidgetHeight.allCases, id: \.self) { height in
-                        Text(height.title).tag(height)
-                    }
-                }
-                Divider()
-                Button("Выше") { onMoveUp() }
-                    .disabled(!canMoveUp)
-                Button("Ниже") { onMoveDown() }
-                    .disabled(!canMoveDown)
-            }
         }
+    }
+
+    private var editBar: some View {
+        HStack(spacing: 5) {
+            Picker("Ширина", selection: spanBinding) {
+                Text("½").tag(AnalyticsWidgetSpan.half)
+                Text("1").tag(AnalyticsWidgetSpan.full)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(width: 76)
+            .help("Ширина")
+            .accessibilityLabel("Ширина")
+            .accessibilityIdentifier("analytics-widget-span-\(widget.id)")
+            Picker("Высота", selection: heightBinding) {
+                ForEach(AnalyticsWidgetHeight.allCases, id: \.self) { height in
+                    Text(height.title).tag(height)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(width: 96)
+            .help("Высота")
+            .accessibilityLabel("Высота")
+            .accessibilityIdentifier("analytics-widget-height-\(widget.id)")
+            Spacer(minLength: 4)
+            editButton(
+                systemImage: "arrow.up",
+                label: "Выше",
+                identifier: "analytics-widget-up-\(widget.id)",
+                disabled: !canMoveUp,
+                action: onMoveUp
+            )
+            editButton(
+                systemImage: "arrow.down",
+                label: "Ниже",
+                identifier: "analytics-widget-down-\(widget.id)",
+                disabled: !canMoveDown,
+                action: onMoveDown
+            )
+            editButton(
+                systemImage: "doc.on.doc",
+                label: "Дублировать",
+                identifier: "analytics-widget-copy-\(widget.id)",
+                disabled: false,
+                action: {
+                    model.duplicateAnalyticsWidget(widget.id, inDashboard: dashboardID)
+                }
+            )
+            editButton(
+                systemImage: "trash",
+                label: "Удалить",
+                identifier: "analytics-widget-delete-\(widget.id)",
+                disabled: false,
+                action: {
+                    model.deleteAnalyticsWidget(widget.id, inDashboard: dashboardID)
+                }
+            )
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(
+            Color.primary.opacity(0.035),
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.5)
+        }
+    }
+
+    private func editButton(
+        systemImage: String,
+        label: String,
+        identifier: String,
+        disabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12))
+                .frame(width: 22, height: 22)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .disabled(disabled)
+        .help(LocalizedStringKey(label))
+        .accessibilityLabel(LocalizedStringKey(label))
+        .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder
@@ -99,60 +191,14 @@ struct AnalyticsWidgetCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("analytics-widget-state")
         } else if let table = result.table {
-            AnalyticsWidgetTableView(table: table)
+            AnalyticsDataTableView(
+                table: table,
+                compact: true,
+                maxHeight: tableMaxHeight,
+                identifier: "analytics-widget-table"
+            )
         } else if let chart = result.chart {
             AnalyticsChartContentView(result: chart)
         }
-    }
-}
-
-/// Компактная таблица отчёта внутри виджета: заголовки колонок и строки
-/// в собственной прокрутке, без пояснений.
-private struct AnalyticsWidgetTableView: View {
-    var table: AnalyticsTable
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    ForEach(table.columns.indices, id: \.self) { index in
-                        let column = table.columns[index]
-                        Text(column.title)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: alignment(column))
-                    }
-                }
-                .padding(.vertical, 4)
-                Divider()
-                ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
-                    HStack(spacing: 8) {
-                        ForEach(table.columns.indices, id: \.self) { index in
-                            let column = table.columns[index]
-                            Text(cellText(row.value(at: index)))
-                                .font(.callout)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .frame(maxWidth: .infinity, alignment: alignment(column))
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    Divider()
-                }
-            }
-        }
-        .accessibilityIdentifier("analytics-widget-table")
-    }
-
-    private func cellText(_ value: AnalyticsValue) -> String {
-        guard !value.isEmpty else { return "—" }
-        return value.displayText
-    }
-
-    private func alignment(_ column: AnalyticsColumn) -> Alignment {
-        column.type.isNumeric ? .trailing : .leading
     }
 }

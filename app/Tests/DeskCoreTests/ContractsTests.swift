@@ -170,6 +170,39 @@ struct ContractsTests {
         #expect(model.contractNode(second)?.participants.isEmpty == true)
     }
 
+    @Test func projectArtifactsCountAndSearchCoverChildren() {
+        var snapshot = DeskSnapshot.empty
+        snapshot.companies = [Company(id: "c1", name: "Альфа", kind: .customer)]
+        snapshot.contracts = [
+            ContractNode(
+                id: "k1",
+                kind: .contract,
+                title: "Проект",
+                artifacts: [ArtifactLink(id: "a1", title: "ТЗ.pdf")],
+                children: [
+                    ContractNode(
+                        id: "k2",
+                        kind: .amendment,
+                        title: "Доп. соглашение",
+                        artifacts: [ArtifactLink(id: "a2", title: "Смета.xlsx")]
+                    ),
+                    ContractNode(
+                        id: "k3",
+                        kind: .epic,
+                        title: "Личный кабинет",
+                        artifacts: [ArtifactLink(id: "a3", title: "Макеты")]
+                    ),
+                ]
+            )
+        ]
+        let model = DeskModel(snapshot: snapshot, store: nil)
+        #expect(model.contractArtifactCount("k1") == 3)
+        #expect(model.contractArtifactCount("нет-такого") == 0)
+        #expect(model.contractPage(query: "личный кабинет", limit: 10).items.map(\.id) == ["k1"])
+        #expect(model.contractPage(query: "смета", limit: 10).items.map(\.id) == ["k1"])
+        #expect(model.contractPage(query: "макеты", limit: 10).items.map(\.id) == ["k1"])
+    }
+
     @Test func updatingProjectTitleAndParticipantsPersistsDraft() throws {
         var snapshot = DeskSnapshot.empty
         snapshot.companies = [Company(id: "c1", name: "Первая", kind: .customer)]

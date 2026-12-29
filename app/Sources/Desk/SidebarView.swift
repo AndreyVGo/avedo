@@ -69,7 +69,7 @@ struct SidebarView: View {
             }
             .padding(10)
         }
-        .frame(width: 248)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Разделы")
     }

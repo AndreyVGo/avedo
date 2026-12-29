@@ -5,11 +5,20 @@ struct ContractsView: View {
     @ObservedObject var model: DeskModel
     @DeskState private var page: ContractNode?
     @DeskState private var newContractTitle = ""
+    @DeskState private var query = ""
     @DeskState private var visibleLimit = DeskPaging.listPageSize
 
+    private enum Columns {
+        static let participants: CGFloat = 232
+        static let documents: CGFloat = 86
+        static let epics: CGFloat = 56
+        static let artifacts: CGFloat = 78
+        static let menu: CGFloat = 24
+    }
+
     var body: some View {
-        let page = model.contractPage(offset: 0, limit: visibleLimit)
-        DirectoryScaffold(
+        let page = model.contractPage(query: query, offset: 0, limit: visibleLimit)
+        return DirectoryScaffold(
             items: page.items,
             hasMore: page.hasMore,
             onLoadMore: { visibleLimit += DeskPaging.listPageSize },
@@ -18,13 +27,11 @@ struct ContractsView: View {
             row: { node in
                 row(node)
             },
-            empty: {
-                DirectoryEmptyState(
-                    title: "Проектов пока нет",
-                    systemImage: "doc.text"
-                )
-            }
+            empty: { emptyState }
         )
+        .onChange(of: query) { _ in
+            visibleLimit = DeskPaging.listPageSize
+        }
         .sheet(item: $page) { node in
             ContractPage(model: model, node: node)
         }
@@ -39,10 +46,17 @@ struct ContractsView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
+            DirectorySearchField(
+                text: $query,
+                prompt: "Поиск проекта, участника, документа",
+                identifier: "contract-search",
+                accessibilityLabel: "Поиск проектов"
+            )
+            Spacer(minLength: 8)
             TextField("Номер или название проекта", text: $newContractTitle)
                 .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 280)
+                .frame(maxWidth: 260)
                 .accessibilityIdentifier("contract-new-name")
             Button("+ Проект") {
                 if model.addContract(title: newContractTitle) != nil {
@@ -55,44 +69,59 @@ struct ContractsView: View {
                 ? "Впишите название проекта"
                 : "Добавить проект")
             .accessibilityIdentifier("contract-add")
-            Spacer(minLength: 8)
         }
     }
 
     private var headerRow: some View {
         HStack(spacing: 12) {
             DirectoryHeaderCell("Проект")
-            DirectoryHeaderCell("Участники", width: 150)
-            DirectoryHeaderCell("Документов", width: 78, alignment: .trailing)
-            DirectoryHeaderCell("Эпиков", width: 56, alignment: .trailing)
-            DirectoryHeaderCell("", width: 24, alignment: .center)
+            DirectoryHeaderCell("Участники", width: Columns.participants)
+            DirectoryHeaderCell("Документы", width: Columns.documents, alignment: .trailing)
+            DirectoryHeaderCell("Эпики", width: Columns.epics, alignment: .trailing)
+            DirectoryHeaderCell("Артефакты", width: Columns.artifacts, alignment: .trailing)
+            DirectoryHeaderCell("", width: Columns.menu, alignment: .center)
         }
         .font(.caption)
         .foregroundStyle(.secondary)
     }
 
+    @ViewBuilder
+    private var emptyState: some View {
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            DeskPlaceholder(title: "Проектов пока нет", systemImage: "doc.text")
+        } else {
+            DeskPlaceholder(
+                title: "Ничего не найдено",
+                systemImage: "magnifyingglass",
+                actionTitle: "Очистить поиск",
+                action: { query = "" }
+            )
+        }
+    }
+
     private func row(_ node: ContractNode) -> some View {
         let counts = model.contractChildCounts(node.id)
-        let documents = counts.documents
-        let epics = counts.epics
-        let summary = model.projectParticipantSummary(node)
-        return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(node.title)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(summary)
-                .font(.callout)
-                .foregroundStyle(node.participants.isEmpty ? .secondary : Color(nsColor: .labelColor))
-                .lineLimit(1)
-                .frame(width: 150, alignment: .leading)
-            Text("\(documents)")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 78, alignment: .trailing)
-            Text("\(epics)")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 56, alignment: .trailing)
+        let artifacts = model.contractArtifactCount(node.id)
+        return HStack(alignment: .center, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                Text(node.title)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            participantsCell(node)
+                .frame(width: Columns.participants, alignment: .leading)
+            DirectoryCountText(count: counts.documents, symbol: "doc.on.doc")
+                .frame(width: Columns.documents, alignment: .trailing)
+                .help(documentsHelp(node))
+            DirectoryCountText(count: counts.epics)
+                .frame(width: Columns.epics, alignment: .trailing)
+                .help(epicsHelp(node))
+            DirectoryCountText(count: artifacts, symbol: "paperclip")
+                .frame(width: Columns.artifacts, alignment: .trailing)
+                .help(artifactsHelp(node, total: artifacts))
             EllipsisMenu(label: "Действия с \(node.title)", identifier: "contract-menu-\(node.id)") {
                 Button("Открыть") {
                     page = node
@@ -102,14 +131,89 @@ struct ContractsView: View {
                     model.deleteContractNode(node.id)
                 }
             }
+            .frame(width: Columns.menu, alignment: .center)
         }
-        .padding(.vertical, 6)
+        .font(.callout)
+        .padding(.vertical, 8)
         .contentShape(Rectangle())
         .onTapGesture { page = node }
         .help("Открыть карточку проекта")
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("contract-\(node.id)")
     }
+
+    @ViewBuilder
+    private func participantsCell(_ node: ContractNode) -> some View {
+        let entries = participantEntries(node)
+        if entries.isEmpty {
+            Text("Без участников")
+                .font(.callout)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+        } else {
+            HStack(spacing: 7) {
+                HStack(spacing: 3) {
+                    ForEach(Array(entries.prefix(3))) { entry in
+                        DeskAvatar(
+                            imageName: entry.avatar,
+                            name: entry.name,
+                            isCompany: entry.participant.kind == .company,
+                            size: 20
+                        )
+                    }
+                }
+                Text(verbatim: model.projectParticipantSummary(node))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .help(entries.map(\.name).joined(separator: ", "))
+        }
+    }
+
+    private func participantEntries(_ node: ContractNode) -> [ParticipantEntry] {
+        node.participants.compactMap { participant in
+            guard let name = model.projectParticipantName(participant) else { return nil }
+            let avatar: String?
+            switch participant.kind {
+            case .company:
+                avatar = model.company(participant.entityID)?.avatar
+            case .person:
+                avatar = model.people.first { $0.id == participant.entityID }?.avatar
+            }
+            return ParticipantEntry(participant: participant, name: name, avatar: avatar)
+        }
+    }
+
+    private func documentsHelp(_ node: ContractNode) -> String {
+        let titles = node.children.filter { $0.kind.isDocument }.map(\.title)
+        return titles.isEmpty ? deskLocalized("Документов нет") : titles.joined(separator: ", ")
+    }
+
+    private func epicsHelp(_ node: ContractNode) -> String {
+        let titles = node.children.filter { $0.kind == .epic }.map(\.title)
+        return titles.isEmpty ? deskLocalized("Эпиков нет") : titles.joined(separator: ", ")
+    }
+
+    private func artifactsHelp(_ node: ContractNode, total: Int) -> String {
+        guard total > 0 else { return deskLocalized("Артефактов нет") }
+        let docs = node.children.filter { $0.kind.isDocument }.reduce(0) { $0 + $1.artifacts.count }
+        let epics = node.children.filter { $0.kind == .epic }.reduce(0) { $0 + $1.artifacts.count }
+        return String(
+            format: deskLocalized("Проект: %d · документы: %d · эпики: %d"),
+            node.artifacts.count,
+            docs,
+            epics
+        )
+    }
+}
+
+private struct ParticipantEntry: Identifiable {
+    let participant: ProjectParticipant
+    let name: String
+    let avatar: String?
+
+    var id: String { participant.id }
 }
 
 struct ContractPage: View {
@@ -122,6 +226,8 @@ struct ContractPage: View {
     @DeskState private var newDocumentTitle = ""
     @DeskState private var newEpicTitle = ""
     @DeskState private var artifactsTarget = ""
+    @DeskState private var showsAddDocument = false
+    @DeskState private var showsAddEpic = false
     @StateObject private var autosave = DeskAutosave()
 
     init(model: DeskModel, node: ContractNode, initialArtifactsTarget: String = "") {
@@ -167,47 +273,30 @@ struct ContractPage: View {
         let artifactLinks = artifactTarget.map { model.artifactLinks(for: $0) }
             ?? model.artifactLinks(for: current)
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(current.title)
-                    .font(.title2.bold())
-                Text(current.kind.title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.quaternary, in: Capsule())
-                Spacer(minLength: 8)
-                DeskAutosaveFeedback(
-                    state: autosave.state,
-                    canUndo: autosave.canUndo,
-                    identifier: "contract-page",
-                    onUndo: { undo() }
-                )
-                Button("Закрыть") { close() }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("contract-page-close")
-            }
-            PanelBox(title: "Проект") {
-                TextField("Название", text: $title)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("contract-page-name")
-            }
+            header(current)
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    ProjectParticipantsSection(model: model, participants: $participants)
-                    documentsBlock(documents)
-                    epicsBlock(epics)
-                    artifactsBlock(
-                        root: current,
-                        options: artifactOptions,
-                        targetNodeID: artifactTarget?.id,
-                        links: artifactLinks
-                    )
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ProjectParticipantsSection(model: model, participants: $participants)
+                        artifactsBlock(
+                            root: current,
+                            options: artifactOptions,
+                            targetNodeID: artifactTarget?.id,
+                            links: artifactLinks
+                        )
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    VStack(alignment: .leading, spacing: 12) {
+                        documentsBlock(documents)
+                        epicsBlock(epics)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
         .padding(16)
-        .frame(minWidth: 620, minHeight: 620, alignment: .topLeading)
+        .frame(minWidth: 820, minHeight: 620, alignment: .topLeading)
         .accessibilityIdentifier("contract-page-\(node.id)")
         .onChange(of: title) { _ in schedule() }
         .onChange(of: participants) { _ in schedule() }
@@ -215,6 +304,27 @@ struct ContractPage: View {
             _ = flush()
             autosave.clearUndo()
         }
+    }
+
+    private func header(_ current: ContractNode) -> some View {
+        HStack(alignment: .center, spacing: 9) {
+            DirectoryTitleField(
+                text: $title,
+                placeholder: "Название проекта",
+                identifier: "contract-page-name"
+            )
+            DeskAutosaveFeedback(
+                state: autosave.state,
+                canUndo: autosave.canUndo,
+                identifier: "contract-page",
+                onUndo: { undo() }
+            )
+            DirectoryTag(title: current.kind.title)
+            Button("Закрыть") { close() }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("contract-page-close")
+        }
+        .padding(.bottom, 4)
     }
 
     private func schedule() {
@@ -323,31 +433,41 @@ struct ContractPage: View {
                         Divider()
                     }
                 }
-                HStack(spacing: 8) {
-                    Picker("Вид", selection: $newDocumentKind) {
-                        ForEach(ContractNodeKind.documentKinds) { kind in
-                            Text(kind.title).tag(kind)
+                Button {
+                    showsAddDocument.toggle()
+                } label: {
+                    Label("Добавить документ", systemImage: "plus")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("contract-document-toggle")
+                if showsAddDocument {
+                    HStack(spacing: 8) {
+                        Picker("Вид", selection: $newDocumentKind) {
+                            ForEach(ContractNodeKind.documentKinds) { kind in
+                                Text(kind.title).tag(kind)
+                            }
                         }
-                    }
-                    .labelsHidden()
-                    .frame(width: 180)
-                    .accessibilityLabel("Вид документа")
-                    .accessibilityIdentifier("contract-document-kind")
-                    TextField("Номер или название", text: $newDocumentTitle)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 300)
-                        .accessibilityIdentifier("contract-add-name")
-                    Button("+ Добавить") {
-                        if model.addContractChild(parentID: current.id, kind: newDocumentKind, title: newDocumentTitle) != nil {
-                            newDocumentTitle = ""
+                        .labelsHidden()
+                        .frame(width: 180)
+                        .accessibilityLabel("Вид документа")
+                        .accessibilityIdentifier("contract-document-kind")
+                        TextField("Номер или название", text: $newDocumentTitle)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 300)
+                            .accessibilityIdentifier("contract-add-name")
+                        Button("Добавить") {
+                            if model.addContractChild(parentID: current.id, kind: newDocumentKind, title: newDocumentTitle) != nil {
+                                newDocumentTitle = ""
+                            }
                         }
+                        .buttonStyle(.bordered)
+                        .disabled(newDocumentTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .help(newDocumentTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Впишите номер или название документа"
+                            : "Добавить документ к проекту")
+                        .accessibilityIdentifier("contract-add-document")
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(newDocumentTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .help(newDocumentTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? "Впишите номер или название документа"
-                        : "Добавить документ к проекту")
-                    .accessibilityIdentifier("contract-add-document")
+                    .padding(.top, 2)
                 }
             }
         }
@@ -361,6 +481,8 @@ struct ContractPage: View {
             Text(node.kind.title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .frame(width: 104, alignment: .leading)
+                .lineLimit(1)
             nodeTitle(node)
             if !node.artifacts.isEmpty {
                 Label("\(node.artifacts.count)", systemImage: "paperclip")
@@ -386,22 +508,32 @@ struct ContractPage: View {
                         Divider()
                     }
                 }
-                HStack(spacing: 8) {
-                    TextField("Название эпика", text: $newEpicTitle)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 300)
-                        .accessibilityIdentifier("epic-new-name")
-                    Button("+ Эпик") {
-                        if model.addContractChild(parentID: current.id, kind: .epic, title: newEpicTitle) != nil {
-                            newEpicTitle = ""
+                Button {
+                    showsAddEpic.toggle()
+                } label: {
+                    Label("Добавить эпик", systemImage: "plus")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("epic-toggle")
+                if showsAddEpic {
+                    HStack(spacing: 8) {
+                        TextField("Название эпика", text: $newEpicTitle)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 300)
+                            .accessibilityIdentifier("epic-new-name")
+                        Button("Добавить") {
+                            if model.addContractChild(parentID: current.id, kind: .epic, title: newEpicTitle) != nil {
+                                newEpicTitle = ""
+                            }
                         }
+                        .buttonStyle(.bordered)
+                        .disabled(newEpicTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .help(newEpicTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Впишите название эпика"
+                            : "Добавить эпик к проекту")
+                        .accessibilityIdentifier("epic-add")
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(newEpicTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .help(newEpicTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? "Впишите название эпика"
-                        : "Добавить эпик к проекту")
-                    .accessibilityIdentifier("epic-add")
+                    .padding(.top, 2)
                 }
             }
         }

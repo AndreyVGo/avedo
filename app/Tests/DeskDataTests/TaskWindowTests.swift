@@ -87,6 +87,74 @@ struct TaskWindowTests {
         #expect(model.storageNote?.contains("неизвестная ветка") == true)
     }
 
+    @Test func commentFeedRoundTripsAndKeepsLegacyCount() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try writeDesk(to: folder, header: "comments: 2\n")
+        let model = DeskModel.opening(store: FileDeskStore(directory: folder))
+        #expect(model.card("T-9")?.comments == 2)
+        #expect(model.card("T-9")?.commentEntries.isEmpty == true)
+
+        let firstDate = Date(timeIntervalSince1970: 1_000)
+        #expect(model.addTaskComment("T-9", text: "  Привет  ", author: "Анна", date: firstDate))
+        #expect(model.card("T-9")?.comments == 3)
+        let first = try #require(model.card("T-9")?.commentEntries.first)
+        #expect(first.author == "Анна")
+        #expect(first.text == "Привет")
+        #expect(first.createdAt == 1_000)
+
+        #expect(model.addTaskComment("T-9", text: "Ответ"))
+        #expect(model.card("T-9")?.comments == 4)
+        #expect(model.card("T-9")?.commentEntries.last?.author == "Вы")
+        #expect(!model.addTaskComment("T-9", text: "   "))
+        #expect(!model.addTaskComment("T-9", text: String(repeating: "а", count: TaskLimits.commentMaxLength + 1)))
+
+        let file = try String(contentsOf: folder.appendingPathComponent("tasks/T-9.md"), encoding: .utf8)
+        #expect(file.contains("commentEntries:"))
+        model.undo()
+        #expect(model.card("T-9")?.commentEntries.count == 1)
+        #expect(model.card("T-9")?.comments == 3)
+        #expect(model.addTaskComment("T-9", text: "Ответ"))
+        let again = reopen(folder)
+        #expect(again.card("T-9")?.comments == 4)
+        #expect(again.card("T-9")?.commentEntries.map(\.text) == ["Привет", "Ответ"])
+        #expect(again.card("T-9")?.commentEntries.map(\.author) == ["Анна", "Вы"])
+    }
+
+    @Test func legacyTaskFileWithoutCommentsKeepsExactBytes() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try writeDesk(to: folder, header: "comments: 2\n")
+        let loaded = try FileDeskStore(directory: folder).load()
+        #expect(loaded.cards[0].comments == 2)
+        #expect(loaded.cards[0].commentEntries.isEmpty)
+        try FileDeskStore(directory: folder).save(loaded)
+        let saved = try String(contentsOf: folder.appendingPathComponent("tasks/T-9.md"), encoding: .utf8)
+        let expected = """
+        ---
+        id: T-9
+        order: 0
+        column: new
+        quadrant: 1
+        comments: 2
+        ---
+
+        Временная
+
+        """
+        #expect(saved == expected)
+        #expect(!saved.contains("commentEntries"))
+    }
+
+    @Test func malformedCommentEntriesRejectsTheFile() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try writeDesk(to: folder, header: "commentEntries: \"не json\"\n")
+        let model = DeskModel.opening(store: FileDeskStore(directory: folder))
+        #expect(model.cards.isEmpty)
+        #expect(model.storageNote?.contains("commentEntries") == true)
+    }
+
     private func reopen(_ folder: URL) -> DeskModel {
         DeskModel.opening(store: FileDeskStore(directory: folder))
     }

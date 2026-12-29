@@ -6,10 +6,20 @@ struct PeopleView: View {
     @DeskState private var filter: PersonKind?
     @DeskState private var editor: PersonEditor?
     @DeskState private var customerPage: Person?
+    @DeskState private var query = ""
     @DeskState private var visibleLimit = DeskPaging.listPageSize
+    @DeskState private var showsTypeFilter = false
+
+    private enum Columns {
+        static let kind: CGFloat = 96
+        static let company: CGFloat = 168
+        static let contacts: CGFloat = 208
+        static let tasks: CGFloat = 56
+        static let menu: CGFloat = 26
+    }
 
     var body: some View {
-        let page = model.personPage(kind: filter, offset: 0, limit: visibleLimit)
+        let page = model.personPage(query: query, kind: filter, offset: 0, limit: visibleLimit)
         let names = model.companyNamesMap()
         let counts = model.personCardCounts()
         return DirectoryScaffold(
@@ -24,6 +34,9 @@ struct PeopleView: View {
             empty: { emptyState }
         )
         .onChange(of: filter) { _ in
+            visibleLimit = DeskPaging.listPageSize
+        }
+        .onChange(of: query) { _ in
             visibleLimit = DeskPaging.listPageSize
         }
         .sheet(item: $editor) { draft in
@@ -46,33 +59,109 @@ struct PeopleView: View {
     }
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Picker("Тип", selection: $filter) {
-                    Text("Все").tag(PersonKind?.none)
-                    ForEach(PersonKind.allCases) { kind in
-                        Text(kind.pluralTitle).tag(Optional(kind))
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 480)
-                .accessibilityLabel("Тип человека")
-                .accessibilityIdentifier("people-filter")
-                Spacer(minLength: 8)
-                Button {
-                    editor = PersonEditor(person: nil)
-                } label: {
-                    Image(systemName: "plus")
-                        .frame(width: 20, height: 16)
-                }
-                .buttonStyle(.borderedProminent)
-                .help("Добавить человека")
-                .accessibilityLabel("Добавить человека")
-                .accessibilityIdentifier("person-add")
+        HStack(spacing: 10) {
+            DirectorySearchField(
+                text: $query,
+                prompt: "Поиск имени, компании, почты",
+                identifier: "people-search",
+                accessibilityLabel: "Поиск контактов"
+            )
+            typeFilterButton
+            Spacer(minLength: 8)
+            contactsStatusView
+            Button {
+                editor = PersonEditor(person: nil)
+            } label: {
+                Image(systemName: "plus")
+                    .frame(width: 20, height: 16)
             }
-            contactsHeader
+            .buttonStyle(.borderedProminent)
+            .help("Добавить человека")
+            .accessibilityLabel("Добавить человека")
+            .accessibilityIdentifier("person-add")
         }
+    }
+
+    private var typeFilterButton: some View {
+        Button {
+            showsTypeFilter.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Text(verbatim: filter?.pluralTitle ?? deskLocalized("Все типы"))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel("Тип человека")
+        .accessibilityIdentifier("people-filter")
+        .popover(isPresented: $showsTypeFilter, arrowEdge: .bottom) {
+            typeFilterPopover
+        }
+    }
+
+    private var typeFilterPopover: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            filterOption(
+                title: deskLocalized("Все типы"),
+                count: model.people.count,
+                selected: filter == nil,
+                identifier: "people-filter-all"
+            ) {
+                filter = nil
+            }
+            Divider()
+                .padding(.vertical, 4)
+            ForEach(PersonKind.allCases) { kind in
+                filterOption(
+                    title: kind.pluralTitle,
+                    count: model.people.filter { $0.kind == kind }.count,
+                    selected: filter == kind,
+                    identifier: "people-filter-\(kind.rawValue)"
+                ) {
+                    filter = kind
+                }
+            }
+        }
+        .padding(6)
+        .frame(minWidth: 210)
+    }
+
+    private func filterOption(
+        title: String,
+        count: Int,
+        selected: Bool,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            action()
+            showsTypeFilter = false
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .opacity(selected ? 1 : 0)
+                    .frame(width: 14)
+                Text(verbatim: title)
+                    .lineLimit(1)
+                Spacer(minLength: 12)
+                Text(verbatim: "\(count)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+        .accessibilityValue(selected ? "selected" : "")
     }
 
     private var contactsNoticeIsError: Bool {
@@ -103,124 +192,187 @@ struct PeopleView: View {
     }
 
     @ViewBuilder
-    private var contactsHeader: some View {
-        if model.contactsHasStore, contactsNoticeIsError {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(Color(nsColor: .systemRed))
-                VStack(alignment: .leading, spacing: 2) {
+    private var contactsStatusView: some View {
+        if model.contactsHasStore {
+            if contactsNoticeIsError {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(Color(nsColor: .systemRed))
                     Text(contactsStatusText)
                         .font(.callout)
                         .foregroundStyle(Color(nsColor: .systemRed))
                         .lineLimit(1)
+                        .help(contactsDetail ?? "")
                         .accessibilityIdentifier("people-contacts-status")
-                    if let detail = contactsDetail {
-                        Text(detail)
-                            .font(.caption)
-                            .foregroundStyle(Color(nsColor: .systemRed))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("people-contacts-notice")
-                    }
-                }
-                Button("Повторить") {
-                    model.syncContacts()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(model.contactsSyncing)
-                .help("Повторить синхронизацию с «Контактами»")
-                .accessibilityIdentifier("people-contacts-retry")
-                Spacer(minLength: 0)
-                Menu {
-                    Button("Синхронизировать сейчас") {
+                    Button("Повторить") {
                         model.syncContacts()
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                     .disabled(model.contactsSyncing)
-                    .accessibilityIdentifier("people-contacts-sync-now")
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .frame(width: 18, height: 18)
+                    .help("Повторить синхронизацию с «Контактами»")
+                    .accessibilityIdentifier("people-contacts-retry")
+                    Menu {
+                        Button("Синхронизировать сейчас") {
+                            model.syncContacts()
+                        }
+                        .disabled(model.contactsSyncing)
+                        .accessibilityIdentifier("people-contacts-sync-now")
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .frame(width: 18, height: 18)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Действия синхронизации с «Контактами»")
+                    .accessibilityLabel("Синхронизация с Контактами")
+                    .accessibilityIdentifier("people-contacts-menu")
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Действия синхронизации с «Контактами»")
-                .accessibilityLabel("Синхронизация с Контактами")
-                .accessibilityIdentifier("people-contacts-menu")
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("people-contacts-header")
+            } else if model.contactsSyncing || model.contactsStatus == .syncing {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Синхронизация…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("people-contacts-status")
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("people-contacts-header")
+            } else if case .synced(let date) = model.contactsStatus {
+                Button {
+                    model.syncContacts()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("Синхронизировано")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("people-contacts-status")
+                        Text(verbatim: date.formatted(date: .omitted, time: .shortened))
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .monospacedDigit()
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Синхронизировать с «Контактами»")
+                .accessibilityLabel("Синхронизировать с «Контактами»")
+                .accessibilityIdentifier("people-contacts-sync")
+            } else {
+                Button {
+                    model.syncContacts()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(contactsStatusText)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("people-contacts-status")
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Синхронизировать с «Контактами»")
+                .accessibilityLabel("Синхронизировать с «Контактами»")
+                .accessibilityIdentifier("people-contacts-sync")
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("people-contacts-header")
         }
     }
 
     private var headerRow: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 12) {
-                Color.clear.frame(width: 28, height: 1)
-                DirectoryHeaderCell("Имя")
-            }
-            DirectoryHeaderCell("Тип", width: 88)
-            DirectoryHeaderCell("Контакты", width: 170)
-            DirectoryHeaderCell("Задач", width: 40, alignment: .trailing)
-            DirectoryHeaderCell("", width: 24, alignment: .center)
+            DirectoryHeaderCell("Имя")
+            DirectoryHeaderCell("Тип", width: Columns.kind)
+            DirectoryHeaderCell("Компания", width: Columns.company)
+            DirectoryHeaderCell("Контакты", width: Columns.contacts)
+            DirectoryHeaderCell("Задачи", width: Columns.tasks, alignment: .trailing)
+            DirectoryHeaderCell("", width: Columns.menu, alignment: .center)
         }
         .font(.caption)
         .foregroundStyle(.secondary)
     }
 
+    @ViewBuilder
     private var emptyState: some View {
-        DirectoryEmptyState(
-            title: filter == nil ? "Контактов пока нет" : "Здесь пусто",
-            systemImage: "person.2",
-            description: filter == nil
-                ? "Нажмите «+ Человек», чтобы добавить."
-                : "Нет контактов этого типа."
-        )
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            DeskPlaceholder(
+                title: "Ничего не найдено",
+                systemImage: "magnifyingglass",
+                actionTitle: "Очистить поиск",
+                action: { query = "" }
+            )
+        } else if filter != nil {
+            DeskPlaceholder(
+                title: "Здесь пусто",
+                systemImage: "person.2",
+                actionTitle: "Показать все контакты",
+                action: { filter = nil }
+            )
+        } else {
+            DeskPlaceholder(title: "Контактов пока нет", systemImage: "person.2")
+        }
     }
 
     private func row(_ person: Person, companyNames: [String: String], cardCounts: [String: Int]) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            DeskAvatar(imageName: person.avatar, name: person.name, size: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(person.name)
-                    .lineLimit(1)
-                Text([person.companyID.flatMap { companyNames[$0] }, person.note]
-                    .compactMap { $0 }
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        let companyName = person.companyID.flatMap { companyNames[$0] }
+        let taskCount = cardCounts[person.id] ?? 0
+        return HStack(alignment: .center, spacing: 12) {
+            HStack(spacing: 8) {
+                DeskAvatar(imageName: person.avatar, name: person.name, size: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(person.name)
+                        .lineLimit(1)
+                    if let note = person.note, !note.isEmpty {
+                        Text(note)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(person.kind.title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(.quaternary, in: Capsule())
-                .frame(width: 88, alignment: .leading)
+            DirectoryTag(title: person.kind.title)
+                .frame(width: Columns.kind, alignment: .leading)
+            Text(verbatim: companyName ?? "—")
+                .font(.callout)
+                .foregroundStyle(companyName == nil
+                    ? Color(nsColor: .tertiaryLabelColor)
+                    : Color(nsColor: .secondaryLabelColor))
+                .lineLimit(1)
+                .frame(width: Columns.company, alignment: .leading)
+                .help(companyName ?? "")
             VStack(alignment: .leading, spacing: 2) {
                 if let email = person.email {
                     Text(email)
                         .font(.callout)
+                        .lineLimit(1)
                 }
                 if let phone = person.phone {
                     Text(phone)
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 if person.email == nil && person.phone == nil {
                     Text("—")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
                 }
             }
-            .frame(width: 170, alignment: .leading)
-            Text("\(cardCounts[person.id] ?? 0)")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 40, alignment: .trailing)
+            .frame(width: Columns.contacts, alignment: .leading)
+            DirectoryCountText(count: taskCount, dashWhenZero: true)
+                .frame(width: Columns.tasks, alignment: .trailing)
+                .help(taskCount == 0 ? deskLocalized("Задач нет") : Plural.tasks(taskCount))
             EllipsisMenu(label: "Действия с \(person.name)", identifier: "person-menu-\(person.id)") {
                 if person.kind == .customer {
                     Button("Страница заказчика") {
@@ -236,8 +388,10 @@ struct PeopleView: View {
                     model.deletePerson(person.id)
                 }
             }
+            .frame(width: Columns.menu, alignment: .center)
         }
-        .padding(.vertical, 6)
+        .font(.callout)
+        .padding(.vertical, 8)
         .contentShape(Rectangle())
         .onTapGesture { customerPage = person }
         .help("Открыть карточку человека")
@@ -257,6 +411,7 @@ private struct CustomerPage: View {
     @DeskState private var note: String
     @DeskState private var companyID: String
     @DeskState private var avatarName: String?
+    @DeskState private var inContacts = false
     @StateObject private var autosave = DeskAutosave()
 
     init(model: DeskModel, person: Person) {
@@ -314,19 +469,25 @@ private struct CustomerPage: View {
     }
 
     var body: some View {
-        let cards = model.cards(ofCustomer: person.name)
+        let current = model.people.first(where: { $0.id == person.id }) ?? person
+        let cards = model.cards(ofCustomer: current.name)
+        let company = companyID.isEmpty ? nil : model.company(companyID)
+        let contracts = company.map { model.contracts(ofCompany: $0.id) } ?? []
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
-                DeskAvatar(imageName: avatarName, name: person.name, size: 44)
-                Text(person.name)
-                    .font(.title2.bold())
-                Text(person.kind.title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.quaternary, in: Capsule())
-                Spacer(minLength: 8)
+                DeskAvatar(imageName: avatarName, name: name, size: 44)
+                DirectoryTitleField(
+                    text: $name,
+                    placeholder: "Имя",
+                    identifier: "person-page-title"
+                )
+                DeskAutosaveFeedback(
+                    state: autosave.state,
+                    canUndo: autosave.canUndo,
+                    identifier: "person-page",
+                    onUndo: { undo() }
+                )
+                DirectoryTag(title: kind.title)
                 Button(avatarName == nil ? "Фото…" : "Заменить фото…") {
                     uploadAvatar()
                 }
@@ -339,12 +500,6 @@ private struct CustomerPage: View {
                     }
                     .buttonStyle(.bordered)
                 }
-                DeskAutosaveFeedback(
-                    state: autosave.state,
-                    canUndo: autosave.canUndo,
-                    identifier: "person-page",
-                    onUndo: { undo() }
-                )
                 Button("Закрыть") { close() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("person-page-close")
@@ -366,63 +521,114 @@ private struct CustomerPage: View {
                         emailError: emailError,
                         phoneError: phoneError
                     )
+                    Label {
+                        Text(LocalizedStringKey(inContacts ? "В Контактах" : "Нет в Контактах"))
+                    } icon: {
+                        Image(systemName: inContacts ? "checkmark.circle" : "circle")
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("person-page-contacts")
                 }
             }
             .formStyle(.grouped)
-            .frame(minHeight: 260)
-            Divider()
-            if person.kind == .customer {
-                if cards.isEmpty {
-                    DeskPlaceholder(
-                        title: "Задач пока нет",
-                        systemImage: "tray",
-                        message: "Заказчик не указан ни в одной задаче."
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    Text("Задачи: \(cards.count)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 8) {
-                            ForEach(cards) { card in
-                                Button {
-                                    dismiss()
-                                    model.open(card.id)
-                                } label: {
-                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(card.column.title)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                            Text(card.title)
-                                                .multilineTextAlignment(.leading)
-                                        }
-                                        Spacer(minLength: 8)
-                                        Text(card.column.title)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .padding(8)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("customer-card-\(card.id)")
-                            }
-                        }
+            .frame(minHeight: 280)
+            if kind == .customer || company != nil {
+                Divider()
+                HStack(alignment: .top, spacing: 12) {
+                    if kind == .customer {
+                        tasksPanel(cards)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                    if let company {
+                        companyProjectsPanel(company, contracts: contracts)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
                 }
             }
         }
         .padding(16)
-        .frame(minWidth: 560, minHeight: 560, alignment: .topLeading)
+        .frame(minWidth: 760, minHeight: 600, alignment: .topLeading)
         .accessibilityIdentifier("customer-page-\(person.id)")
+        .onAppear {
+            inContacts = model.isPersonInContacts(person.id)
+        }
+        .onChange(of: model.contactsStatus) { _ in
+            inContacts = model.isPersonInContacts(person.id)
+        }
         .onChange(of: draftKey) { _ in schedule() }
         .onDisappear {
             _ = flush()
             autosave.clearUndo()
         }
+    }
+
+    private func tasksPanel(_ cards: [WorkCard]) -> some View {
+        PanelBox(title: "Задачи", count: cards.isEmpty ? nil : cards.count) {
+            VStack(alignment: .leading, spacing: 6) {
+                if cards.isEmpty {
+                    Text("Заказчик не указан ни в одной задаче.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(cards) { card in
+                        Button {
+                            dismiss()
+                            model.open(card.id)
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Image(systemName: "checkmark.square")
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 16, height: 16)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(card.title)
+                                        .multilineTextAlignment(.leading)
+                                        .lineLimit(2)
+                                    Text(card.column.title)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 8)
+                            }
+                            .padding(.vertical, 3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("customer-card-\(card.id)")
+                    }
+                }
+            }
+        }
+    }
+
+    private func companyProjectsPanel(_ company: Company, contracts: [ContractNode]) -> some View {
+        PanelBox(title: "Проекты компании", count: contracts.isEmpty ? nil : contracts.count) {
+            VStack(alignment: .leading, spacing: 6) {
+                if contracts.isEmpty {
+                    Text("Проектов с этой компанией пока нет.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(contracts) { node in
+                        let counts = model.contractChildCounts(node.id)
+                        HStack(spacing: 8) {
+                            Image(systemName: "doc.text")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 16, height: 16)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(node.title)
+                                    .lineLimit(1)
+                                Text("доп. соглашений: \(counts.amendments) · эпиков: \(counts.epics)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("person-company-projects")
     }
 
     private func schedule() {

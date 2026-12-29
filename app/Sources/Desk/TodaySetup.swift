@@ -397,7 +397,7 @@ struct DecisionRow: View {
 struct SetupView: View {
     @ObservedObject var model: DeskModel
     @ObservedObject var updates: AvedoUpdater
-    @DeskState private var category: SetupCategory = .general
+    @Binding var category: SetupCategory
     @DeskState private var appLanguage = AppLanguage.current
     @DeskState private var showsLanguageRestart = false
     @DeskState private var argumentText = ""

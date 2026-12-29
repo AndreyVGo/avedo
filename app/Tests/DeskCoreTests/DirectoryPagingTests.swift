@@ -58,4 +58,39 @@ struct DirectoryPagingTests {
         #expect(projects.items.map(\.id) == ["k1"])
         #expect(model.contractPage(offset: 1, limit: 1).items.map(\.id) == ["k2"])
     }
+
+    @Test func directorySearchCoversPeopleProjectsAndContactFields() {
+        var snapshot = DeskSnapshot.empty
+        snapshot.companies = [
+            Company(id: "c1", name: "Ромашка", kind: .customer, note: "Москва"),
+            Company(id: "c2", name: "Лютик", kind: .vendor),
+        ]
+        snapshot.people = [
+            Person(
+                id: "p1",
+                name: "Анна",
+                kind: .customer,
+                email: "anna@romashka.ru",
+                phone: "+7 900 000-00-01",
+                note: "Бухгалтерия",
+                companyID: "c1"
+            )
+        ]
+        snapshot.contracts = [
+            ContractNode(
+                id: "k1",
+                kind: .contract,
+                title: "Портал",
+                participants: [ProjectParticipant(kind: .company, entityID: "c1", role: .customer)]
+            )
+        ]
+        let model = DeskModel(snapshot: snapshot, store: nil)
+
+        #expect(model.companyPage(query: "анна", limit: 10).items.map(\.id) == ["c1"])
+        #expect(model.companyPage(query: "москва", limit: 10).items.map(\.id) == ["c1"])
+        #expect(model.companyPage(query: "портал", limit: 10).items.map(\.id) == ["c1"])
+        #expect(model.personPage(query: "anna@romashka", limit: 10).items.map(\.id) == ["p1"])
+        #expect(model.personPage(query: "бухгалтерия", limit: 10).items.map(\.id) == ["p1"])
+        #expect(model.personPage(query: "+7 900", limit: 10).items.map(\.id) == ["p1"])
+    }
 }

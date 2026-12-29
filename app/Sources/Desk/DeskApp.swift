@@ -9,6 +9,7 @@ extension Notification.Name {
     static let avedoFocusSearch = Notification.Name("avedo.focusSearch")
     /// Повторно открыть короткое знакомство из настроек.
     static let avedoShowIntro = Notification.Name("avedo.showIntro")
+    static let avedoOpenSettingsSections = Notification.Name("avedo.openSettingsSections")
 }
 
 final class DeskNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
