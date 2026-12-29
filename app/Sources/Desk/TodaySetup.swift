@@ -473,37 +473,55 @@ struct SetupView: View {
 
     // MARK: - MCP
 
-    /// Локальный MCP-сервер: тумблер, статус и готовый JSON для клиента.
-    /// На macOS 13–14 современный helper недоступен, поэтому блок выключен.
+    /// Локальный MCP-сервер: тумблер, статус и два готовых JSON для клиента.
+    /// Пользователь сам выбирает современный (macOS 15+) или совместимый
+    /// (macOS 13+) helper; на 13–14 современный показан недоступным.
     private var mcpSettingsSection: some View {
         settingsSection("MCP") {
-            if #available(macOS 15.0, *) {
-                Toggle("MCP-сервер", isOn: $model.mcpEnabled)
-                    .toggleStyle(.switch)
-                    .accessibilityIdentifier("mcp-enabled")
-                Text(verbatim: model.mcpStatus.title)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("mcp-status")
-                Button("Скопировать конфигурацию") {
-                    let helper = MCPConfiguration.helperPath(bundleURL: Bundle.main.bundleURL)
-                    let json = MCPConfiguration.clientJSON(helperPath: helper)
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(json, forType: .string)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("mcp-copy-config")
-            } else {
-                Toggle("MCP-сервер", isOn: .constant(false))
-                    .toggleStyle(.switch)
-                    .disabled(true)
-                    .accessibilityIdentifier("mcp-enabled")
-                Text("Требуется macOS 15 или новее.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("mcp-status")
+            Toggle("MCP-сервер", isOn: $model.mcpEnabled)
+                .toggleStyle(.switch)
+                .accessibilityIdentifier("mcp-enabled")
+            Text(verbatim: model.mcpStatus.title)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("mcp-status")
+            ForEach(MCPConfiguration.Helper.allCases, id: \.self) { helper in
+                mcpHelperRow(helper)
             }
         }
+    }
+
+    @ViewBuilder
+    private func mcpHelperRow(_ helper: MCPConfiguration.Helper) -> some View {
+        let available = helper.isAvailable(
+            onMacOSMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        )
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(LocalizedStringKey(helper.titleKey))
+                    .font(.callout.weight(.medium))
+                Spacer(minLength: 8)
+                if !available, let unavailableKey = helper.unavailableKey {
+                    Text(LocalizedStringKey(unavailableKey))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier(helper.availabilityAccessibilityIdentifier)
+                }
+            }
+            Button("Скопировать конфигурацию") {
+                let json = MCPConfiguration.clientJSON(
+                    bundleURL: Bundle.main.bundleURL,
+                    variant: helper
+                )
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(json, forType: .string)
+            }
+            .buttonStyle(.bordered)
+            .disabled(!available)
+            .accessibilityIdentifier(helper.copyAccessibilityIdentifier)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(helper.accessibilityIdentifier)
     }
 
     // MARK: - Данные

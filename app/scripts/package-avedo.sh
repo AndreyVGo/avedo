@@ -85,40 +85,60 @@ if [[ ! -e "$app/Contents/Resources/Metadata.appintents/extract.actionsdata" ]];
   fi
 fi
 # MCP-helper: современный avedo-mcp собирается отдельным SwiftPM-пакетом
-# (Swift 6.2.3+, macOS 15+) и кладётся в Contents/Helpers. Основной app
-# остаётся на macOS 13. Без Xcode/Swift 6.2.3+ dev-сборка предупреждает и
-# работает без helper; релиз без helper запрещён.
+# (Swift 6.2.3+, macOS 15+), совместимый avedo-mcp-legacy — пакетом на
+# Swift 6.0+ и macOS 13+. Оба кладутся в Contents/Helpers. Основной app
+# остаётся на macOS 13. Без подходящего тулчейна dev-сборка предупреждает и
+# собирает что может; релиз без любого из helper запрещён.
 repo_root="$(cd "$root/.." && pwd)"
-helper_src="$repo_root/mcp/modern"
-helper_dest="$app/Contents/Helpers/avedo-mcp"
-helper_built=0
-if [[ -d "$helper_src" ]]; then
-  helper_log="$(mktemp -d "${TMPDIR:-/tmp}/avedo-mcp-build.XXXXXX")"
-  if [[ -n "$developer" && -x "$developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" ]]; then
-    helper_build=(env "DEVELOPER_DIR=$developer" "$developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" build --package-path "$helper_src" -c release)
-  else
-    helper_build=(swift build --package-path "$helper_src" -c release)
-  fi
-  if "${helper_build[@]}" >"$helper_log/build.log" 2>&1; then
-    helper_bin="$helper_src/.build/release/avedo-mcp"
-    if [[ -x "$helper_bin" ]]; then
-      mkdir -p "$app/Contents/Helpers"
-      cp "$helper_bin" "$helper_dest"
-      chmod 755 "$helper_dest"
-      helper_built=1
-    fi
-  else
-    echo "Внимание: не удалось собрать helper avedo-mcp (нужен Swift 6.2.3+ и Xcode)." >&2
-    tail -n 20 "$helper_log/build.log" >&2 || true
-  fi
-  rm -rf "$helper_log"
+if [[ -n "$developer" && -x "$developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" ]]; then
+  helper_swift=(env "DEVELOPER_DIR=$developer" "$developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift")
+else
+  helper_swift=(swift)
 fi
-if [[ "$helper_built" != "1" ]]; then
-  echo "Внимание: helper avedo-mcp не собран; MCP-сервер в этой сборке недоступен." >&2
-  if [[ "$release" == "1" ]]; then
-    echo "Для AVEDO_RELEASE=1 нужен собранный helper mcp/modern." >&2
-    exit 1
+build_helper() {
+  local name="$1"
+  local src="$2"
+  local dest="$3"
+  local requirement="$4"
+  [[ -d "$src" ]] || return 1
+  local log
+  log="$(mktemp -d "${TMPDIR:-/tmp}/avedo-mcp-build.XXXXXX")"
+  if "${helper_swift[@]}" build --package-path "$src" -c release >"$log/build.log" 2>&1; then
+    local bin="$src/.build/release/$name"
+    if [[ -x "$bin" ]]; then
+      mkdir -p "$app/Contents/Helpers"
+      cp "$bin" "$dest"
+      chmod 755 "$dest"
+      rm -rf "$log"
+      return 0
+    fi
   fi
+  echo "Внимание: не удалось собрать helper $name ($requirement)." >&2
+  tail -n 20 "$log/build.log" >&2 || true
+  rm -rf "$log"
+  return 1
+}
+modern_src="$repo_root/mcp/modern"
+modern_dest="$app/Contents/Helpers/avedo-mcp"
+modern_built=0
+if build_helper avedo-mcp "$modern_src" "$modern_dest" "нужен Swift 6.2.3+ и Xcode"; then
+  modern_built=1
+fi
+legacy_src="$repo_root/mcp/legacy"
+legacy_dest="$app/Contents/Helpers/avedo-mcp-legacy"
+legacy_built=0
+if build_helper avedo-mcp-legacy "$legacy_src" "$legacy_dest" "нужен Swift 6.0+"; then
+  legacy_built=1
+fi
+if [[ "$modern_built" != "1" ]]; then
+  echo "Внимание: helper avedo-mcp не собран; современный MCP-вариант в этой сборке недоступен." >&2
+fi
+if [[ "$legacy_built" != "1" ]]; then
+  echo "Внимание: helper avedo-mcp-legacy не собран; совместимый MCP-вариант в этой сборке недоступен." >&2
+fi
+if [[ "$release" == "1" && ( "$modern_built" != "1" || "$legacy_built" != "1" ) ]]; then
+  echo "Для AVEDO_RELEASE=1 нужны оба helper: собранный avedo-mcp (mcp/modern) и avedo-mcp-legacy (mcp/legacy)." >&2
+  exit 1
 fi
 # Копия бинарника не включает Info.plist в подпись. Без этого macOS убивает пакет: Code Signature Invalid.
 # Подпись по умолчанию ad-hoc. Свой сертификат — только если явно заданы
@@ -142,8 +162,11 @@ if [[ -n "$identity" ]]; then
 else
   sign_args=(--sign -)
 fi
-if [[ "$helper_built" == "1" ]]; then
-  codesign --force "${sign_args[@]}" --identifier "$identifier.mcp-helper" "$helper_dest"
+if [[ "$modern_built" == "1" ]]; then
+  codesign --force "${sign_args[@]}" --identifier "$identifier.mcp-helper" "$modern_dest"
+fi
+if [[ "$legacy_built" == "1" ]]; then
+  codesign --force "${sign_args[@]}" --identifier "$identifier.mcp-helper-legacy" "$legacy_dest"
 fi
 # Sparkle.framework встраивается вручную — swift build не собирает .app.
 # Фреймворк кладётся в Contents/Frameworks, к бинарнику добавляется rpath,

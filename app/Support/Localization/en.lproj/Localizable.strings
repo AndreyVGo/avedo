@@ -1214,6 +1214,9 @@
 "Avedo недоступен." = "Avedo is unavailable.";
 "MCP" = "MCP";
 "MCP-сервер" = "MCP Server";
+"Современный · macOS 15+" = "Modern · macOS 15+";
+"Совместимый · macOS 13+" = "Compatible · macOS 13+";
+"Требуется macOS 15" = "Requires macOS 15";
 "MCP-сервер Avedo не готов." = "The Avedo MCP server isn't ready.";
 "Внутренняя ошибка подготовки ответа MCP." = "Internal error while preparing the MCP response.";
 "Данные Avedo восстанавливаются. Повторите позже." = "Avedo data is being restored. Try again later.";

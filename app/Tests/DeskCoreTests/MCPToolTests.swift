@@ -281,4 +281,50 @@ struct MCPToolTests {
         #expect(avedo["command"] as? String == helper)
         #expect(avedo["args"] as? [String] == [])
     }
+
+    @Test func clientConfigurationBuildsBothHelperVariants() throws {
+        let bundle = URL(fileURLWithPath: "/Applications/Avedo.app", isDirectory: true)
+        #expect(MCPConfiguration.Helper.allCases == [.modern, .legacy])
+        #expect(
+            MCPConfiguration.legacyHelperPath(bundleURL: bundle)
+                == "/Applications/Avedo.app/Contents/Helpers/avedo-mcp-legacy"
+        )
+        for helper in MCPConfiguration.Helper.allCases {
+            let path = MCPConfiguration.helperPath(bundleURL: bundle, variant: helper)
+            #expect(path.hasSuffix(helper.relativePath))
+            let json = MCPConfiguration.clientJSON(bundleURL: bundle, variant: helper)
+            let object = try #require(
+                try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+            )
+            let servers = try #require(object["mcpServers"] as? [String: Any])
+            let avedo = try #require(servers["avedo"] as? [String: Any])
+            #expect(avedo["command"] as? String == path)
+            #expect(avedo["args"] as? [String] == [])
+        }
+        #expect(
+            MCPConfiguration.clientJSON(bundleURL: bundle, variant: .legacy)
+                .contains("/Applications/Avedo.app/Contents/Helpers/avedo-mcp-legacy")
+        )
+        #expect(
+            MCPConfiguration.clientJSON(bundleURL: bundle, variant: .modern)
+                .contains("/Applications/Avedo.app/Contents/Helpers/avedo-mcp\"")
+        )
+    }
+
+    @Test func helperVariantsExposeOSAvailabilityAndUIStrings() throws {
+        let modern = MCPConfiguration.Helper.modern
+        let legacy = MCPConfiguration.Helper.legacy
+        #expect(modern.titleKey == "Современный · macOS 15+")
+        #expect(legacy.titleKey == "Совместимый · macOS 13+")
+        #expect(modern.unavailableKey == "Требуется macOS 15")
+        #expect(legacy.unavailableKey == nil)
+        #expect(!modern.isAvailable(onMacOSMajor: 14))
+        #expect(modern.isAvailable(onMacOSMajor: 15))
+        #expect(legacy.isAvailable(onMacOSMajor: 13))
+        #expect(legacy.isAvailable(onMacOSMajor: 15))
+        #expect(modern.accessibilityIdentifier == "mcp-variant-modern")
+        #expect(legacy.accessibilityIdentifier == "mcp-variant-legacy")
+        #expect(modern.copyAccessibilityIdentifier == "mcp-copy-config")
+        #expect(legacy.copyAccessibilityIdentifier == "mcp-copy-legacy-config")
+    }
 }
