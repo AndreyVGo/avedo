@@ -32,7 +32,7 @@ The window uses only system styling: SwiftUI and AppKit components, with the mac
 ## Requirements
 
 - macOS 13 Ventura or later.
-- Command Line Tools (`xcode-select --install`) — Xcode is not required: the app builds with `swift build`, and `@State` is replaced by the compatible `DeskState` wrapper to avoid depending on SwiftUI macros from Xcode.
+- Command Line Tools (`xcode-select --install`) — Xcode is not required: the app builds with `swift build`, and `@State` is replaced by the compatible `AvedoState` wrapper to avoid depending on SwiftUI macros from Xcode.
 - Swift 5.9 / SwiftPM (included in Command Line Tools on Ventura and later).
 - For MCP, both helpers ship in the bundle: the modern helper requires macOS 15+, while the compatible helper runs on macOS 13+.
 - Running tests (`swift test`) requires Xcode 16+ because of Swift Testing; building and running the app does not require Xcode. Packaging App Intents metadata for Shortcuts/Siri (`package-avedo.sh` and release builds) uses Xcode's `appintentsmetadataprocessor`: without Xcode a development build still runs and warns, while release builds require Xcode; the Shortcuts/Siri intent is unavailable in builds without metadata.
@@ -189,7 +189,15 @@ A single suite or filter:
 
 ```sh
 cd app
-swift test --filter DeskDataTests
+swift test --filter AvedoDataTests
+```
+
+Test coverage by layer (runs tests with `--enable-code-coverage` and prints a table):
+
+```sh
+app/scripts/coverage-avedo.sh
+app/scripts/coverage-avedo.sh --output artifacts/coverage.md
+app/scripts/coverage-avedo.sh --no-run   # recalculate from the last run
 ```
 
 ## OpenSpec

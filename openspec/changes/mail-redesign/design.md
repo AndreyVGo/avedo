@@ -2,7 +2,7 @@
 
 ## Раскладка
 
-`MailView` для `.connected` рисует `VStack`: возможная плашка ошибки/заметка, затем `HStack` из `mailboxList`, `letterList` и `detail` в рамке `textBackgroundColor` со скруглением 11 pt. Горизонтальные отступы — `DeskSpacing.page`; внутренние панели разделены `Divider`.
+`MailView` для `.connected` рисует `VStack`: возможная плашка ошибки/заметка, затем `HStack` из `mailboxList`, `letterList` и `detail` в рамке `textBackgroundColor` со скруглением 11 pt. Горизонтальные отступы — `AvedoSpacing.page`; внутренние панели разделены `Divider`.
 
 ## Папки
 

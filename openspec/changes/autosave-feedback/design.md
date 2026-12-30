@@ -2,7 +2,7 @@
 
 ## Состояние автосохранения
 
-`DeskAutosave` в `DeskCore` остаётся отложенной записью формы, но теперь это `ObservableObject`:
+`AvedoAutosave` в `AvedoCore` остаётся отложенной записью формы, но теперь это `ObservableObject`:
 
 - `state` — `idle` (ничего не меняли), `pending` (допустимые изменения ждут задержку), `saved` (последнее состояние записано), `invalid(причина)` (черновик недопустим), `failed(причина)` (запись не удалась);
 - `canUndo` и `undo(failureReason:)` — один шаг отмены последней записи;
@@ -14,18 +14,18 @@
 
 ## Отмена
 
-`DeskAutosaveSnapshot<Value>` — чистый помощник: хранит `before` и `after`, сравнивает текущее значение с `after` и только тогда восстанавливает `before`. Сравнение передаётся замыканием, поэтому отчёт сравнивается через `AnalyticsReport.sameContent(as:)` без штампа времени, а остальные сущности — через `Equatable`. Если модель уже содержит другое значение, отмена возвращает `false` и ничего не затирает.
+`AvedoAutosaveSnapshot<Value>` — чистый помощник: хранит `before` и `after`, сравнивает текущее значение с `after` и только тогда восстанавливает `before`. Сравнение передаётся замыканием, поэтому отчёт сравнивается через `AnalyticsReport.sameContent(as:)` без штампа времени, а остальные сущности — через `Equatable`. Если модель уже содержит другое значение, отмена возвращает `false` и ничего не затирает.
 
-Форма строит снимок вокруг своей записи: читает сущность до записи, пишет через обычный mutator `DeskModel`, читает после и складывает в `DeskAutosaveOutcome.saved(undo:)`. Отмена вызывает тот же mutator с прежним значением и возвращает поля формы. Данные по-прежнему идут через `DeskModel` и `DeskData`; окно файлы не читает.
+Форма строит снимок вокруг своей записи: читает сущность до записи, пишет через обычный mutator `AvedoModel`, читает после и складывает в `AvedoAutosaveOutcome.saved(undo:)`. Отмена вызывает тот же mutator с прежним значением и возвращает поля формы. Данные по-прежнему идут через `AvedoModel` и `AvedoData`; окно файлы не читает.
 
 ## Формы
 
-Общий вид статуса — `DeskAutosaveFeedback` (`app/Sources/Desk/DeskAutosaveFeedback.swift`): спиннер только в `pending`, короткий текст статуса, причина в `invalid`/`failed`, кнопка «Отменить» при `canUndo`. Компонент не держит своё состояние: форма передаёт `autosave.state`, `autosave.canUndo` и замыкание отмены.
+Общий вид статуса — `AvedoAutosaveFeedback` (`app/Sources/Avedo/AvedoAutosaveFeedback.swift`): спиннер только в `pending`, короткий текст статуса, причина в `invalid`/`failed`, кнопка «Отменить» при `canUndo`. Компонент не держит своё состояние: форма передаёт `autosave.state`, `autosave.canUndo` и замыкание отмены.
 
 Каждая форма:
 
-- `@StateObject private var autosave = DeskAutosave()` — SwiftUI обновляет статус при публикации состояния;
-- `validationReason` использует существующие проверки: `DeskValidation.emailError/phoneError`, `cleanedProjectParticipants`, условия `AnalyticsReportDraft`, непустые названия и заголовок заметки;
+- `@StateObject private var autosave = AvedoAutosave()` — SwiftUI обновляет статус при публикации состояния;
+- `validationReason` использует существующие проверки: `AvedoValidation.emailError/phoneError`, `cleanedProjectParticipants`, условия `AnalyticsReportDraft`, непустые названия и заголовок заметки;
 - `needsSave` сравнивает черновик с сохранённой сущностью, чтобы «Сохранено» не появлялось на каждую букву;
 - `.onChange` взводит таймер, `.onDisappear` досохраняет допустимое и очищает отмену;
 - «Закрыть» вызывает `flush` и закрывает форму только при `true`.

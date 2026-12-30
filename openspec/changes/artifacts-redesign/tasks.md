@@ -1,10 +1,10 @@
 # Tasks: artifacts-redesign
 
-- [x] 1. `DeskCore`: `ArtifactAvailabilityFilter`, `missingCount`, фильтр доступности в `ArtifactSpace.entries(for:query:type:availability:)` и счётчики `availabilityCounts(for:query:type:)`; тест в `ArtifactsSpaceTests`.
+- [x] 1. `AvedoCore`: `ArtifactAvailabilityFilter`, `missingCount`, фильтр доступности в `ArtifactSpace.entries(for:query:type:availability:)` и счётчики `availabilityCounts(for:query:type:)`; тест в `ArtifactsSpaceTests`.
   Проверка: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-path app --no-parallel --filter ArtifactsSpaceTests`; просмотр `ArtifactsSpace.swift` и `ArtifactsSpaceTests.swift`.
 
 - [x] 2. `ArtifactsSpaceView`: тулбар со счётчиком пропавших и переходом к ним, дерево областей, строки 36 px с плиткой типа, названием, метаданными, датой, пометкой пропажи и видимыми кнопками, сегментированный фильтр доступности со счётчиками, подсветка поиска, меню типа, группы дат; сохранены прежние `artifacts-*` идентификаторы и действия Finder.
-  Проверка: `env -u DEVELOPER_DIR swift build --package-path app`; просмотр `ArtifactsSpaceView.swift`; `grep -n 'artifacts-row-\|artifacts-scope-\|artifacts-search\|artifacts-type-filter\|artifacts-missing-' app/Sources/Desk/ArtifactsSpaceView.swift`.
+  Проверка: `env -u DEVELOPER_DIR swift build --package-path app`; просмотр `ArtifactsSpaceView.swift`; `grep -n 'artifacts-row-\|artifacts-scope-\|artifacts-search\|artifacts-type-filter\|artifacts-missing-' app/Sources/Avedo/ArtifactsSpaceView.swift`.
 
 - [x] 3. `ArtifactsSpaceView`: панель сведений (тип, размер, даты, путь, связи, статус, кнопки с disabled для пропавших) и её скрытие на узком окне; пустое состояние с кнопкой перехода к пропавшим.
   Проверка: просмотр `ArtifactsSpaceView.swift` — `showsInspector = width >= 760`, `disabled(!available)`, `inspectorContent`, `inspectorEmpty`; сборка зелёная.

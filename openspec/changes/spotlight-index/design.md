@@ -2,7 +2,7 @@
 
 ## План индексации
 
-`app/Sources/DeskCore/Spotlight.swift`:
+`app/Sources/AvedoCore/Spotlight.swift`:
 
 - `SpotlightItemKind` — `task`, `note`, `mail`; локализованный тип для `attributeSet.kind`.
 - `SpotlightItem` — `kind`, `sourceID`, `title`, `summary`; `id = "avedo.<kind>.<id>"`. Только короткие атрибуты.
@@ -18,18 +18,18 @@
 
 ## Индексатор
 
-`app/Sources/DeskCore/SpotlightIndexer.swift` (`@MainActor`):
+`app/Sources/AvedoCore/SpotlightIndexer.swift` (`@MainActor`):
 
 - `attach(model:autoSync:observe:)` подписывается на `$cards`, `$notesIndexEntries`, `$mailIndexEntries`, `$spotlightEnabled` (без первого события), с debounce 1,5 с; `autoSync` сразу взводит полную пересборку.
 - `apply(full:)`: выключенный тумблер — `off` и ничего не трогает, если индекс ещё не наполнялся; включение/старт — `deleteDomain` и полная индексация; дальше — только изменённые элементы (`index`) и исчезнувшие (`delete(identifiers:)`). При выключении — `deleteDomain`, элементы забываются.
 - `CSSearchableIndex.isIndexingAvailable()` → `.unavailable` без вызовов системы. Ошибки → `.failed` и `NSLog`, приложение продолжает работать.
 - План собирается в `Task.detached`, на главный актор возвращается `SpotlightIndexPlan`; модель читается снимками. Перед сборкой подгружаются локальные индексы заметок и писем; их появление вызывает ещё одну короткую синхронизацию.
-- Статус хранится в `DeskModel.spotlightIndexStatus` (`off`, `indexing`, `ready`, `unavailable`, `failed`) и обновляется через `setSpotlightIndexStatus`; статус не входит в наблюдаемые публикаторы, поэтому петли нет.
+- Статус хранится в `AvedoModel.spotlightIndexStatus` (`off`, `indexing`, `ready`, `unavailable`, `failed`) и обновляется через `setSpotlightIndexStatus`; статус не входит в наблюдаемые публикаторы, поэтому петли нет.
 - Повторный `apply` во время работы ставит `needsAnotherPass` и повторяется после завершения.
 
 ## Адаптер
 
-`app/Sources/Desk/CoreSpotlightIndex.swift`:
+`app/Sources/Avedo/CoreSpotlightIndex.swift`:
 
 - `CoreSpotlightIndex: SpotlightIndexing` на `CSSearchableIndex.default()`.
 - `CSSearchableItem(uniqueIdentifier:domainIdentifier:attributeSet:)` с `title`, `contentDescription`, `identifier`, `kind`, `contentType` (`text` для задач/заметок, `emailMessage` для писем).
@@ -38,16 +38,16 @@
 
 ## Тумблер и сохранение
 
-- `DeskSettings.spotlightEnabled` (по умолчанию false), поле `spotlightEnabled` в `settings.json` пишется только как `true`; старый файл читается как выключенный.
-- `DeskModel.spotlightEnabled` сохраняет настройку через `persistPlace`; `$spotlightEnabled` взводит пересборку/очистку.
+- `AvedoSettings.spotlightEnabled` (по умолчанию false), поле `spotlightEnabled` в `settings.json` пишется только как `true`; старый файл читается как выключенный.
+- `AvedoModel.spotlightEnabled` сохраняет настройку через `persistPlace`; `$spotlightEnabled` взводит пересборку/очистку.
 - Блок «Spotlight» в «Настройки → Интеграции» (после «Заметок»): `Toggle("Показывать элементы Avedo", isOn: $model.spotlightEnabled)`, `accessibilityIdentifier("spotlight-enabled")`, короткая подпись «Задачи, заметки и письма.» и состояние (`spotlight-status`) со спиннером при индексации.
 
 ## Открытие из Spotlight
 
-- `DeskAppDelegate` реализует `application(_:continue:restorationHandler:)`: принимает `CSSearchableItemActionType`, берёт `CSSearchableItemActivityIdentifier` и передаёт маршрутизатору. `NSUserActivityTypes` не нужен: обрабатывается системный тип.
+- `AvedoAppDelegate` реализует `application(_:continue:restorationHandler:)`: принимает `CSSearchableItemActionType`, берёт `CSSearchableItemActivityIdentifier` и передаёт маршрутизатору. `NSUserActivityTypes` не нужен: обрабатывается системный тип.
 - `SpotlightDeepLinkRouter` разбирает `SpotlightDeepLink.parse` (префиксы `avedo.task.`, `avedo.note.`, `avedo.mail.`, остаток — целиком), просит `MainWindowOpener` показать и активировать основное окно через публичный `openWindow(id: "main")` и только после этого вызывает `openSpotlightTarget` или `NSAlert`. Запросы редактирования и поиска не трогаются.
-- `DeskModel.openSpotlightTarget` (`DeskModel+Spotlight.swift`): задача — проверка `card(id)` и `open(id)`; заметка — `loadNotesIndexIfNeeded()`, проверка записи и `openNoteFromGlobalSearch`; письмо — `await ensureMailIndexLoaded()`, проверка записи и `openMailFromGlobalSearch`. Возвращает `false` для удалённой задачи/заметки/письма; маршрутизатор показывает `NSAlert` «Элемент не найден.». `model.query` и `channelText` не трогаются.
-- `SpotlightDeepLinkQueue` (DeskCore) хранит ссылку до `attach(model:)` при запуске из Spotlight; маршрутизатор создан в делегате и привязывается в `onAppear` окна.
+- `AvedoModel.openSpotlightTarget` (`AvedoModel+Spotlight.swift`): задача — проверка `card(id)` и `open(id)`; заметка — `loadNotesIndexIfNeeded()`, проверка записи и `openNoteFromGlobalSearch`; письмо — `await ensureMailIndexLoaded()`, проверка записи и `openMailFromGlobalSearch`. Возвращает `false` для удалённой задачи/заметки/письма; маршрутизатор показывает `NSAlert` «Элемент не найден.». `model.query` и `channelText` не трогаются.
+- `SpotlightDeepLinkQueue` (AvedoCore) хранит ссылку до `attach(model:)` при запуске из Spotlight; маршрутизатор создан в делегате и привязывается в `onAppear` окна.
 - `--render-dir` не привязывает индексатор: снимки окна не трогают системный индекс.
 
 ## Тесты

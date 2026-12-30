@@ -32,7 +32,7 @@
 ## Требования
 
 - macOS 13 Ventura или новее.
-- Command Line Tools (`xcode-select --install`) — Xcode не нужен: приложение собирается через `swift build`, а `@State` заменён совместимой обёрткой `DeskState`, чтобы не зависеть от макросов SwiftUI из Xcode.
+- Command Line Tools (`xcode-select --install`) — Xcode не нужен: приложение собирается через `swift build`, а `@State` заменён совместимой обёрткой `AvedoState`, чтобы не зависеть от макросов SwiftUI из Xcode.
 - Swift 5.9 / SwiftPM (входит в Command Line Tools на Ventura и новее).
 - Для MCP оба helper’а поставляются в пакете: современный требует macOS 15+, совместимый работает на macOS 13+.
 - Для запуска тестов (`swift test`) нужен Xcode 16+ из-за Swift Testing; для сборки и запуска приложения Xcode не требуется. Для метаданных App Intents (Shortcuts/Siri) в `package-avedo.sh` и релизной сборке используется `appintentsmetadataprocessor` из Xcode: без Xcode dev-сборка запускается с предупреждением, а релизная сборка требует Xcode; в сборке без метаданных интент Shortcuts/Siri недоступен.
@@ -189,7 +189,15 @@ swift test
 
 ```sh
 cd app
-swift test --filter DeskDataTests
+swift test --filter AvedoDataTests
+```
+
+Покрытие тестами по слоям (запускает тесты с `--enable-code-coverage` и печатает таблицу):
+
+```sh
+app/scripts/coverage-avedo.sh
+app/scripts/coverage-avedo.sh --output artifacts/coverage.md
+app/scripts/coverage-avedo.sh --no-run   # пересчитать по последнему прогону
 ```
 
 ## OpenSpec

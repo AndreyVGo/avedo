@@ -845,7 +845,7 @@
 "Файлы вложений открываются в приложении «Заметки»." = "Attachment files open in the Notes app.";
 "Файлы не найдены" = "Files not found";
 "Файлы по запросу не найдены." = "No files match the query.";
-"Файлы стола не прочитаны: \\(error). Числа не подставлены." = "Desk files were not read: \\(error). Numbers were not filled in.";
+"Файлы стола не прочитаны: \\(error). Числа не подставлены." = "Avedo files were not read: \\(error). Numbers were not filled in.";
 "Фильтр по типу" = "Filter by type";
 "Фильтр по типу файла" = "Filter by file type";
 "Фиолетовый" = "Purple";

@@ -2,7 +2,7 @@
 
 ## Формат копии
 
-`app/Sources/DeskCore/StoreBackup.swift` — чистые типы и проверки:
+`app/Sources/AvedoCore/StoreBackup.swift` — чистые типы и проверки:
 
 - `StoreBackupSchema` — версия схемы `1`, имена `Store`, `manifest.json`, маркер `settings.json`, лимиты manifest и числа файлов.
 - `StoreBackupManifest` — `schemaVersion`, `createdAt`, `appVersion`, `[StoreBackupFile]` (`path`, `bytes`).
@@ -13,15 +13,15 @@
 
 ## Сервис
 
-`app/Sources/DeskData/StoreBackupService.swift` использует системный `/usr/bin/ditto` через `Process`:
+`app/Sources/AvedoData/StoreBackupService.swift` использует системный `/usr/bin/ditto` через `Process`:
 
 - Экспорт: перечисляет файлы Store (`StoreBackupSnapshot`), отклоняет symlink и необычные файлы, копирует только разрешённые файлы в временный `Store/` (с пустыми `tasks/` и `decisions/`), пишет `manifest.json` с ISO8601-датой, собирает ZIP без `--keepParent` (корень архива — `manifest.json` и `Store/`), проверяет имена, пишет во временный `.tmp` рядом с выбранным путём и атомарно заменяет им существующий файл.
-- Восстановление: разбирает имена ZIP до распаковки, отклоняет `../`, абсолютные пути и symlink; распаковывает во временный каталог; находит `manifest.json` в корне или в одной вложенной папке; проверяет manifest, набор файлов и размеры; читает Store через `FileDeskStore.load()`, чтобы битый JSON/Markdown не заменил рабочие данные; делает `Store-backup-...zip` текущего Store; копирует новый Store в `.avedo-restore-...` на том же томе; заменяет каталог через перемещение с откатом при ошибке.
+- Восстановление: разбирает имена ZIP до распаковки, отклоняет `../`, абсолютные пути и symlink; распаковывает во временный каталог; находит `manifest.json` в корне или в одной вложенной папке; проверяет manifest, набор файлов и размеры; читает Store через `FileAvedoStore.load()`, чтобы битый JSON/Markdown не заменил рабочие данные; делает `Store-backup-...zip` текущего Store; копирует новый Store в `.avedo-restore-...` на том же томе; заменяет каталог через перемещение с откатом при ошибке.
 - Ошибки типизированы (`StoreBackupError`) и не содержат тел заметок или писем. UI показывает короткие локализованные причины.
 
 ## Модель и интерфейс
 
-- `DeskModel.storeDirectory` берёт каталог через `StoreDirectoryProviding` (реализует `FileDeskStore`), не раскрывая `DeskStoring`.
+- `AvedoModel.storeDirectory` берёт каталог через `StoreDirectoryProviding` (реализует `FileAvedoStore`), не раскрывая `AvedoStoring`.
 - `beginStoreRestore()` поднимает `persistSuppressed` и `storeRestoreInProgress`; пока флаг включён, `cards`/`people` не запускают Reminders/Contacts, а `persist()`/`persistPlace()` не пишут. Это не даёт старому снимку затереть восстановленные файлы.
 - `reloadFromStore()` перечитывает snapshot и analytics, заменяет поля, сбрасывает undo и `lastSaved`; при ошибке оставляет модель заблокированной и просит перезапуск.
 - `SetupView` в «Интеграции» показывает блок «Данные» (`store-export`, `store-restore`, `store-status`, `store-restart`), запускает сервис в `Task.detached`, показывает «Экспортирую…»/«Восстанавливаю…» и короткий результат. `NSSavePanel` предлагает `Avedo-<дата>.zip`; `NSOpenPanel` принимает только ZIP.

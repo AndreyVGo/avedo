@@ -60,7 +60,7 @@ Avedo принимает запрос «Найти в Avedo» из Siri и Short
 
 ### Requirement: Метаданные App Intents в сборке
 
-SwiftPM MUST NOT считаться источником `Metadata.appintents`: скрипт `app/scripts/package-avedo.sh` SHALL запускать `appintentsmetadataprocessor` Xcode для цели `Desk` до подписи и класть `Metadata.appintents` в `Contents/Resources`. Собранный бандл SHALL содержать `extract.actionsdata` с интентом и фразой. Если процессор недоступен, dev-сборка SHALL предупреждать, а `AVEDO_RELEASE=1` SHALL завершаться ошибкой; CI SHALL проверять непустой `extract.actionsdata`. Подпись бандла MUST оставаться валидной.
+SwiftPM MUST NOT считаться источником `Metadata.appintents`: скрипт `app/scripts/package-avedo.sh` SHALL запускать `appintentsmetadataprocessor` Xcode для цели `Avedo` до подписи и класть `Metadata.appintents` в `Contents/Resources`. Собранный бандл SHALL содержать `extract.actionsdata` с интентом и фразой. Если процессор недоступен, dev-сборка SHALL предупреждать, а `AVEDO_RELEASE=1` SHALL завершаться ошибкой; CI SHALL проверять непустой `extract.actionsdata`. Подпись бандла MUST оставаться валидной.
 
 #### Scenario: Пакет с метаданными
 

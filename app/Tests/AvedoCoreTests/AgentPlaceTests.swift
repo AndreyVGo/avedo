@@ -1,0 +1,110 @@
+import Foundation
+import Testing
+@testable import AvedoCore
+
+@MainActor
+struct AgentPlaceTests {
+    @Test func returnedCardUsesTheTaskForm() {
+        let model = makeModel(cardID: "C-1")
+        model.show(section: .tasks)
+        let package = model.placePackage()
+        #expect(package?.place == "task")
+        #expect(package?.id == "C-1")
+        #expect(package?.title == "Вернувшаяся карточка")
+        #expect(package?.status == "ждут вас")
+        #expect(package?.allowed == AgentCopy.taskAllowed)
+        #expect(package?.onScreen == ["Вернулись", "Важно и срочно", "Иван"])
+        #expect(package?.json.contains("ждут вас") == true)
+    }
+
+    @Test func anotherColumnUsesItsTitleAsStatus() {
+        let model = makeModel(cardID: "C-2")
+        model.show(section: .tasks)
+        model.move("C-2", to: .work)
+        let package = model.placePackage()
+        #expect(package?.id == "C-2")
+        #expect(package?.status == "В работе")
+        #expect(package?.onScreen == ["В работе", "Важно и срочно", "Иван"])
+    }
+
+    @Test func openDecisionUsesTheTaskForm() {
+        let model = makeModel(cardID: "C-1")
+        model.open("D-1")
+        let package = model.placePackage()
+        #expect(model.place.section == .tasks)
+        #expect(package?.place == "task")
+        #expect(package?.id == "D-1")
+        #expect(package?.title == "Вопрос?")
+        #expect(package?.status == "ждут вас")
+        #expect(package?.allowed == AgentCopy.taskAllowed)
+        #expect(package?.onScreen == ["Ответить", "нужен ваш выбор"])
+    }
+
+    @Test func answeredDecisionSaysResolved() {
+        let model = makeModel(cardID: "C-1")
+        model.open("D-1")
+        model.answer("D-1", "Да")
+        let package = model.placePackage()
+        #expect(package?.status == "решено")
+        #expect(package?.onScreen == ["Ответить", "что уже решено"])
+    }
+
+    @Test func blockedDecisionNamesTheEmptyBalance() {
+        let model = makeModel(cardID: "C-1")
+        model.show(section: .tasks)
+        model.open("D-2")
+        let package = model.placePackage()
+        #expect(package?.status == "ждут вас")
+        #expect(package?.onScreen == ["Деньги", "нет денег у провайдера"])
+    }
+
+    @Test func emptyStatisticsOmitsNumbersAndTheRememberedCard() {
+        let model = makeModel(cardID: "C-1")
+        model.show(section: .analytics)
+        let package = model.placePackage()
+        #expect(model.place.cardID == "C-1")
+        #expect(package?.place == "statistics")
+        #expect(package?.id == nil)
+        #expect(package?.title == "Статистика")
+        #expect(package?.onScreen == ["отчёты"])
+        #expect(package?.allowed == AgentCopy.statisticsAllowed)
+        let json = package?.json ?? ""
+        #expect(!json.contains("\"id\""))
+        #expect(!json.contains("C-1"))
+        #expect(!json.contains { $0.isNumber })
+    }
+
+    @Test func missingPlaceAndForeignNodeDoNotMakeAPackage() {
+        let model = makeModel(cardID: "C-1")
+        model.place = Place(section: .tasks, taskLayout: .board, cardID: nil)
+        #expect(model.placePackage() == nil)
+
+        model.place = Place(section: .tasks, taskLayout: .tree, cardID: "N-1")
+        #expect(model.selection == .node("N-1"))
+        #expect(model.placePackage() == nil)
+    }
+
+    private func makeModel(cardID: String) -> AvedoModel {
+        let snapshot = AvedoSnapshot(
+            cards: [
+                testCard("C-1", title: "Вернувшаяся карточка", column: .back, quadrant: 1, who: "Иван"),
+                testCard("C-2", title: "Новая карточка", column: .new, quadrant: 1, who: "Иван"),
+            ],
+            decisions: [
+                Decision(id: "D-1", group: .manage, kind: "Ответить", title: "Вопрос?", options: ["Да", "Нет"]),
+                Decision(id: "D-2", group: .manage, kind: "Деньги", title: "Нет денег", options: ["Ждать"], blocked: true),
+            ],
+            answers: [:],
+            tree: [TreeNode(id: "N-1", kind: .project, name: "Проект")],
+            settings: AvedoSettings(
+                showManage: true,
+                showProject: true,
+                showClosed: false,
+                place: Place(section: .tasks, taskLayout: .board, cardID: cardID),
+                expanded: []
+            ),
+            people: []
+        )
+        return AvedoModel(snapshot: snapshot, store: nil)
+    }
+}

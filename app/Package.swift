@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "Desk",
+    name: "Avedo",
     platforms: [.macOS(.v13)],
     products: [
-        .executable(name: "Desk", targets: ["Desk"])
+        .executable(name: "Avedo", targets: ["Avedo"])
     ],
     dependencies: [
         // Автообновление: Sparkle 2.x встраивается в пакет Avedo.app.
@@ -13,32 +13,32 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "DeskCore"
+            name: "AvedoCore"
         ),
         .target(
-            name: "DeskData",
-            dependencies: ["DeskCore"]
+            name: "AvedoData",
+            dependencies: ["AvedoCore"]
         ),
         .executableTarget(
-            name: "Desk",
+            name: "Avedo",
             dependencies: [
-                "DeskCore",
-                "DeskData",
+                "AvedoCore",
+                "AvedoData",
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
-            path: "Sources/Desk"
+            path: "Sources/Avedo"
         ),
         .testTarget(
-            name: "DeskCoreTests",
-            dependencies: ["DeskCore"]
+            name: "AvedoCoreTests",
+            dependencies: ["AvedoCore"]
         ),
         .testTarget(
-            name: "DeskDataTests",
-            dependencies: ["DeskCore", "DeskData"]
+            name: "AvedoDataTests",
+            dependencies: ["AvedoCore", "AvedoData"]
         ),
         .testTarget(
-            name: "DeskTests",
-            dependencies: ["Desk"]
+            name: "AvedoTests",
+            dependencies: ["Avedo"]
         ),
     ]
 )

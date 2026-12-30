@@ -2,7 +2,7 @@
 
 ## 1. Схлопывание undo автосохранения
 
-`DeskModel.persist(undoKey:)` принимает необязательный ключ серии. `updatePerson`, `updateCompany`, `updateContract` передают `person:<id>`, `company:<id>`, `contract:<id>` (или явный `undoKey`); `updateNote`, `updateAnalyticsReport`, `saveAnalyticsChart`, `updateAnalyticsDashboard`, `updateAnalyticsWidget` принимают `undoKey` с дефолтом для единообразного API. Старые сигнатуры сохранены благодаря значению по умолчанию.
+`AvedoModel.persist(undoKey:)` принимает необязательный ключ серии. `updatePerson`, `updateCompany`, `updateContract` передают `person:<id>`, `company:<id>`, `contract:<id>` (или явный `undoKey`); `updateNote`, `updateAnalyticsReport`, `saveAnalyticsChart`, `updateAnalyticsDashboard`, `updateAnalyticsWidget` принимают `undoKey` с дефолтом для единообразного API. Старые сигнатуры сохранены благодаря значению по умолчанию.
 
 `rememberUndo(previous:next:undoKey:)` хранит `undoSeriesKey` и `undoSeriesTime`:
 
@@ -10,7 +10,7 @@
 - иная сущность, пауза больше окна, ручное действие (`persist()` без ключа), `undoGroup` или `undo()` сбрасывают серию и добавляют обычный шаг;
 - лимит `undoLimit = 50` и обрезка стека сохранены; после `reloadFromStore()` стек и серия очищаются.
 
-Формы по-прежнему строят свой `DeskAutosaveSnapshot` для кнопки «Отменить»: она возвращает предыдущее значение последней записи и не ломает глобальный `⌘Z`. Для заметок и отчётов/диаграмм/дашбордов данные лежат вне `DeskSnapshot`, поэтому их ключи участвуют в общем API, а локальная отмена формы остаётся их собственным механизмом. `undoNow` и `undoCoalesceWindow` — внутренние поля, в тестах часы подменяются без реальных задержек.
+Формы по-прежнему строят свой `AvedoAutosaveSnapshot` для кнопки «Отменить»: она возвращает предыдущее значение последней записи и не ломает глобальный `⌘Z`. Для заметок и отчётов/диаграмм/дашбордов данные лежат вне `AvedoSnapshot`, поэтому их ключи участвуют в общем API, а локальная отмена формы остаётся их собственным механизмом. `undoNow` и `undoCoalesceWindow` — внутренние поля, в тестах часы подменяются без реальных задержек.
 
 ## 2. Нормализация поиска: A против B
 
@@ -32,11 +32,11 @@
 
 `GlobalSearchSession` получает два таймера: `debounce` (250 мс) для словесной выдачи и `semanticDebounce` (600 мс) для смысловой; оба параметра инициализатора настраиваются в тестах. Словесная задача публикует выдачу сразу после своей задержки и вычисляет `semanticSearchNotice`/`semanticPending`; смысловая задача ждёт свою задержку, дожидается словесной, проверяет `generation` и `Task.isCancelled` до и после ответа. Короткие/неинформативные запросы смысловую задачу не создают. `waitForSearch()` ждёт обе задачи. Устаревший ответ отбрасывается проверкой поколения.
 
-Кэш живёт в `DeskModel` (`semanticQueryCache` + порядок LRU, предел 8, ключ `limit|текст`), поэтому переживает пересоздание панели и общий с `hybridSearchNotes`/`hybridSearchMail`. Успешный результат (включая пустой список) сохраняется; `CancellationError`, ошибки сервиса (`semanticNotice`) и пустой вектор не кэшируются. Попадание в кэш очищает `semanticNotice` и обновляет порядок LRU. `clearSemanticSearchCache()` вызывается при смене выбора/настроек эмбеддингов (`embeddingChoiceChanged`), при присвоении `embeddingIndex` (`didSet`) и при `reloadFromStore()`.
+Кэш живёт в `AvedoModel` (`semanticQueryCache` + порядок LRU, предел 8, ключ `limit|текст`), поэтому переживает пересоздание панели и общий с `hybridSearchNotes`/`hybridSearchMail`. Успешный результат (включая пустой список) сохраняется; `CancellationError`, ошибки сервиса (`semanticNotice`) и пустой вектор не кэшируются. Попадание в кэш очищает `semanticNotice` и обновляет порядок LRU. `clearSemanticSearchCache()` вызывается при смене выбора/настроек эмбеддингов (`embeddingChoiceChanged`), при присвоении `embeddingIndex` (`didSet`) и при `reloadFromStore()`.
 
 ## 4. Стабилизация тестов
 
-`StoreBackupServiceTests` больше не помечен `@MainActor`: экспорт/восстановление с `ditto` и файловым вводом-выводом не занимают главный актор, пока `MailTaskTests` ждёт ответ канала. `StoreBackupModelReloadTests` остаётся `@MainActor`, потому что работает с `DeskModel`. В `DeskDataTests/TestSupport.swift` срок `waitUntil` увеличен с 5 до 15 с; проверки не ослаблены.
+`StoreBackupServiceTests` больше не помечен `@MainActor`: экспорт/восстановление с `ditto` и файловым вводом-выводом не занимают главный актор, пока `MailTaskTests` ждёт ответ канала. `StoreBackupModelReloadTests` остаётся `@MainActor`, потому что работает с `AvedoModel`. В `AvedoDataTests/TestSupport.swift` срок `waitUntil` увеличен с 5 до 15 с; проверки не ослаблены.
 
 ## Проверки
 

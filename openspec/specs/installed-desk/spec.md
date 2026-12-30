@@ -46,7 +46,7 @@
 
 ### Requirement: Открытие из Программ не собирает проект
 
-Повторное открытие уже установленного `/Applications/Desk.app` MUST NOT запускать `swift` и `swift build`. Сборка SHALL оставаться у скрипта разработки и у CI. Локальная установка SHALL положить подписанный ad hoc (или явно заданным сертификатом) пакет в `DESK_INSTALL_DIR` (по умолчанию `/Applications`), записать указатель на хранилище по умолчанию и MUST NOT открывать окно сама.
+Повторное открытие уже установленного `/Applications/Avedo.app` MUST NOT запускать `swift` и `swift build`. Сборка SHALL оставаться у скрипта разработки и у CI. Локальная установка SHALL положить подписанный ad hoc (или явно заданным сертификатом) пакет в `DESK_INSTALL_DIR` (по умолчанию `/Applications`), записать указатель на хранилище по умолчанию и MUST NOT открывать окно сама.
 
 #### Scenario: Второе открытие
 
@@ -56,11 +56,11 @@
 #### Scenario: Установка
 
 - **WHEN** выполняется локальный шаг установки
-- **THEN** в `$DESK_INSTALL_DIR` (по умолчанию `/Applications`) появляется `Desk.app`, окно само не открывается, а указатель на хранилище записан, если `DESK_STORE_DIR` не задан
+- **THEN** в `$DESK_INSTALL_DIR` (по умолчанию `/Applications`) появляется `Avedo.app`, окно само не открывается, а указатель на хранилище записан, если `DESK_STORE_DIR` не задан
 
 ### Requirement: CI тестирует и собирает пакет
 
-На push и pull request workflow SHALL запуститься на универсальном macOS-образе с Xcode, выполнить `swift test` в `app/` и собрать `Desk.app`. Workflow MUST NOT вызывать `grok`, `codex`, `wk`, почту, Ollama и внешние сервисы. Workflow MUST NOT писать в `/Applications` раннера. Пока прогон на GitHub не зелёный, CI MUST NOT считаться выполненным.
+На push и pull request workflow SHALL запуститься на универсальном macOS-образе с Xcode, выполнить `swift test` в `app/` и собрать `Avedo.app`. Workflow MUST NOT вызывать `grok`, `codex`, `wk`, почту, Ollama и внешние сервисы. Workflow MUST NOT писать в `/Applications` раннера. Пока прогон на GitHub не зелёный, CI MUST NOT считаться выполненным.
 
 #### Scenario: Сборка пакета
 

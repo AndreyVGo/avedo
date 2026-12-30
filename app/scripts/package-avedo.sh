@@ -12,7 +12,7 @@ if [[ "$release" == "1" && ( -z "$identity" || "$identity" == "-" ) ]]; then
   exit 1
 fi
 swift build --package-path "$root"
-bin="$(swift build --package-path "$root" --show-bin-path)/Desk"
+bin="$(swift build --package-path "$root" --show-bin-path)/Avedo"
 app="$root/.build/Avedo.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
@@ -46,8 +46,8 @@ fi
 appintents_processor="$developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor"
 if [[ -n "$developer" && -x "$appintents_processor" ]]; then
   work="$(mktemp -d "${TMPDIR:-/tmp}/avedo-appintents.XXXXXX")"
-  find "$root/Sources/Desk" -name "*.swift" -type f > "$work/sources.txt"
-  find "$root/.build/out/Intermediates.noindex" -path "*Desk-p.build*" -name "*.swiftconstvalues" -type f > "$work/constvals.txt" 2>/dev/null || true
+  find "$root/Sources/Avedo" -name "*.swift" -type f > "$work/sources.txt"
+  find "$root/.build/out/Intermediates.noindex" -path "*Avedo-p.build*" -name "*.swiftconstvalues" -type f > "$work/constvals.txt" 2>/dev/null || true
   if [[ ! -s "$work/constvals.txt" ]]; then
     find "$root/.build" -name "*.swiftconstvalues" -type f > "$work/constvals.txt" 2>/dev/null || true
   fi
@@ -59,7 +59,7 @@ if [[ -n "$developer" && -x "$appintents_processor" ]]; then
     if ! "$appintents_processor" \
       --output "$app/Contents/Resources" \
       --toolchain-dir "$developer/Toolchains/XcodeDefault.xctoolchain" \
-      --module-name Desk \
+      --module-name Avedo \
       --sdk-root "$sdk_root" \
       --xcode-version "$xcode_version" \
       --platform-family macos \

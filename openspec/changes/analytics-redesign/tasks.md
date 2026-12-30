@@ -1,10 +1,10 @@
 # Tasks: analytics-redesign
 
 - [x] 1. `AnalyticsReportsView`: тулбар с сегментом «Отчёты / Дашборды», поиском и кнопкой создания; рабочая область в рамке с постоянным списком слева и содержимым справа; выбор активного отчёта и дашборда; пустые состояния «Пока пусто.» и «Ничего не найдено.».
-  Проверка: просмотр `app/Sources/Desk/AnalyticsReportsView.swift`; `env -u DEVELOPER_DIR swift build --package-path app`; наличие `analytics-mode`, `analytics-search`, `analytics-add`, `analytics-reports`, `analytics-dashboards`.
+  Проверка: просмотр `app/Sources/Avedo/AnalyticsReportsView.swift`; `env -u DEVELOPER_DIR swift build --package-path app`; наличие `analytics-mode`, `analytics-search`, `analytics-add`, `analytics-reports`, `analytics-dashboards`.
 
 - [x] 2. `AnalyticsReportView`: шапка с названием, чипом источника, «Изменить» и меню «⋯»; вкладки «Таблица | Диаграммы»; таблица с закреплённой шапкой, сортировкой кликом, числами справа, собственной прокруткой и футером; блок диаграмм с прежними типами.
-  Проверка: просмотр `app/Sources/Desk/AnalyticsReportView.swift`; сборка зелёная; `grep -n 'pinnedViews' app/Sources/Desk/AnalyticsTableParts.swift` находит закреплённую шапку.
+  Проверка: просмотр `app/Sources/Avedo/AnalyticsReportView.swift`; сборка зелёная; `grep -n 'pinnedViews' app/Sources/Avedo/AnalyticsTableParts.swift` находит закреплённую шапку.
 
 - [x] 3. `AnalyticsChartView` и `AnalyticsTableParts.swift`: карточка диаграммы показывает тип; общие геометрия, выравнивание, пустые состояния, склонения, рамка карточек и таблица с закреплённой шапкой переиспользуются отчётом, превью и виджетами.
   Проверка: просмотр `AnalyticsChartView.swift`, `AnalyticsTableParts.swift`; сборка зелёная.
