@@ -189,4 +189,122 @@ struct AnalyticsDraftTests {
         #expect(table.totalRows == model.analyticsFacts.tasks.count)
         #expect(table.rows.count == table.totalRows)
     }
+
+    @Test func rawValueCoversAllValueKinds() {
+        #expect(AnalyticsReportDraft.rawValue(.none) == "")
+        #expect(AnalyticsReportDraft.rawValue(.text("abc")) == "abc")
+        #expect(AnalyticsReportDraft.rawValue(.number(1234.5)) == "1234.5")
+        #expect(AnalyticsReportDraft.rawValue(.date(AnalyticsDate(iso: "2026-01-02")!)) == "2026-01-02")
+        #expect(AnalyticsReportDraft.rawValue(.bool(true)) == "true")
+        #expect(AnalyticsReportDraft.rawValue(.bool(false)) == "false")
+        #expect(AnalyticsReportDraft.rawValue(.reference(id: "x", title: "Показ")) == "Показ")
+        #expect(AnalyticsReportDraft.rawValue(.multiReference([
+            AnalyticsReference(id: "a", title: "A"),
+            AnalyticsReference(id: "b", title: "B"),
+        ])) == "A, B")
+    }
+
+    @Test func parseCoversTextNumbersDatesBooleansChoicesAndReferences() {
+        #expect(AnalyticsReportDraft.parse("  строка ", type: .text) == .text("строка"))
+        #expect(AnalyticsReportDraft.parse("1234,5", type: .number) == .number(1234.5))
+        #expect(AnalyticsReportDraft.parse("100", type: .money) == .number(100))
+        #expect(AnalyticsReportDraft.parse("2026-01-02", type: .date)?.dateValue?.iso == "2026-01-02")
+        for value in ["true", "1", "да", "yes", "TRUE"] {
+            #expect(AnalyticsReportDraft.parse(value, type: .bool) == .bool(true))
+        }
+        for value in ["false", "0", "нет", "no", "FALSE"] {
+            #expect(AnalyticsReportDraft.parse(value, type: .bool) == .bool(false))
+        }
+        #expect(AnalyticsReportDraft.parse("может быть", type: .bool) == nil)
+        #expect(AnalyticsReportDraft.parse("   ", type: .text) == nil)
+        #expect(AnalyticsReportDraft.parse("2026-13-40", type: .date) == nil)
+        #expect(AnalyticsReportDraft.parse("not-a-number", type: .number) == nil)
+        #expect(AnalyticsReportDraft.parse("one", type: .choice) == .reference(id: "one", title: "one"))
+        #expect(AnalyticsReportDraft.parse("one", type: .reference) == .reference(id: "one", title: "one"))
+        #expect(AnalyticsReportDraft.parse("a, b,, c", type: .multiReference) == .multiReference([
+            AnalyticsReference(id: "a", title: "a"),
+            AnalyticsReference(id: "b", title: "b"),
+            AnalyticsReference(id: "c", title: "c"),
+        ]))
+        #expect(AnalyticsReportDraft.parse(" , , ", type: .multiReference) == nil)
+    }
+
+    @Test func conditionValuesHandleScalarRangesAndLists() {
+        let scalar = AnalyticsReportDraft.Condition(field: "comments", op: .greaterThan, values: ["1", "2"])
+        #expect(AnalyticsReportDraft.conditionValues(scalar, type: .number) == [.number(1)])
+        let scalarInvalid = AnalyticsReportDraft.Condition(field: "comments", op: .greaterThan, values: ["много"])
+        #expect(AnalyticsReportDraft.conditionValues(scalarInvalid, type: .number).isEmpty)
+        let range = AnalyticsReportDraft.Condition(field: "closed", op: .between, values: ["2026-01-01", "2026-01-31", "лишнее"])
+        let rangeValues = AnalyticsReportDraft.conditionValues(range, type: .date)
+        #expect(rangeValues.count == 2)
+        #expect(rangeValues.first?.dateValue?.iso == "2026-01-01")
+        let list = AnalyticsReportDraft.Condition(field: "column", op: .notInList, values: ["a, b", " , c "])
+        #expect(AnalyticsReportDraft.conditionValues(list, type: .choice).count == 3)
+        let emptyList = AnalyticsReportDraft.Condition(field: "column", op: .inList, values: [" , "])
+        #expect(AnalyticsReportDraft.conditionValues(emptyList, type: .choice).isEmpty)
+    }
+
+    @Test func reportValidationCoversRangeListEmptyAndUnknownFields() {
+        let valid = draft([
+            .init(field: "comments", op: .between, values: ["1", "2"]),
+            .init(field: "comments", op: .between, values: ["1"]),
+            .init(field: "comments", op: .between, values: ["1", "много"]),
+            .init(field: "column", op: .inList, values: ["new, work"]),
+            .init(field: "column", op: .inList, values: [" , "]),
+            .init(field: "title", op: .equals, values: ["   "]),
+            .init(field: "title", op: .equals, values: ["ok"]),
+            .init(field: "nope", op: .equals, values: ["x"], original: nil),
+        ])
+        #expect(valid.isValid(valid.conditions[0], fields: taskFields))
+        #expect(!valid.isValid(valid.conditions[1], fields: taskFields))
+        #expect(!valid.isValid(valid.conditions[2], fields: taskFields))
+        #expect(valid.isValid(valid.conditions[3], fields: taskFields))
+        #expect(!valid.isValid(valid.conditions[4], fields: taskFields))
+        #expect(!valid.isValid(valid.conditions[5], fields: taskFields))
+        #expect(valid.isValid(valid.conditions[6], fields: taskFields))
+        #expect(!valid.isValid(valid.conditions[7], fields: taskFields))
+
+        let saved = valid.report(fields: taskFields)
+        #expect(saved.filter.conditions.count == 3)
+        #expect(saved.filter.conditions.map(\.op) == [.between, .inList, .equals])
+        #expect(saved.filter.conditions[2].values == [.text("ok")])
+    }
+
+    @Test func reportPreservesGroupsExtrasAndChangeSourceNoOps() {
+        let group = AnalyticsFilterGroup(
+            combinator: .or,
+            conditions: [AnalyticsCondition(field: "title", op: .contains, value: .text("x"))]
+        )
+        var draft = AnalyticsReportDraft(
+            report: AnalyticsReport(
+                id: "r1",
+                title: "Группы",
+                source: AnalyticsSourceID.tasks,
+                filter: AnalyticsFilterGroup(combinator: .and, conditions: [], groups: [group]),
+                modified: 123,
+                extras: ["note": .string("meta")]
+            )
+        )
+        #expect(draft.groups == [group])
+        #expect(draft.modified == 123)
+        #expect(draft.extras["note"] == .string("meta"))
+
+        let sameSource = draft
+        draft.changeSource(AnalyticsSourceID.tasks, fields: AnalyticsCatalog.fields(for: AnalyticsSourceID.tasks))
+        #expect(draft == sameSource)
+
+        let report = draft.report(fields: taskFields)
+        #expect(report.filter.groups == [group])
+        #expect(report.modified == 123)
+        #expect(report.extras["note"] == AnalyticsJSON.string("meta"))
+    }
+
+    @Test func defaultColumnsFallBackToAllFieldsWhenFewerThanThreeNonIDFields() {
+        let fields = [
+            AnalyticsFieldDescriptor(id: "id", title: "ID", type: .text),
+            AnalyticsFieldDescriptor(id: "title", title: "Название", type: .text),
+        ]
+        #expect(AnalyticsReportDraft.defaultColumns(fields) == ["id", "title"])
+        #expect(AnalyticsReportDraft.defaultColumns([]).isEmpty)
+    }
 }
