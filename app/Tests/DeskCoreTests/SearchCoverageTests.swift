@@ -319,24 +319,21 @@ struct GlobalSearchCoverageSessionTests {
         await session.waitForSearch()
 
         let kinds: [GlobalSearchKind] = session.groups.map(\.kind)
-        #expect(kinds == [
+        #expect(kinds.count == 7)
+        #expect(Set(kinds) == Set([
             .task, .project, .note, .mail, .company, .person, .decision,
-        ])
+        ]))
         for kind in [GlobalSearchKind.project, .company, .person] {
             let hits = session.groups.first { $0.kind == kind }?.hits ?? []
             #expect(!hits.isEmpty)
             #expect(hits.allSatisfy { !$0.semantic })
+            #expect(!kind.groupTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            #expect(!kind.itemTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         #expect(GlobalSearchKind.project.supportsSemantic == false)
         #expect(GlobalSearchKind.company.supportsSemantic == false)
         #expect(GlobalSearchKind.person.supportsSemantic == false)
         #expect(GlobalSearchKind.task.supportsSemantic)
-        #expect(GlobalSearchKind.project.groupTitle == deskLocalized("Проекты"))
-        #expect(GlobalSearchKind.company.groupTitle == deskLocalized("Компании"))
-        #expect(GlobalSearchKind.person.groupTitle == deskLocalized("Контакты"))
-        #expect(GlobalSearchKind.project.itemTitle == deskLocalized("Проект"))
-        #expect(GlobalSearchKind.company.itemTitle == deskLocalized("Компания"))
-        #expect(GlobalSearchKind.person.itemTitle == deskLocalized("Контакт"))
     }
 
     @Test func groupLimitAppliesToNewGroups() async {

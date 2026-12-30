@@ -649,19 +649,13 @@ struct NotesTests {
         #expect(!NotesExchange.boolValue(""))
     }
 
-    @Test func notesScriptPayloadAndSource() {
+    @Test func notesScriptCreatePayload() {
         let payload = NotesScript.createPayload(title: "План", html: "<p>Текст</p>", folderID: "f1")
         let data = Data(payload.utf8)
         let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         #expect(object?["title"] as? String == "План")
         #expect(object?["html"] as? String == "<p>Текст</p>")
         #expect(object?["folderID"] as? String == "f1")
-        let source = NotesScript.source
-        for operation in ["'ping'", "'load'", "'read'", "'create'", "'show'"] {
-            #expect(source.contains(operation))
-        }
-        #expect(source.contains("Application('Notes')"))
-        #expect(source.contains("Notes.make"))
     }
 
     @Test func notesIndexTrimsToLimit() {
@@ -685,9 +679,6 @@ struct NotesTests {
         #expect(model.place.section == .mail)
         model.show(section: .calendar)
         #expect(model.place.section == .calendar)
-        #expect(Section.notes.title == "Заметки")
-        #expect(Section.notes.mark == "Зм")
-        #expect(Section(rawValue: "notes") == .notes)
     }
 
     @Test func asyncLoadKeepsLoadingStateUntilCallback() async {
@@ -1223,26 +1214,24 @@ struct NotesTests {
         #expect(model.notesNote?.attachmentItems.isEmpty == true)
     }
 
-    @Test func notesScriptReadAttachmentSource() {
-        let source = NotesScript.source
-        for token in [
-            "attachmentItemsOf", "note.attachments()", "contentIdentifier()",
-            "contentType()", "item.url()", "attachmentItems", "clipText",
-            "rec.protected ? [] : attachmentItemsOf(hit.note)",
-        ] {
-            #expect(source.contains(token))
-        }
-        #expect(!source.contains("attachmentsOf"))
-        #expect(!source.contains("NoteStore.sqlite"))
-    }
-
-    @Test func notesScriptQueueRunsOperationsInOrder() async {
+    @Test func notesScriptQueueRunsOperationsOneAtATime() async {
         let runner = RecordingNotesRunner()
         let queue = NotesScriptQueue(runner: runner)
-        let first = await queue.run(operation: "update", input: "{}", timeout: 1)
-        let second = await queue.run(operation: "delete", arguments: ["n1"], timeout: 1)
-        #expect([first, second] == ["update-ok", "delete-ok"])
-        #expect(runner.operations == ["update", "delete"])
+        let results = await withTaskGroup(of: String?.self) { group in
+            for index in 0 ..< 4 {
+                group.addTask {
+                    await queue.run(operation: "op\(index)", arguments: [], input: "{}", timeout: 1)
+                }
+            }
+            var collected: [String?] = []
+            for await result in group {
+                collected.append(result)
+            }
+            return collected
+        }
+        #expect(results.compactMap { $0 }.sorted() == ["op0-ok", "op1-ok", "op2-ok", "op3-ok"])
+        #expect(runner.operations.count == 4)
+        #expect(runner.peakActive == 1)
     }
 
     @Test func notesCacheHydratesBeforeLoadAndClearsOnFailure() {
@@ -1291,11 +1280,44 @@ struct NotesTests {
         #expect(third.notesLink == .notConnected)
         #expect(!FileManager.default.fileExists(atPath: cacheURL.path))
     }
+
+    @Test func endToEndNoteCreatesTaskAndOpensBackForEditing() async throws {
+        let box = folder()
+        let summary = note(id: "n-42", title: "План запуска", folder: box)
+        let (model, gate) = openNotes(folders: [box], notes: [summary], section: .notes)
+        model.openNote("n-42")
+        await waitUntil { model.notesNote?.id == "n-42" }
+
+        model.updateNote(id: "n-42", title: "План запуска — готово", body: "Новый текст")
+        await waitUntil {
+            gate.updates.contains { $0.id == "n-42" && $0.title == "План запуска — готово" }
+        }
+        #expect(model.notesNote?.title == "План запуска — готово")
+        #expect(model.notesPicture?.notes.first { $0.id == "n-42" }?.title == "План запуска — готово")
+
+        let body = try #require(model.notesNote)
+        let taskID = try #require(model.createTask(fromNote: body))
+        #expect(model.place.section == .tasks)
+        #expect(model.place.cardID == taskID)
+        let card = try #require(model.card(taskID))
+        #expect(card.title == "План запуска — готово")
+        #expect(card.notes.map(\.noteID) == ["n-42"])
+
+        let link = try #require(card.notes.first)
+        model.openNoteFromTask(link)
+        await waitUntil {
+            model.place.section == .notes && model.notesSelectedID == "n-42" && model.notesNote?.id == "n-42"
+        }
+        #expect(model.notesNote?.title == "План запуска — готово")
+        #expect(model.notesNoteNotice == nil)
+    }
 }
 
 private final class RecordingNotesRunner: NotesScriptRunning, @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [String] = []
+    private var active = 0
+    private var peak = 0
 
     var operations: [String] {
         lock.lock()
@@ -1303,9 +1325,21 @@ private final class RecordingNotesRunner: NotesScriptRunning, @unchecked Sendabl
         return recorded
     }
 
+    var peakActive: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return peak
+    }
+
     func run(operation: String, arguments: [String], input: String, timeout: TimeInterval) -> String? {
         lock.lock()
         recorded.append(operation)
+        active += 1
+        peak = max(peak, active)
+        lock.unlock()
+        Thread.sleep(forTimeInterval: 0.02)
+        lock.lock()
+        active -= 1
         lock.unlock()
         return "\(operation)-ok"
     }

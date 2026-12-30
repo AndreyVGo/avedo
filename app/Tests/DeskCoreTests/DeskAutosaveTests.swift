@@ -41,10 +41,11 @@ struct DeskAutosaveTests {
         let autosave = DeskAutosave(delay: .milliseconds(40))
         var writes = 0
         autosave.schedule(check: { true }, write: { writes += 40 })
+        let scheduled = autosave.task
         autosave.flush(check: { true }, write: { writes += 1 })
         #expect(writes == 1)
         #expect(autosave.isScheduled == false)
-        try? await Task.sleep(for: .milliseconds(90))
+        await scheduled?.value
         #expect(writes == 1)
     }
 
@@ -59,8 +60,9 @@ struct DeskAutosaveTests {
         let autosave = DeskAutosave(delay: .milliseconds(20))
         var writes = 0
         autosave.schedule(check: { true }, write: { writes += 1 })
+        let scheduled = autosave.task
         autosave.cancel()
-        try? await Task.sleep(for: .milliseconds(60))
+        await scheduled?.value
         #expect(writes == 0)
         #expect(autosave.isScheduled == false)
     }

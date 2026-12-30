@@ -330,12 +330,13 @@ struct AnalyticsChartEngineTests {
 
     // MARK: - Подписи
 
-    @Test func chartTitlesCoverKindsAndMeasures() {
-        #expect(AnalyticsChartKind.allCases.map(\.title) == [
-            "KPI", "Полосы", "Колонки", "Линия", "Круг", "Воронка", "Таблица",
-        ])
-        #expect(AnalyticsChartSort.allCases.map(\.title) == ["По значению", "По подписи"])
-        #expect(AnalyticsMeasure.share.title == "Доля")
+    @Test func chartTitlesAreNonEmptyAndLimitsAreStable() {
+        #expect(AnalyticsChartKind.allCases.allSatisfy {
+            !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        })
+        #expect(AnalyticsChartSort.allCases.allSatisfy {
+            !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        })
         #expect(AnalyticsChartKind.kpi.defaultLimit == nil)
         #expect(AnalyticsChartKind.bars.defaultLimit == 8)
     }

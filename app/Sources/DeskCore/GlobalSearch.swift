@@ -136,7 +136,7 @@ public final class GlobalSearchSession: ObservableObject {
     private let debounce: Duration
     private let semanticDebounce: Duration
     private var task: Task<Void, Never>?
-    private var semanticTask: Task<Void, Never>?
+    private(set) var semanticTask: Task<Void, Never>?
     private var generation = 0
 
     public init(

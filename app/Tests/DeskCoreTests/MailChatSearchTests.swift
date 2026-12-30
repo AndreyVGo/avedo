@@ -59,11 +59,11 @@ struct MailChatSearchTests {
         model.use(channel)
         model.query = "первый"
         await waitUntil { channel.delayedSearchArrived() }
+        let staleTask = model.channelTask
         model.query = "второй"
         await waitUntil { model.channelHits.first?.id == "M1" }
         channel.releaseDelayedSearch()
-        await waitUntil { channel.finishedQueries().contains("первый") }
-        for _ in 0 ..< 5 { await Task.yield() }
+        await staleTask?.value
         #expect(model.channelHits.map(\.id) == ["M1", "M2", "C1"])
         #expect(channel.recordedQueries() == ["первый", "второй"])
         #expect(channel.recordedChoices().allSatisfy {
@@ -146,7 +146,6 @@ struct MailChatSearchTests {
 
         model.query = "Уведомлений"
         model.query = "  уведомлений  "
-        for _ in 0 ..< 5 { await Task.yield() }
         #expect(channel.recordedQueries() == ["Уведомлений"])
         #expect(first?.isCancelled == false)
         #expect(model.channelHits.map(\.id) == ["D-1"])
@@ -171,8 +170,7 @@ struct MailChatSearchTests {
         #expect(first?.isCancelled == true)
         await waitUntil { model.channelHits.map(\.id) == ["M1"] }
         channel.releaseDelayedSearch()
-        await waitUntil { channel.finishedQueries().contains("первый") }
-        for _ in 0 ..< 5 { await Task.yield() }
+        await first?.value
         #expect(model.channelHits.map(\.id) == ["M1"])
         #expect(model.channelStatus == nil)
         #expect(channel.recordedQueries() == ["первый", "второй"])

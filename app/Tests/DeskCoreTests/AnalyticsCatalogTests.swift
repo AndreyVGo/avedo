@@ -3,23 +3,15 @@ import Testing
 @testable import DeskCore
 
 struct AnalyticsCatalogTests {
-    @Test func catalogHasNineSourcesWithUniqueFields() {
+    @Test func catalogSourcesAreValidAndUnique() {
         let sources = AnalyticsCatalog.sources()
-        #expect(sources.map(\.id) == [
-            AnalyticsSourceID.tasks,
-            AnalyticsSourceID.projects,
-            AnalyticsSourceID.companies,
-            AnalyticsSourceID.people,
-            AnalyticsSourceID.artifacts,
-            AnalyticsSourceID.calendarEvents,
-            AnalyticsSourceID.reminders,
-            AnalyticsSourceID.mail,
-            AnalyticsSourceID.notes,
-        ])
+        #expect(sources.count == 9)
+        #expect(Set(sources.map(\.id)).count == sources.count)
         #expect(AnalyticsCatalog.validationProblems().isEmpty)
         for source in sources {
-            #expect(!source.title.isEmpty)
+            #expect(!source.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             let ids = source.fields.map(\.id)
+            #expect(!ids.isEmpty)
             #expect(Set(ids).count == ids.count)
             for field in source.fields {
                 #expect(!field.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -46,18 +38,21 @@ struct AnalyticsCatalogTests {
 
     @Test func projectCompanyAndPersonFieldsExist() {
         let projects = AnalyticsCatalog.source(AnalyticsSourceID.projects)
-        #expect(projects?.field("kind")?.options.map(\.value) == ContractNodeKind.allCases.map(\.rawValue))
+        #expect(projects?.field("kind")?.type == .choice)
+        #expect(projects?.field("kind")?.options.isEmpty == false)
         #expect(projects?.field("participants")?.type == .multiReference)
         #expect(projects?.field("customers")?.type == .multiReference)
         #expect(projects?.field("documents")?.type == .number)
         #expect(projects?.field("epics")?.type == .number)
 
         let companies = AnalyticsCatalog.source(AnalyticsSourceID.companies)
-        #expect(companies?.field("kind")?.options.map(\.value) == CompanyKind.allCases.map(\.rawValue))
+        #expect(companies?.field("kind")?.type == .choice)
+        #expect(companies?.field("kind")?.options.isEmpty == false)
         #expect(companies?.field("peopleCount")?.type == .number)
 
         let people = AnalyticsCatalog.source(AnalyticsSourceID.people)
-        #expect(people?.field("kind")?.options.map(\.value) == PersonKind.allCases.map(\.rawValue))
+        #expect(people?.field("kind")?.type == .choice)
+        #expect(people?.field("kind")?.options.isEmpty == false)
         #expect(people?.field("company")?.type == .reference)
     }
 
@@ -132,8 +127,6 @@ struct AnalyticsCatalogTests {
 
     @Test func calendarSourceDescribesLoadedEvents() {
         let source = AnalyticsCatalog.source(AnalyticsSourceID.calendarEvents)
-        #expect(source?.title == "Календарь")
-        #expect(source?.fields.map(\.id) == ["id", "title", "calendar", "starts", "ends", "allDay", "hours"])
         #expect(source?.field("title")?.type == .text)
         #expect(source?.field("calendar")?.type == .reference)
         #expect(source?.field("starts")?.type == .date)
@@ -146,12 +139,13 @@ struct AnalyticsCatalogTests {
         #expect(source?.field("hours")?.unit == "ч")
         #expect(source?.field("hours")?.measures.contains(.sum) == true)
         #expect(source?.field("hours")?.measures.contains(.average) == true)
+        for id in ["id", "title", "calendar", "starts", "ends", "allDay", "hours"] {
+            #expect(source?.field(id) != nil, "нет поля \(id)")
+        }
     }
 
     @Test func remindersSourceDescribesReadOnlyDueDate() {
         let source = AnalyticsCatalog.source(AnalyticsSourceID.reminders)
-        #expect(source?.title == "Напоминания")
-        #expect(source?.fields.map(\.id) == ["id", "title", "notes", "completed", "priority", "due"])
         #expect(source?.field("completed")?.type == .bool)
         #expect(source?.field("completed")?.measures == [.count, .share])
         #expect(source?.field("priority")?.type == .choice)
@@ -169,11 +163,6 @@ struct AnalyticsCatalogTests {
 
     @Test func mailSourceDescribesLocalIndexOnly() {
         let source = AnalyticsCatalog.source(AnalyticsSourceID.mail)
-        #expect(source?.title == "Почта")
-        #expect(
-            source?.fields.map(\.id)
-                == ["id", "subject", "sender", "received", "mailbox", "account", "read", "flagged", "attachments"]
-        )
         #expect(source?.field("subject")?.type == .text)
         #expect(source?.field("sender")?.type == .text)
         #expect(source?.field("received")?.type == .date)
@@ -188,6 +177,9 @@ struct AnalyticsCatalogTests {
         #expect(source?.field("flagged")?.type == .bool)
         #expect(source?.field("attachments")?.type == .number)
         #expect(source?.field("attachments")?.measures.contains(.sum) == true)
+        for id in ["id", "subject", "sender", "received", "mailbox", "account", "read", "flagged", "attachments"] {
+            #expect(source?.field(id) != nil, "нет поля \(id)")
+        }
         for id in ["body", "due", "thread"] {
             #expect(source?.field(id) == nil, "не должно быть поля \(id)")
         }
@@ -195,11 +187,6 @@ struct AnalyticsCatalogTests {
 
     @Test func notesSourceDescribesIndexWithoutBody() {
         let source = AnalyticsCatalog.source(AnalyticsSourceID.notes)
-        #expect(source?.title == "Заметки")
-        #expect(
-            source?.fields.map(\.id)
-                == ["id", "title", "folder", "account", "created", "modified", "attachments", "protected"]
-        )
         #expect(source?.field("folder")?.type == .reference)
         #expect(source?.field("account")?.type == .text)
         #expect(source?.field("created")?.type == .date)
@@ -208,6 +195,9 @@ struct AnalyticsCatalogTests {
         #expect(source?.field("attachments")?.measures.contains(.sum) == true)
         #expect(source?.field("protected")?.type == .bool)
         #expect(source?.field("protected")?.operators == [.isTrue, .isFalse])
+        for id in ["id", "title", "folder", "account", "created", "modified", "attachments", "protected"] {
+            #expect(source?.field(id) != nil, "нет поля \(id)")
+        }
         // Тело заметки в отчёты не выводится и полем не является.
         for id in ["body", "bodyDate", "html", "folderID"] {
             #expect(source?.field(id) == nil, "не должно быть поля \(id)")

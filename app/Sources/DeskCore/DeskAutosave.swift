@@ -110,7 +110,7 @@ public final class DeskAutosave: ObservableObject {
     @Published public private(set) var state: DeskAutosaveState = .idle
     @Published public private(set) var canUndo = false
 
-    private var task: Task<Void, Never>?
+    private(set) var task: Task<Void, Never>?
     private var undoAction: DeskAutosaveOutcome.Undo?
 
     public init(delay: Duration = .milliseconds(600)) {

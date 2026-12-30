@@ -5,6 +5,9 @@ import Testing
 private final class SearchEmbeddingStub: EmbeddingCalculating, @unchecked Sendable {
     private let lock = NSLock()
     private var _queries: [String] = []
+    private var gateText: String?
+    private var gateContinuation: CheckedContinuation<Void, Never>?
+    private var gateUsed = false
     var vectors: [String: [Double]] = [:]
     var delay: Duration = .zero
 
@@ -17,10 +20,45 @@ private final class SearchEmbeddingStub: EmbeddingCalculating, @unchecked Sendab
         return _queries
     }
 
+    func setGate(_ text: String) {
+        lock.lock()
+        gateText = text.lowercased()
+        gateUsed = false
+        lock.unlock()
+    }
+
+    func gateArrived() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return gateContinuation != nil
+    }
+
+    func releaseGate() {
+        lock.lock()
+        let continuation = gateContinuation
+        gateContinuation = nil
+        lock.unlock()
+        continuation?.resume()
+    }
+
     func embed(texts: [String], choice: EmbeddingChoice, purpose: EmbeddingPurpose) async throws -> [[Double]] {
         lock.lock()
         _queries.append(contentsOf: texts)
+        let shouldGate: Bool
+        if !gateUsed, let gateText, texts.contains(where: { $0.lowercased() == gateText }) {
+            gateUsed = true
+            shouldGate = true
+        } else {
+            shouldGate = false
+        }
         lock.unlock()
+        if shouldGate {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                lock.lock()
+                gateContinuation = continuation
+                lock.unlock()
+            }
+        }
         if delay > .zero {
             if ignoresCancellation {
                 try? await Task.sleep(for: delay)
@@ -243,8 +281,7 @@ struct GlobalSearchTests {
         model.embeddingIndexLoaded = true
         let stub = SearchEmbeddingStub()
         stub.vectors = ["старый": [1, 0], "новый": [0, 1]]
-        stub.delay = .milliseconds(200)
-        stub.ignoresCancellation = true
+        stub.setGate("старый")
         model.use(stub)
         let choice = model.embeddingChoice
         model.embeddingIndex = EmbeddingIndex(
@@ -257,11 +294,12 @@ struct GlobalSearchTests {
 
         let session = session(model)
         session.query = "старый"
-        _ = await waitUntil { stub.queries.contains("старый") }
+        _ = await waitUntil { stub.gateArrived() }
+        let staleTask = session.semanticTask
         session.query = "новый"
         await session.waitForSearch()
-        // Даём устаревшему ответу вернуться после нового запроса.
-        try? await Task.sleep(for: .milliseconds(250))
+        stub.releaseGate()
+        await staleTask?.value
 
         #expect(session.hits.allSatisfy { $0.sourceID != "n1" })
         #expect(session.groups.isEmpty)
@@ -384,9 +422,7 @@ struct GlobalSearchTests {
         let session = session(model)
 
         session.query = "пер"
-        try? await Task.sleep(for: .milliseconds(25))
         session.query = "первый"
-        try? await Task.sleep(for: .milliseconds(25))
         session.query = "последний"
         await session.waitForSearch()
 
@@ -483,5 +519,24 @@ struct GlobalSearchTests {
         _ = await model.semanticSearch(query: "пусто")
         _ = await model.semanticSearch(query: "пусто")
         #expect(stub.queries.count == 5)
+    }
+
+    @Test func endToEndSearchOpensTaskAndNoteFromOneQuery() async throws {
+        let model = makeModel()
+        let session = session(model)
+        session.query = "договор"
+        await session.waitForSearch()
+
+        let taskHit = try #require(session.groups.first { $0.kind == .task }?.hits.first)
+        session.open(taskHit)
+        #expect(model.place.section == .tasks)
+        #expect(model.place.cardID == taskHit.sourceID)
+
+        session.query = "договор"
+        await session.waitForSearch()
+        let noteHit = try #require(session.groups.first { $0.kind == .note }?.hits.first)
+        session.open(noteHit)
+        #expect(model.place.section == .notes)
+        #expect(model.notesSelectedID == noteHit.sourceID)
     }
 }

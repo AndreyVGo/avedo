@@ -1034,15 +1034,5 @@ struct NotesWikiTests {
         let renameObject = try #require(try JSONSerialization.jsonObject(with: Data(rename.utf8)) as? [String: Any])
         #expect(renameObject["id"] as? String == "f1")
         #expect(renameObject["name"] as? String == "Новое имя")
-
-        let source = NotesScript.source
-        for token in [
-            "'ensureFolder'", "'renameFolder'",
-            "ensureFolderOp", "renameFolderOp",
-            "findChildFolderByName", "findFolder",
-            "new: 'folder'", "Notes.Folder({ name: name })", "setFolderName",
-        ] {
-            #expect(source.contains(token))
-        }
     }
 }

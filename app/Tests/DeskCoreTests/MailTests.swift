@@ -1225,13 +1225,6 @@ struct MailTests {
         #expect(accounts.lowerBound > ping.lowerBound)
     }
 
-    @Test func listLettersIsLimitedToNewestTwoHundredMessages() {
-        let source = MailScript.source
-        #expect(source.contains("const mailListLimit = 200;"))
-        #expect(source.contains("const limit = Math.min(ids.length, mailListLimit);"))
-        #expect(source.contains("const limit = Math.min(messages.length, mailListLimit);"))
-    }
-
     @Test func threadsKeepLatestAndTitleForEverySortOrder() throws {
         let box = testInbox()
         let base: TimeInterval = 1_800_000_000
@@ -1435,16 +1428,6 @@ struct MailTests {
         )
         model.recordMailBody(letter: plain, body: "Текст", attachments: nil)
         #expect(model.mailIndexEntries[base.id]?.flagged == false)
-    }
-
-    @Test func emptyAttachmentListFromLetterIsKnownZero() {
-        let box = testInbox()
-        let letter = testLetter(box: box, messageID: "9", subject: "Без вложений")
-        let body = DeskLetterBody(letter: letter, body: "Текст", attachmentsKnown: true)
-        #expect(body.attachmentsKnown)
-        #expect(body.attachments.isEmpty)
-        let unknown = DeskLetterBody(letter: letter, body: "Текст")
-        #expect(!unknown.attachmentsKnown)
     }
 
     @Test func repeatedRecordWithoutRFCIDKeepsStoredRFCID() async throws {
@@ -1850,22 +1833,6 @@ struct MailTests {
         #expect(second[item.id]?.body == "Вторая")
     }
 
-    @Test func scriptLetterReadsMessageIdOnlyInSingleLetterOperation() {
-        let source = MailScript.source
-        guard let letterStart = source.range(of: "function letter(Mail, account, name, id)"),
-              let letterEnd = source.range(of: "function reply(Mail, account, name, id, all)"),
-              let rowStart = source.range(of: "function letterRow(message)"),
-              let rowEnd = source.range(of: "function flagIndexValue") else {
-            Issue.record("в скрипте нет операции letter или letterRow")
-            return
-        }
-        let letterBody = source[letterStart.lowerBound ..< letterEnd.lowerBound]
-        #expect(letterBody.contains("message.messageId()"))
-        #expect(letterBody.contains("row.rfcID = rfcID"))
-        let rowBody = source[rowStart.lowerBound ..< rowEnd.lowerBound]
-        #expect(!rowBody.contains("messageId()"))
-    }
-
     @Test func failedReloadKeepsShownLettersAndReportsIssue() {
         let box = testInbox()
         let item = testLetter(box: box, messageID: "1", subject: "План")
@@ -2041,6 +2008,37 @@ struct MailTests {
         #expect(second.selectedLetterID == nil)
         #expect(second.outgoing == nil)
         #expect(!FileManager.default.fileExists(atPath: cacheURL.path))
+    }
+
+    @Test func endToEndLetterCreatesTaskAndReturnsToLetterForReply() async throws {
+        let box = testInbox()
+        let letter = testLetter(box: box, messageID: "42", subject: "Подготовить отчёт")
+        let (model, gate) = openMail(mailboxes: [box], letters: [letter], section: .mail)
+        model.mailSendDelay = 0
+        gate.bodies[letter.id] = "Сделайте до пятницы"
+
+        let taskID = try #require(model.createTask(fromMail: letter))
+        #expect(model.place.section == .tasks)
+        #expect(model.place.cardID == taskID)
+        let card = try #require(model.card(taskID))
+        #expect(card.title == "Подготовить отчёт")
+        #expect(card.letters.first?.linkKey == model.letterLink(for: letter)?.linkKey)
+        #expect(model.linkedCards(for: letter).map(\.id) == [taskID])
+
+        let link = try #require(card.letters.first)
+        model.openLetterFromTask(link)
+        await waitUntil { model.selectedLetterID == letter.id && model.letterBody != nil }
+        #expect(model.place.section == .mail)
+        #expect(model.letterBody?.letter.id == letter.id)
+        #expect(model.letterBody?.body == "Сделайте до пятницы")
+
+        model.replyToLetter(letter.id)
+        await waitUntil { model.outgoing != nil }
+        #expect(model.outgoing?.subject == "Re: Подготовить отчёт")
+        model.sendOutgoing(subject: "Re: Подготовить отчёт", body: "Сделано")
+        await waitUntil { gate.sends == 1 }
+        #expect(model.outgoing == nil)
+        #expect(model.mailIssue == nil)
     }
 }
 

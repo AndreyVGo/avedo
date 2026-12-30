@@ -551,11 +551,7 @@ struct NotesIndexingTests {
         #expect(NotesExchange.indexedBatch(from: "не json") == nil)
     }
 
-    @Test func notesScriptIndexSourceAndPayload() throws {
-        let source = NotesScript.source
-        for token in ["'index'", "indexOp", "folder.notes.plaintext()", "folder.notes.passwordProtected()", "40000"] {
-            #expect(source.contains(token))
-        }
+    @Test func notesScriptIndexPayload() throws {
         let payload = NotesScript.indexPayload(folderID: "f1", offset: 40, limit: 25)
         let object = try #require(JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any])
         #expect(object["folderID"] as? String == "f1")

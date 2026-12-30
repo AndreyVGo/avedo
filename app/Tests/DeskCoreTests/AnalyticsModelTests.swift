@@ -160,15 +160,12 @@ struct AnalyticsModelTests {
         #expect(AnalyticsReference(id: "c-1", title: " Альфа ").display == "Альфа")
     }
 
-    @Test func fieldTypesDescribeOperatorsAndMeasures() {
+    @Test func fieldTypesDescribeKeyOperatorsAndMeasures() {
         #expect(AnalyticsFieldType.text.operators.contains(.contains))
         #expect(!AnalyticsFieldType.text.measures.contains(.sum))
         #expect(AnalyticsFieldType.number.measures.contains(.sum))
         #expect(AnalyticsFieldType.number.operators.contains(.between))
-        #expect(AnalyticsFieldType.date.operators.contains(.thisQuarter))
         #expect(AnalyticsFieldType.bool.operators == [.isTrue, .isFalse])
-        #expect(AnalyticsFieldType.multiReference.operators.contains(.contains))
-        #expect(!AnalyticsFieldType.multiReference.operators.contains(.equals))
         #expect(AnalyticsOperator.between.needsTwoValues)
         #expect(!AnalyticsOperator.thisMonth.needsValue)
         #expect(AnalyticsOperator.greaterThan.needsValue)

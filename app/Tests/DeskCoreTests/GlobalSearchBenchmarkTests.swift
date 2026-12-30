@@ -339,7 +339,8 @@ struct GlobalSearchBenchmarkTests {
         }
     }
 
-    @Test func benchmarkMeasuresSyntheticStore() {
+    @Test(.disabled("Ручной замер производительности: AVEDO_SEARCH_BENCHMARK=1"))
+    func benchmarkMeasuresSyntheticStore() {
         guard ProcessInfo.processInfo.environment["AVEDO_SEARCH_BENCHMARK"] == "1" else { return }
         for total in [5_000, 10_000] {
             let data = Self.synthetic(total)
