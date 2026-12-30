@@ -208,7 +208,7 @@ struct MCPLocalAPIServerTests {
         #expect(errorPayload(responses.1)["message"] as? String == "Позже")
 
         #expect(responses.2["ok"] as? Bool == false)
-        #expect(errorPayload(responses.2)["code"] as? String == MCPWireErrorCode.internalError)
+        #expect(errorPayload(responses.2)["code"] as? String == MCPWireErrorCode.internalError, "\(responses.2)")
         #expect((errorPayload(responses.2)["message"] as? String)?.contains("слишком большой") == true)
     }
 }
