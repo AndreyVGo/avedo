@@ -311,6 +311,8 @@ struct RemindersTests {
         #expect(RemindersPriority.quadrant(forPriority: 7) == 3)
         #expect(RemindersPriority.normalized(4) == 1)
         #expect(RemindersPriority.normalized(6) == 9)
+        #expect(RemindersPriority.normalized(0) == 0)
+        #expect(RemindersPriority.normalized(-3) == 0)
     }
 
     @Test func planCreatesReminderForNewCardIncludingDone() {
@@ -1194,5 +1196,49 @@ struct RemindersTests {
         #expect(model.cards.contains { $0.title == "Из напоминания" })
         model.undo()
         #expect(model.cards.contains { $0.title == "Из напоминания" })
+    }
+
+    @Test func endToEndNewTaskSyncsToReminderAndCompletionReturns() throws {
+        let (model, store) = makeModel(cards: [])
+        let fake = FakeReminders()
+        model.use(fake)
+        model.syncReminders()
+
+        let cardID = try #require(model.createTask(named: "Позвонить клиенту", column: .work))
+        model.syncReminders()
+        #expect(fake.createCalls == 1)
+        let reminder = try #require(fake.reminders.first { $0.title == "Позвонить клиенту" })
+        #expect(!reminder.completed)
+        #expect(store.snapshot.cards.contains { $0.id == cardID })
+
+        model.updateCard(cardID) { card in
+            card.column = .done
+            card.closed = "2026-12-29"
+        }
+        model.syncReminders()
+        #expect(fake.reminders.first { $0.identifier == reminder.identifier }?.completed == true)
+        #expect(model.card(cardID)?.column == .done)
+
+        model.updateCard(cardID) { card in
+            card.column = .work
+            card.closed = nil
+        }
+        model.syncReminders()
+        #expect(fake.reminders.first { $0.identifier == reminder.identifier }?.completed == false)
+        #expect(model.card(cardID)?.column == .work)
+        #expect(model.remindersOutcome?.failures == 0)
+    }
+
+    @Test func syncHandlesThousandsOfSyncActionsWithoutStackOverflow() throws {
+        let (model, _) = makeModel(cards: [])
+        let fake = FakeReminders()
+        fake.reminders = (0 ..< 3000).map { index in
+            DeskReminder(identifier: "rem-\(index)", title: "Задача \(index)")
+        }
+        model.use(fake)
+        model.syncReminders()
+        #expect(model.cards.count == 3000)
+        #expect(model.remindersOutcome?.failures == 0)
+        #expect(model.remindersOutcome?.createdCards == 3000)
     }
 }

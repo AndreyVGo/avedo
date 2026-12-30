@@ -319,58 +319,85 @@ extension DeskModel {
             model.drainRemindersPendingSync()
         }
 
-        func run(_ index: Int) {
-            guard index < plan.actions.count else {
-                finish()
-                return
-            }
-            switch plan.actions[index] {
-            case .applyToCard(let change):
-                if let position = nextCards.firstIndex(where: { $0.id == change.cardID }) {
-                    nextCards[position].applyRemindersChange(change, today: today)
-                    outcome.updatedCards += 1
-                }
-                run(index + 1)
-            case .createCard(let created):
-                nextCards.append(created.card)
-                outcome.createdCards += 1
-                run(index + 1)
-            case .updateReminder(let cardID, let reminder):
-                store.update(reminder) { ok in
-                    if ok {
-                        outcome.updatedReminders += 1
-                    } else {
-                        failedCardIDs.insert(cardID)
-                        failures += 1
+        func run(_ start: Int) {
+            var index = start
+            while index < plan.actions.count {
+                switch plan.actions[index] {
+                case .applyToCard(let change):
+                    if let position = nextCards.firstIndex(where: { $0.id == change.cardID }) {
+                        nextCards[position].applyRemindersChange(change, today: today)
+                        outcome.updatedCards += 1
                     }
-                    run(index + 1)
-                }
-            case .createReminder(let cardID, let reminder, let isRecreate):
-                store.create(reminder, inList: snapshot.listIdentifier) { created in
-                    if let created, !created.identifier.isEmpty {
-                        createdIdentifiers[cardID] = created.identifier
-                        if isRecreate {
-                            outcome.recreatedReminders += 1
+                    index += 1
+                case .createCard(let created):
+                    nextCards.append(created.card)
+                    outcome.createdCards += 1
+                    index += 1
+                case .updateReminder(let cardID, let reminder):
+                    var synchronous = true
+                    var nextIndex: Int?
+                    store.update(reminder) { ok in
+                        if ok {
+                            outcome.updatedReminders += 1
                         } else {
-                            outcome.createdReminders += 1
+                            failedCardIDs.insert(cardID)
+                            failures += 1
                         }
-                    } else {
-                        failedCardIDs.insert(cardID)
-                        failures += 1
+                        if synchronous {
+                            nextIndex = index + 1
+                        } else {
+                            run(index + 1)
+                        }
                     }
-                    run(index + 1)
-                }
-            case .removeReminder(let cardID, let identifier):
-                store.remove(identifier: identifier, inList: snapshot.listIdentifier) { ok in
-                    if ok {
-                        outcome.removedReminders += 1
-                    } else {
-                        failedCardIDs.insert(cardID)
-                        failures += 1
+                    synchronous = false
+                    guard let nextIndex else { return }
+                    index = nextIndex
+                case .createReminder(let cardID, let reminder, let isRecreate):
+                    var synchronous = true
+                    var nextIndex: Int?
+                    store.create(reminder, inList: snapshot.listIdentifier) { created in
+                        if let created, !created.identifier.isEmpty {
+                            createdIdentifiers[cardID] = created.identifier
+                            if isRecreate {
+                                outcome.recreatedReminders += 1
+                            } else {
+                                outcome.createdReminders += 1
+                            }
+                        } else {
+                            failedCardIDs.insert(cardID)
+                            failures += 1
+                        }
+                        if synchronous {
+                            nextIndex = index + 1
+                        } else {
+                            run(index + 1)
+                        }
                     }
-                    run(index + 1)
+                    synchronous = false
+                    guard let nextIndex else { return }
+                    index = nextIndex
+                case .removeReminder(let cardID, let identifier):
+                    var synchronous = true
+                    var nextIndex: Int?
+                    store.remove(identifier: identifier, inList: snapshot.listIdentifier) { ok in
+                        if ok {
+                            outcome.removedReminders += 1
+                        } else {
+                            failedCardIDs.insert(cardID)
+                            failures += 1
+                        }
+                        if synchronous {
+                            nextIndex = index + 1
+                        } else {
+                            run(index + 1)
+                        }
+                    }
+                    synchronous = false
+                    guard let nextIndex else { return }
+                    index = nextIndex
                 }
             }
+            finish()
         }
 
         run(0)
