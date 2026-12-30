@@ -212,4 +212,183 @@ struct EmbeddingClientTests {
             model: "bge-m3"
         ))
     }
+
+    @Test func emptyInputReturnsEmptyWithoutNetworkCall() async throws {
+        defer { StubURLProtocol.clear() }
+        StubURLProtocol.setHandler { _ in
+            Issue.record("сеть не должна вызываться для пустого входа")
+            throw EmbeddingClientError.invalidResponse
+        }
+        let vectors = try await makeClient().embed([], configuration: EmbeddingConfiguration(
+            provider: .ollama,
+            baseURL: "http://127.0.0.1:11434",
+            model: "bge-m3"
+        ))
+        #expect(vectors.isEmpty)
+    }
+
+    @Test func missingAddressOrModelIsIncomplete() async {
+        let client = makeClient()
+        await #expect(throws: EmbeddingClientError.incomplete("Укажите адрес сервиса и имя модели")) {
+            _ = try await client.embed(["x"], configuration: EmbeddingConfiguration(
+                provider: .ollama,
+                baseURL: "   ",
+                model: "bge-m3"
+            ))
+        }
+        await #expect(throws: EmbeddingClientError.incomplete("Укажите адрес сервиса и имя модели")) {
+            _ = try await client.embed(["x"], configuration: EmbeddingConfiguration(
+                provider: .ollama,
+                baseURL: "http://127.0.0.1:11434",
+                model: ""
+            ))
+        }
+    }
+
+    @Test func invalidAddressAndSchemeAreRejected() async {
+        let client = makeClient()
+        await #expect(throws: EmbeddingClientError.invalidURL("не адрес")) {
+            _ = try await client.embed(["x"], configuration: EmbeddingConfiguration(
+                provider: .openAI,
+                baseURL: "не адрес",
+                model: "m",
+                apiKey: "k"
+            ))
+        }
+        await #expect(throws: EmbeddingClientError.invalidURL("ftp://example.com/v1")) {
+            _ = try await client.embed(["x"], configuration: EmbeddingConfiguration(
+                provider: .openAI,
+                baseURL: "ftp://example.com/v1",
+                model: "m",
+                apiKey: "k"
+            ))
+        }
+    }
+
+    @Test func ollamaAcceptsAPIBaseAndSingleEmbeddingShape() async throws {
+        defer { StubURLProtocol.clear() }
+        StubURLProtocol.setHandler { request in
+            #expect(request.url?.absoluteString == "http://127.0.0.1:11434/api/embed")
+            return self.response(request, json: #"{"embedding":[1,2,3]}"#)
+        }
+        let vectors = try await makeClient().embed(["x"], configuration: EmbeddingConfiguration(
+            provider: .ollama,
+            baseURL: "http://127.0.0.1:11434/api",
+            model: "bge-m3"
+        ))
+        #expect(vectors == [[1, 2, 3]])
+    }
+
+    @Test func emptyVectorsAreReportedForOllamaAndOpenAI() async throws {
+        defer { StubURLProtocol.clear() }
+        let client = makeClient()
+        StubURLProtocol.setHandler { request in
+            self.response(request, json: #"{"embeddings":[[]]}"#)
+        }
+        await #expect(throws: EmbeddingClientError.emptyEmbedding) {
+            _ = try await client.embed(["x"], configuration: EmbeddingConfiguration(
+                provider: .ollama,
+                baseURL: "http://127.0.0.1:11434",
+                model: "bge-m3"
+            ))
+        }
+
+        StubURLProtocol.setHandler { request in
+            self.response(request, json: #"{"data":[]}"#)
+        }
+        await #expect(throws: EmbeddingClientError.emptyEmbedding) {
+            _ = try await client.embed(["x"], configuration: EmbeddingConfiguration(
+                provider: .openAI,
+                baseURL: "https://api.openai.com/v1",
+                model: "text-embedding-3-small",
+                apiKey: "k"
+            ))
+        }
+    }
+
+    @Test func malformedOrUnexpectedResponseIsInvalidResponse() async throws {
+        defer { StubURLProtocol.clear() }
+        let client = makeClient()
+        for json in ["not json", #"{"nope":1}"#] {
+            StubURLProtocol.setHandler { request in self.response(request, json: json) }
+            await #expect(throws: EmbeddingClientError.invalidResponse) {
+                _ = try await client.embed(["x"], configuration: EmbeddingConfiguration(
+                    provider: .openAI,
+                    baseURL: "https://api.openai.com/v1",
+                    model: "m",
+                    apiKey: "k"
+                ))
+            }
+        }
+        StubURLProtocol.setHandler { request in
+            self.response(request, json: #"{"data":[{"index":0}]}"#)
+        }
+        await #expect(throws: EmbeddingClientError.emptyEmbedding) {
+            _ = try await client.embed(["x"], configuration: EmbeddingConfiguration(
+                provider: .openAI,
+                baseURL: "https://api.openai.com/v1",
+                model: "m",
+                apiKey: "k"
+            ))
+        }
+    }
+
+    @Test func httpErrorsKeepJsonMessageAndPlainText() async throws {
+        defer { StubURLProtocol.clear() }
+        let client = makeClient()
+        let cases: [(Int, String, String)] = [
+            (500, #"{"error":"boom"}"#, "boom"),
+            (503, #"{"message":"overloaded"}"#, "overloaded"),
+            (400, "raw failure", "raw failure"),
+        ]
+        for (status, body, message) in cases {
+            StubURLProtocol.setHandler { request in self.response(request, status: status, json: body) }
+            await #expect(throws: EmbeddingClientError.http(status, message)) {
+                _ = try await client.embed(["x"], configuration: EmbeddingConfiguration(
+                    provider: .openAI,
+                    baseURL: "https://api.openai.com/v1",
+                    model: "m",
+                    apiKey: "k"
+                ))
+            }
+        }
+    }
+
+    @Test func transportFailureIsReported() async {
+        defer { StubURLProtocol.clear() }
+        StubURLProtocol.setHandler { _ in throw URLError(.cannotConnectToHost) }
+        do {
+            _ = try await makeClient().embed(["x"], configuration: EmbeddingConfiguration(
+                provider: .ollama,
+                baseURL: "http://127.0.0.1:11434",
+                model: "bge-m3"
+            ))
+            Issue.record("ожидалась ошибка транспорта")
+        } catch let error as EmbeddingClientError {
+            if case .transport = error {
+                // Ожидаемо: сеть недоступна.
+            } else {
+                Issue.record("неожиданная ошибка: \(error)")
+            }
+        } catch {
+            Issue.record("неожиданная ошибка: \(error)")
+        }
+    }
+
+    @Test func voyageRequiresKeyAndErrorDescriptionsAreReadable() async {
+        let client = makeClient()
+        await #expect(throws: EmbeddingClientError.incomplete("Для выбранного провайдера нужен ключ API")) {
+            _ = try await client.embed(["x"], configuration: EmbeddingConfiguration(
+                provider: .voyage,
+                baseURL: "https://api.voyageai.com/v1",
+                model: "voyage-4-lite"
+            ))
+        }
+        #expect(EmbeddingClientError.invalidURL("x").errorDescription?.contains("x") == true)
+        #expect(EmbeddingClientError.http(500, "").errorDescription == "Сервис ответил кодом 500")
+        #expect(EmbeddingClientError.http(500, "boom").errorDescription == "Сервис ответил кодом 500: boom")
+        #expect(EmbeddingClientError.invalidResponse.errorDescription != nil)
+        #expect(EmbeddingClientError.emptyEmbedding.errorDescription != nil)
+        #expect(EmbeddingClientError.transport("offline").errorDescription?.contains("offline") == true)
+    }
 }
