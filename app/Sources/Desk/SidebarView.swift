@@ -13,21 +13,11 @@ struct SidebarView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 sectionGroup("Основное") {
-                    LazyVGrid(
-                        columns: [
-                            GridItem(.flexible(), spacing: 6),
-                            GridItem(.flexible(), spacing: 6),
-                        ],
-                        spacing: 6
-                    ) {
-                        ForEach(Self.primarySections.filter { model.isSectionVisible($0) }) { section in
-                            sectionRow(section)
-                        }
+                    ForEach(Self.primarySections.filter { model.isSectionVisible($0) }) { section in
+                        sectionRow(section)
                     }
-                    .padding(.horizontal, 2)
                     if model.isSectionVisible(.triage) {
                         sectionRow(.triage)
-                            .padding(.horizontal, 2)
                     }
                 }
                 if model.isSectionVisible(.notes) || model.isSectionVisible(.artifacts) {
